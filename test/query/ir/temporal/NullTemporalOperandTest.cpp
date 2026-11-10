@@ -11,17 +11,17 @@ class NullTemporalOperandTest : public WriteQueryTest {
 
 TEST_F(NullTemporalOperandTest, rejectsANullBesideAnOperandNoValueTakes) {
     expectError("RETURN null / duration(1)",
-                "Operands are not valid and compatible numeric types: 'Null' and 'Duration'");
+                "Operands are not valid and compatible types for '/': 'Null' and 'Duration'");
     expectError("RETURN null % duration(1)",
-                "Operands are not valid and compatible numeric types: 'Null' and 'Duration'");
+                "Operands are not valid and compatible types for '%': 'Null' and 'Duration'");
     expectError("RETURN duration(1) % null",
-                "Operands are not valid and compatible numeric types: 'Duration' and 'Null'");
+                "Operands are not valid and compatible types for '%': 'Duration' and 'Null'");
     expectError("RETURN null ^ duration(1)",
-                "Operands are not valid and compatible numeric types: 'Null' and 'Duration'");
+                "Operands are not valid and compatible types for '^': 'Null' and 'Duration'");
     expectError("RETURN null / datetime('2024-01-01T00:00:00Z')",
-                "Operands are not valid and compatible numeric types: 'Null' and 'DateTime'");
+                "Operands are not valid and compatible types for '/': 'Null' and 'DateTime'");
     expectError("RETURN datetime('2024-01-01T00:00:00Z') * null",
-                "Operands are not valid and compatible numeric types: 'DateTime' and 'Null'");
+                "Operands are not valid and compatible types for '*': 'DateTime' and 'Null'");
 }
 
 TEST_F(NullTemporalOperandTest, answersNullBesideAnOperandSomeValueTakes) {

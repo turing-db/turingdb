@@ -341,13 +341,15 @@ void applyBinaryOp(Column* result, const Column* lhs, const Column* rhs, NLStepB
 
 template <ColumnOperator Op>
 struct BinaryOpSelector {
+    using OpType = typename BinaryOpTraits<Op>::Functor;
+
     LocalMemory* _memory {nullptr};
     Column* _result {nullptr};
     NLBinaryFn _fn {nullptr};
 
     template <typename LhsCol, typename RhsCol>
+        requires OptionallyInvokable<OpType, ColumnOperand<LhsCol>, ColumnOperand<RhsCol>>
     void operator()(const LhsCol*, const RhsCol*) {
-        using OpType = typename BinaryOpTraits<Op>::Functor;
         using ResCol = ColumnCombination<OpType, LhsCol, RhsCol>;
         using ResColType = ResCol::ResultColumnType;
 

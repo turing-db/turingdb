@@ -54,9 +54,9 @@ TEST_F(UnreadHeldTypeErrorRaisesTest, aStringFunctionOfACellHoldingNoString) {
 
 TEST_F(UnreadHeldTypeErrorRaisesTest, anArithmeticOperatorOverACellHoldingNoNumber) {
     expectError("UNWIND [1, 'a'] AS x WITH x, x - 1 AS unused RETURN count(*)",
-                "Operands are not valid and compatible numeric types: 'String' and 'Integer'");
+                "Operands are not valid and compatible types for '-': 'String' and 'Integer'");
     expectError("UNWIND [1, 'a'] AS x WITH x, x ^ 2 AS unused RETURN count(*)",
-                "Operands are not valid and compatible numeric types: 'String' and 'Integer'");
+                "Operands are not valid and compatible types for '^': 'String' and 'Integer'");
 }
 
 TEST_F(UnreadHeldTypeErrorRaisesTest, returnsEveryRowPastAFunctionOfTypedValues) {

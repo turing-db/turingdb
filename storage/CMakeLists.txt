@@ -103,6 +103,7 @@ set(storage_sources
         columns/ColumnStringTable.cpp
         columns/Functions.cpp
         columns/IndexTypeError.cpp
+        columns/OperandTypeError.cpp
 
         dataframe/Dataframe.cpp
         dataframe/NamedColumn.cpp

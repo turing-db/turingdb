@@ -3,11 +3,12 @@
 #include <stdint.h>
 
 #include <array>
-#include <optional>
 #include <string>
 #include <string_view>
 
 #include <spdlog/fmt/fmt.h>
+
+#include "columns/OperandTypeError.h"
 
 using namespace db;
 
@@ -53,9 +54,7 @@ enum class TypingReason : uint8_t {
     DoubleEquality,
     IncompatibleTypes,
     IncompatibleOrderingTypes,
-    IncompatibleAdditionTypes,
-    IncompatibleConcatenationTypes,
-    IncompatibleNumericTypes,
+    IncompatibleOperandTypes,
     NotAList,
     IncompatibleMemberTypes,
     InvalidOperator,
@@ -97,7 +96,7 @@ RuleResult numericRule(EvaluatedType a, EvaluatedType b) {
     const EvaluatedType numeric = numericType(a, b);
 
     if (numeric == EvaluatedType::Invalid) {
-        return invalid(TypingReason::IncompatibleNumericTypes);
+        return invalid(TypingReason::IncompatibleOperandTypes);
     }
 
     return valid(numeric);
@@ -186,7 +185,7 @@ RuleResult additionType(EvaluatedType a, EvaluatedType b) {
         return valid(numeric);
     }
 
-    return invalid(TypingReason::IncompatibleAdditionTypes);
+    return invalid(TypingReason::IncompatibleOperandTypes);
 }
 
 RuleResult concatenationType(EvaluatedType a, EvaluatedType b) {
@@ -208,7 +207,7 @@ RuleResult concatenationType(EvaluatedType a, EvaluatedType b) {
         return valid(EvaluatedType::Null);
     }
 
-    return invalid(TypingReason::IncompatibleConcatenationTypes);
+    return invalid(TypingReason::IncompatibleOperandTypes);
 }
 
 RuleResult subtractionType(EvaluatedType a, EvaluatedType b) {
@@ -269,7 +268,7 @@ RuleResult powerType(EvaluatedType a, EvaluatedType b) {
         return valid(EvaluatedType::Null);
     }
 
-    return invalid(TypingReason::IncompatibleNumericTypes);
+    return invalid(TypingReason::IncompatibleOperandTypes);
 }
 
 EvaluatedType memberType(const ExprType& collection) {
@@ -349,23 +348,19 @@ RuleResult operatorType(BinaryOperator op, const ExprType& lhs, const ExprType& 
     return invalid(TypingReason::InvalidOperator);
 }
 
-std::optional<TypingReason> valueOperatorReason(BinaryOperator op) {
+bool computesAValue(BinaryOperator op) {
     switch (op) {
         case BinaryOperator::Add:
-            return TypingReason::IncompatibleAdditionTypes;
-        break;
         case BinaryOperator::Concat:
-            return TypingReason::IncompatibleConcatenationTypes;
-        break;
         case BinaryOperator::Sub:
         case BinaryOperator::Mult:
         case BinaryOperator::Div:
         case BinaryOperator::Mod:
         case BinaryOperator::Pow:
-            return TypingReason::IncompatibleNumericTypes;
+            return true;
         break;
         default:
-            return std::nullopt;
+            return false;
         break;
     }
 }
@@ -401,20 +396,19 @@ bool takesAValueBeside(BinaryOperator op, const ExprType& known, bool knownIsLef
 // value combines with: null / duration(1) is a type error, as 5 / duration(1) is
 RuleResult ruleType(BinaryOperator op, const ExprType& lhs, const ExprType& rhs) {
     const RuleResult result = operatorType(op, lhs, rhs);
-    const std::optional<TypingReason> valueReason = valueOperatorReason(op);
 
     const bool leftIsNull = lhs._type == EvaluatedType::Null;
     const bool pairsOneNull = leftIsNull != (rhs._type == EvaluatedType::Null);
-    const bool checksTheNull = result._type != EvaluatedType::Invalid && pairsOneNull && valueReason.has_value();
+    const bool checksTheNull = result._type != EvaluatedType::Invalid && pairsOneNull && computesAValue(op);
 
     if (checksTheNull && !takesAValueBeside(op, leftIsNull ? rhs : lhs, !leftIsNull)) {
-        return invalid(*valueReason);
+        return invalid(TypingReason::IncompatibleOperandTypes);
     }
 
     return result;
 }
 
-void writeError(TypingReason reason, const ExprType& lhs, const ExprType& rhs, BinaryTyping& out) {
+void writeError(BinaryOperator op, TypingReason reason, const ExprType& lhs, const ExprType& rhs, BinaryTyping& out) {
     const std::string_view left = EvaluatedTypeName::value(lhs._type);
     const std::string_view right = EvaluatedTypeName::value(rhs._type);
 
@@ -434,14 +428,8 @@ void writeError(TypingReason reason, const ExprType& lhs, const ExprType& rhs, B
         case TypingReason::IncompatibleOrderingTypes:
             out._error = fmt::format("Operands are not valid or compatible types for an ordering: '{}' and '{}'", left, right);
         break;
-        case TypingReason::IncompatibleAdditionTypes:
-            out._error = fmt::format("Operands are not valid and compatible types for '+': '{}' and '{}'", left, right);
-        break;
-        case TypingReason::IncompatibleConcatenationTypes:
-            out._error = fmt::format("Operands are not valid and compatible types for '||': '{}' and '{}'", left, right);
-        break;
-        case TypingReason::IncompatibleNumericTypes:
-            out._error = fmt::format("Operands are not valid and compatible numeric types: '{}' and '{}'", left, right);
+        case TypingReason::IncompatibleOperandTypes:
+            writeOperandTypeError(out._error, BinaryOperatorSymbol::value(op), left, right);
         break;
         case TypingReason::NotAList:
             out._error = fmt::format("IN operand must be a list, not '{}'", right);
@@ -480,7 +468,7 @@ void BinaryOperatorTyping::type(BinaryOperator op, const ExprType& lhs, const Ex
     const RuleResult rule = ruleType(op, lhs, rhs);
 
     if (rule._type == EvaluatedType::Invalid) {
-        writeError(rule._reason, lhs, rhs, out);
+        writeError(op, rule._reason, lhs, rhs, out);
         return;
     }
 
