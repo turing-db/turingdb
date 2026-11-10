@@ -1,5 +1,7 @@
 #pragma once
 
+#include <concepts>
+
 #include "AllowedKinds.h"
 #include "ColumnVector.h"
 #include "ColumnOptVector.h"
@@ -198,7 +200,19 @@ private:
     template <template <typename> class LhsContainer, template <typename> class RhsContainer, typename LK, typename RK>
     static consteval void installLRPair(std::array<std::array<Fn, N + 1>, N + 1>& t) {
         installLRSide<LhsContainer, RhsContainer, LK, RK>(t);
-        installLRSide<LhsContainer, RhsContainer, RK, LK>(t);
+
+        if constexpr (takesThePair<LhsContainer, RhsContainer, RK, LK>()) {
+            installLRSide<LhsContainer, RhsContainer, RK, LK>(t);
+        }
+    }
+
+    template <template <typename> class LhsContainer, template <typename> class RhsContainer, typename LK, typename RK>
+    static consteval bool takesThePair() {
+        if constexpr (ColumnSupportsInternal<LhsContainer, LK> && ColumnSupportsInternal<RhsContainer, RK>) {
+            return std::invocable<Functor&, const ColumnForKindT<LhsContainer, LK>*, const ColumnForKindT<RhsContainer, RK>*>;
+        } else {
+            return false;
+        }
     }
 
     template <template <typename> class LhsContainer, template <typename> class RhsContainer, typename... Pairs>

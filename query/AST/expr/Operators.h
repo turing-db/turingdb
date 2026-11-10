@@ -46,6 +46,25 @@ using BinaryOperatorDescription = EnumToString<BinaryOperator>::Create<
     EnumStringPair<BinaryOperator::IsNotNull, "ISNOTNULL">
 >;
 
+using BinaryOperatorSymbol = EnumToString<BinaryOperator>::Create<
+    EnumStringPair<BinaryOperator::NotEqual, "<>">,
+    EnumStringPair<BinaryOperator::Equal, "=">,
+    EnumStringPair<BinaryOperator::LessThan, "<">,
+    EnumStringPair<BinaryOperator::GreaterThan, ">">,
+    EnumStringPair<BinaryOperator::LessThanOrEqual, "<=">,
+    EnumStringPair<BinaryOperator::GreaterThanOrEqual, ">=">,
+    EnumStringPair<BinaryOperator::Add, "+">,
+    EnumStringPair<BinaryOperator::Concat, "||">,
+    EnumStringPair<BinaryOperator::Sub, "-">,
+    EnumStringPair<BinaryOperator::Mult, "*">,
+    EnumStringPair<BinaryOperator::Div, "/">,
+    EnumStringPair<BinaryOperator::Mod, "%">,
+    EnumStringPair<BinaryOperator::Pow, "^">,
+    EnumStringPair<BinaryOperator::In, "IN">,
+    EnumStringPair<BinaryOperator::IsNull, "IS NULL">,
+    EnumStringPair<BinaryOperator::IsNotNull, "IS NOT NULL">
+>;
+
 enum class LogicalOperator : uint8_t {
     Or,
     Xor,

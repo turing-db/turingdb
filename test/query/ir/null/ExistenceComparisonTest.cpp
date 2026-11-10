@@ -256,27 +256,27 @@ TEST_F(ExistenceComparisonTest, additionOfAPatternAndANumberIsRejected) {
 
 TEST_F(ExistenceComparisonTest, subtractionIsRejected) {
     expectExpressionError("(a)-->(b) - (b)-->(a)",
-                          "Operands are not valid and compatible numeric types: 'Bool' and 'Bool'");
+                          "Operands are not valid and compatible types for '-': 'Bool' and 'Bool'");
 }
 
 TEST_F(ExistenceComparisonTest, multiplicationIsRejected) {
     expectExpressionError("(a)-->(b) * (b)-->(a)",
-                          "Operands are not valid and compatible numeric types: 'Bool' and 'Bool'");
+                          "Operands are not valid and compatible types for '*': 'Bool' and 'Bool'");
 }
 
 TEST_F(ExistenceComparisonTest, divisionIsRejected) {
     expectExpressionError("(a)-->(b) / (b)-->(a)",
-                          "Operands are not valid and compatible numeric types: 'Bool' and 'Bool'");
+                          "Operands are not valid and compatible types for '/': 'Bool' and 'Bool'");
 }
 
 TEST_F(ExistenceComparisonTest, moduloIsRejected) {
     expectExpressionError("(a)-->(b) % (b)-->(a)",
-                          "Operands are not valid and compatible numeric types: 'Bool' and 'Bool'");
+                          "Operands are not valid and compatible types for '%': 'Bool' and 'Bool'");
 }
 
 TEST_F(ExistenceComparisonTest, powerIsRejected) {
     expectExpressionError("(a)-->(b) ^ (b)-->(a)",
-                          "Operands are not valid and compatible numeric types: 'Bool' and 'Bool'");
+                          "Operands are not valid and compatible types for '^': 'Bool' and 'Bool'");
 }
 
 TEST_F(ExistenceComparisonTest, unaryMinusIsRejected) {
