@@ -74,7 +74,7 @@ TEST_F(HeldTypeErrorTest, connectsAValueThatIsNoBoolean) {
 
 TEST_F(HeldTypeErrorTest, computesOverValuesOfIncompatibleTypes) {
     expectMessage("UNWIND [" + std::string(DATETIME) + ", 1] AS x RETURN x * 2",
-                  "Operands are not valid and compatible numeric types: 'DateTime' and 'Integer'");
+                  "Operands are not valid and compatible types for '*': 'DateTime' and 'Integer'");
     expectMessage("UNWIND [true, 1] AS x RETURN x + 1",
                   "Operands are not valid and compatible types for '+': 'Bool' and 'Integer'");
     expectMessage("UNWIND [" + std::string(DATETIME) + ", 1] AS x RETURN x + x",

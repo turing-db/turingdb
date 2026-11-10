@@ -30,15 +30,15 @@ TEST_F(TemporalCellArithmeticTest, computesTwoCellsInTheirOwnTypes) {
 TEST_F(TemporalCellArithmeticTest, rejectsCellsWithNoOperatorBetweenThem) {
     expectError("UNWIND [datetime('2024-01-02T00:00:00Z'), 1] AS a "
                 "UNWIND [datetime('2024-01-01T00:00:00Z'), 2] AS b RETURN a - b",
-                "Operands are not valid and compatible numeric types: 'DateTime' and 'Integer'");
+                "Operands are not valid and compatible types for '-': 'DateTime' and 'Integer'");
     expectError("UNWIND [datetime('2024-01-01T00:00:00Z'), 1] AS x RETURN x * x",
-                "Operands are not valid and compatible numeric types: 'DateTime' and 'DateTime'");
+                "Operands are not valid and compatible types for '*': 'DateTime' and 'DateTime'");
     expectError("UNWIND [datetime('2024-01-02T00:00:00Z'), 'x'] AS a "
                 "UNWIND [datetime('2024-01-01T00:00:00Z'), 'y'] AS b RETURN a - b",
-                "Operands are not valid and compatible numeric types: 'DateTime' and 'String'");
+                "Operands are not valid and compatible types for '-': 'DateTime' and 'String'");
 }
 
 TEST_F(TemporalCellArithmeticTest, rejectsADurationMinusAnInstant) {
     expectError("UNWIND [duration(1), 'x'] AS x RETURN x - datetime('2024-01-01T00:00:00Z')",
-                "Operands are not valid and compatible numeric types: 'Duration' and 'DateTime'");
+                "Operands are not valid and compatible types for '-': 'Duration' and 'DateTime'");
 }

@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 #include <spdlog/fmt/bundled/format.h>
 
@@ -22,6 +23,7 @@
 #include "list/ListBuffer.h"
 #include "CellUtils.h"
 #include "IndexTypeError.h"
+#include "OperandTypeError.h"
 #include "QueryTypeName.h"
 #include "metadata/DateTime.h"
 
@@ -36,6 +38,45 @@ struct Subtract;
 struct SafeDivides;
 struct SafeModulo;
 struct Power;
+struct Concatenate;
+
+template <typename F>
+struct OperatorSymbol;
+
+template <>
+struct OperatorSymbol<std::plus<>> {
+    static constexpr std::string_view VALUE = "+";
+};
+
+template <>
+struct OperatorSymbol<Subtract> {
+    static constexpr std::string_view VALUE = "-";
+};
+
+template <>
+struct OperatorSymbol<std::multiplies<>> {
+    static constexpr std::string_view VALUE = "*";
+};
+
+template <>
+struct OperatorSymbol<SafeDivides> {
+    static constexpr std::string_view VALUE = "/";
+};
+
+template <>
+struct OperatorSymbol<SafeModulo> {
+    static constexpr std::string_view VALUE = "%";
+};
+
+template <>
+struct OperatorSymbol<Power> {
+    static constexpr std::string_view VALUE = "^";
+};
+
+template <>
+struct OperatorSymbol<Concatenate> {
+    static constexpr std::string_view VALUE = "||";
+};
 
 /**
  * @brief Generic function to apply a generic invokable to two possibly-optional
@@ -246,11 +287,9 @@ inline std::string_view operandTypeName(const T& value) {
     }
 }
 
-template <typename T, typename U>
-[[noreturn]] inline void throwNumericOperandTypeError(const T& a, const U& b) {
-    throw TuringException(fmt::format("Operands are not valid and compatible numeric types: '{}' and '{}'",
-                                      operandTypeName(a),
-                                      operandTypeName(b)));
+template <typename F, typename T, typename U>
+[[noreturn]] inline void throwOperandTypeError(const T& a, const U& b) {
+    db::throwOperandTypeError(OperatorSymbol<F>::VALUE, operandTypeName(a), operandTypeName(b));
 }
 
 // The list a non-null operand of a '+' that joins a list stands for: the list a cell holds,
@@ -533,15 +572,20 @@ struct BinaryOp {
         }
     }
 
+    template <typename T>
+    using Operand = decltype(operand(std::declval<T>()));
+
     template <typename T, typename U>
         requires (TypeUtils::is_optional_v<T> || TypeUtils::is_optional_v<U>)
               && ComputesOverColumnType<F, T, U>
+              && OptionallyInvokable<F, Operand<T>, Operand<U>>
     inline decltype(auto) operator()(T&& a, U&& b) const {
         return optionalGeneric<F>(operand(std::forward<T>(a)), operand(std::forward<U>(b)));
     }
 
     template <typename T, typename U>
         requires ComputesOverColumnType<F, T, U>
+              && OptionallyInvokable<F, Operand<T>, Operand<U>>
     inline decltype(auto) operator()(T&& a, U&& b) const {
         return F {}(operand(std::forward<T>(a)), operand(std::forward<U>(b)));
     }
@@ -569,7 +613,7 @@ struct BinaryOp {
 
                 const std::optional<std::string_view> text = joinedText(_stringBuffer, a, b);
                 if (!text.has_value()) {
-                    throwOperandTypeError(a, b);
+                    throwOperandTypeError<F>(a, b);
                 }
 
                 return stagedCell(_listBuffer, *text);
@@ -577,7 +621,7 @@ struct BinaryOp {
         }
 
         const auto reject = [&a, &b]() -> CellView {
-            throwOperandTypeError(a, b);
+            throwOperandTypeError<F>(a, b);
         };
 
         const auto computeFrom = [this, &b, &reject](const auto lhs) {
@@ -585,7 +629,7 @@ struct BinaryOp {
                 if constexpr (requires { F {}(lhs, rhs); }) {
                     return stagedCell(this->_listBuffer, F {}(lhs, rhs));
                 } else {
-                    throwOperandTypeError(lhs, rhs);
+                    throwOperandTypeError<F>(lhs, rhs);
                 }
             };
 
@@ -620,7 +664,7 @@ struct BinaryOp {
         const std::optional<double> rhs = cellOperand(b);
 
         if (!lhs.has_value() || !rhs.has_value()) {
-            throwOperandTypeError(a, b);
+            throwOperandTypeError<F>(a, b);
         }
 
         return F {}(*lhs, *rhs);
@@ -633,26 +677,9 @@ struct BinaryOp {
         return _listBuffer->concatenate(joinedListOperand(_listBuffer, _stringBuffer, a),
                                         joinedListOperand(_listBuffer, _stringBuffer, b));
     }
-
-    template <typename T, typename U>
-    [[noreturn]] static void throwOperandTypeError(const T& a, const U& b) {
-        if constexpr (std::is_same_v<F, std::plus<>>) {
-            throw TuringException(fmt::format("Operands are not valid and compatible types for '+': '{}' and '{}'",
-                                              operandTypeName(a),
-                                              operandTypeName(b)));
-        } else {
-            throwNumericOperandTypeError(a, b);
-        }
-    }
 };
 
 struct Subtract : std::minus<> {
-    using std::minus<>::operator();
-
-    // Reached over a type-erased cell alone: the analyzer turns the typed pair away
-    DateTime operator()(Duration duration, DateTime instant) const {
-        throwNumericOperandTypeError(duration, instant);
-    }
 };
 
 struct SafeDivides {
@@ -709,12 +736,6 @@ struct SafeDivides {
         } else {
             return false;
         }
-    }
-
-    // Reached over a type-erased cell alone: the analyzer turns the typed pair away
-    template <typename T>
-    Duration operator()(T&& number, Duration duration) const {
-        throwNumericOperandTypeError(number, duration);
     }
 };
 
@@ -830,9 +851,7 @@ struct Concatenate {
             }
         }
 
-        throw TuringException(fmt::format("Operands are not valid and compatible types for '||': '{}' and '{}'",
-                                          operandTypeName(a),
-                                          operandTypeName(b)));
+        throwOperandTypeError<Concatenate>(a, b);
     }
 
     template <typename A, typename B>

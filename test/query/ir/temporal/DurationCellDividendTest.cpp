@@ -11,11 +11,11 @@ class DurationCellDividendTest : public WriteQueryTest {
 
 TEST_F(DurationCellDividendTest, rejectsACellDividedByADuration) {
     expectError("UNWIND [null] AS x RETURN x / duration(1)",
-                "Operands are not valid and compatible numeric types: 'Null' and 'Duration'");
+                "Operands are not valid and compatible types for '/': 'Null' and 'Duration'");
     expectError("UNWIND [null, 1, 'x'] AS x RETURN x / duration(1)",
-                "Operands are not valid and compatible numeric types: 'Any' and 'Duration'");
+                "Operands are not valid and compatible types for '/': 'Any' and 'Duration'");
     expectError("UNWIND [null, 1, 'x'] AS x RETURN x % duration(1)",
-                "Operands are not valid and compatible numeric types: 'Any' and 'Duration'");
+                "Operands are not valid and compatible types for '%': 'Any' and 'Duration'");
 }
 
 TEST_F(DurationCellDividendTest, dividesADurationByACell) {

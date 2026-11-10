@@ -66,3 +66,5 @@ add_ir_tests(test_query_ir_cell_read_verifier CellReadVerifierTest.cpp)
 add_call_v3_test(test_query_ir_any_embedding_function_over_cell EmbeddingFunctionOverCellTest.cpp)
 
 add_call_v3_test(test_query_ir_any_null_cell AnyNullCellTest.cpp)
+
+add_turing_test(test_query_ir_any_operand_type_error_operator OperandTypeErrorOperatorTest.cpp)
