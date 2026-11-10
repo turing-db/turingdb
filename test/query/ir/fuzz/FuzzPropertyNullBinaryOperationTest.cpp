@@ -104,7 +104,7 @@ protected:
 
 TEST_F(FuzzPropertyNullBinaryOperationTest, Where000024) {
     expectError("MATCH (n) WHERE NOT (n.hasPhD OR (n.h AND (NOT n.isRe^n.isReal))) RETURN n",
-                "Operands are not valid and compatible numeric types: 'Null' and 'Bool'");
+                "Operands are not valid and compatible types for '^': 'Null' and 'Bool'");
 }
 
 TEST_F(FuzzPropertyNullBinaryOperationTest, Where000031) {

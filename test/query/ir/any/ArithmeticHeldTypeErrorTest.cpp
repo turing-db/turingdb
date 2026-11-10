@@ -57,15 +57,15 @@ protected:
         const std::string unwind = fmt::format("{}UNWIND [1, {}] AS x ", held._match, held._value);
 
         expectError(fmt::format("{}RETURN x {} 1", unwind, op),
-                    fmt::format("Operands are not valid and compatible numeric types: '{}' and 'Integer'", held._typeName));
+                    fmt::format("Operands are not valid and compatible types for '{}': '{}' and 'Integer'", op, held._typeName));
         expectError(fmt::format("{}RETURN 1 {} x", unwind, op),
-                    fmt::format("Operands are not valid and compatible numeric types: 'Integer' and '{}'", held._typeName));
+                    fmt::format("Operands are not valid and compatible types for '{}': 'Integer' and '{}'", op, held._typeName));
     }
 
     void expectRaises(std::string_view op, const HeldValue& held) {
         expectRaisesBesideAnInteger(op, held);
         expectError(fmt::format("{}UNWIND [1, {}] AS x RETURN x {} x", held._match, held._value, op),
-                    fmt::format("Operands are not valid and compatible numeric types: '{}' and '{}'", held._typeName, held._typeName));
+                    fmt::format("Operands are not valid and compatible types for '{}': '{}' and '{}'", op, held._typeName, held._typeName));
     }
 
     void expectRaisesOnEveryNonArithmeticValue(std::string_view op) {
@@ -89,7 +89,7 @@ TEST_F(ArithmeticHeldTypeErrorTest, multiplies) {
     expectRaisesOnEveryNonArithmeticValue("*");
     expectRaises("*", HELD_DATETIME);
     expectError("UNWIND [1, " + std::string(DURATION) + "] AS x RETURN x * x",
-                "Operands are not valid and compatible numeric types: 'Duration' and 'Duration'");
+                "Operands are not valid and compatible types for '*': 'Duration' and 'Duration'");
 }
 
 TEST_F(ArithmeticHeldTypeErrorTest, divides) {
@@ -99,7 +99,7 @@ TEST_F(ArithmeticHeldTypeErrorTest, divides) {
     expectRaisesOnEveryNonArithmeticValue("/");
     expectRaises("/", HELD_DATETIME);
     expectError("UNWIND [1, " + std::string(DURATION) + "] AS x RETURN 2 / x",
-                "Operands are not valid and compatible numeric types: 'Integer' and 'Duration'");
+                "Operands are not valid and compatible types for '/': 'Integer' and 'Duration'");
 }
 
 TEST_F(ArithmeticHeldTypeErrorTest, takesAModulo) {
@@ -125,7 +125,7 @@ TEST_F(ArithmeticHeldTypeErrorTest, computesTemporalsWithTheirOwnOperators) {
                {{"2019-12-31T23:00:00Z", "2020-01-01T01:00:00Z", "2020-01-01T01:00:00Z"}});
     expectError("UNWIND [" + std::string(DURATION) + ", 'a'] AS x WITH x LIMIT 1 "
                 "UNWIND [" + std::string(DATETIME) + ", 'a'] AS y WITH x, y LIMIT 1 RETURN x - y",
-                "Operands are not valid and compatible numeric types: 'Duration' and 'DateTime'");
+                "Operands are not valid and compatible types for '-': 'Duration' and 'DateTime'");
 }
 
 TEST_F(ArithmeticHeldTypeErrorTest, answersNullBesideANull) {
@@ -147,7 +147,7 @@ TEST_F(ArithmeticHeldTypeErrorTest, addsNumbersAndJoinsText) {
 TEST_F(ArithmeticHeldTypeErrorTest, raisesOnARowPastTheFirstChunk) {
     expectRows("UNWIND range(0, 70000) AS i WITH CASE WHEN i = -1 THEN 'a' ELSE i END AS x RETURN count(x - 1)", {{"70001"}});
     expectError("UNWIND range(0, 70000) AS i WITH CASE WHEN i = 69999 THEN 'a' ELSE i END AS x RETURN count(x - 1)",
-                "Operands are not valid and compatible numeric types: 'String' and 'Integer'");
+                "Operands are not valid and compatible types for '-': 'String' and 'Integer'");
     expectError("UNWIND range(0, 70000) AS i WITH CASE WHEN i = 69999 THEN 'a' ELSE i END AS x RETURN count(x ^ 2)",
-                "Operands are not valid and compatible numeric types: 'String' and 'Integer'");
+                "Operands are not valid and compatible types for '^': 'String' and 'Integer'");
 }

@@ -28,7 +28,7 @@ TEST_F(MinusBeforeAListTest, subtractsAnElementOfAList) {
 }
 
 TEST_F(MinusBeforeAListTest, subtractsAListFromAnInteger) {
-    runQueryExpectingError("RETURN 1 - [1, 2]", "not valid and compatible numeric types: 'Integer' and 'List'");
+    runQueryExpectingError("RETURN 1 - [1, 2]", "not valid and compatible types for '-': 'Integer' and 'List'");
 }
 
 TEST_F(MinusBeforeAListTest, negatesAnElementOfAList) {
