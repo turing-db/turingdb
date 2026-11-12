@@ -72,9 +72,7 @@ std::string scanProgram(const std::string& literal) {
 }
 
 // The literal kinds db.scan_nodes_by_property_value admits, run end to end against a
-// graph carrying one property of every scannable type. The analyzer turns the equality of
-// two doubles away before codegen, so an f64 literal against the double property is only
-// reachable from written IR.
+// graph carrying one property of every scannable type.
 class ScanByPropertyValueLoweringTest : public TuringTest {
 protected:
     void initialize() override {

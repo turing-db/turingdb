@@ -36,10 +36,6 @@ using Rows = std::vector<StringRowSink::Row>;
 // IS NULL and IS NOT NULL over a Double, whether it comes from a property, an alias or an
 // expression computed over one.
 //
-// Comparing two Doubles for equality stays rejected, on rounding grounds. A null test is
-// not such a comparison - there is one value and it either exists or does not - so the two
-// rules are independent, and the last case here holds that line.
-//
 // Two of the four readings carry a `value`, so a null test partitions them.
 class NullPredicateOnDoubleTest : public TuringTest {
 protected:
@@ -67,22 +63,6 @@ protected:
         sink.sortedRows(rows);
 
         EXPECT_EQ(rows, expected) << "query: " << query;
-    }
-
-    void expectRejected(std::string_view query, std::string_view reason) {
-        StringRowSink sink;
-        QueryStatus status;
-        _interpreter->execute(status,
-                              query,
-                              _graphName,
-                              CommitHash::head(),
-                              ChangeID::head(),
-                              &sink);
-
-        EXPECT_EQ(status.getStatus(), QueryStatus::Status::ANALYZE_ERROR) << "query: " << query;
-
-        const std::string error = status.getError();
-        EXPECT_NE(error.find(reason), std::string::npos) << "query: " << query << "\nerror: " << error;
     }
 
     const std::string _graphName = "readings";
@@ -137,10 +117,9 @@ TEST_F(NullPredicateOnDoubleTest, testsADoubleAliasOfThePropertyForNull) {
                expected);
 }
 
-// Null-testing a Double does not make comparing two of them acceptable.
-TEST_F(NullPredicateOnDoubleTest, stillRejectsTheEqualityOfTwoDoubles) {
-    expectRejected("MATCH (n:Reading) WHERE n.value = 1.5 RETURN n.name",
-                   "not encouraged due to potential rounding");
+TEST_F(NullPredicateOnDoubleTest, comparesTheDoublePropertyForEquality) {
+    expectRows("MATCH (n:Reading) WHERE n.value = 1.5 RETURN n.name", {{"First"}});
+    expectRows("MATCH (n:Reading) WHERE n.value <> 1.5 RETURN n.name", {{"Second"}});
 }
 
 int main(int argc, char** argv) {

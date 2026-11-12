@@ -318,6 +318,10 @@ bool valuesEqual(const Lhs lhs, const Rhs rhs) {
     return compareValues(lhs, rhs) == std::strong_ordering::equal;
 }
 
+bool isNumberTag(const CellTag tag) {
+    return tag == CellTag::Int || tag == CellTag::UInt || tag == CellTag::Double;
+}
+
 template <typename View, typename Value>
 std::optional<std::partial_ordering> numberComparisonOrder(const View view, const Value value) {
     switch (tagOf(view)) {
@@ -504,6 +508,7 @@ std::optional<bool> db::equalOrUnknown(const CellView lhs, const CellView rhs) {
     const bool holdsNull = lhsTag == CellTag::Null || rhsTag == CellTag::Null;
     const bool bothMaps = lhsTag == CellTag::MapView && rhsTag == CellTag::MapView;
     const bool bothLists = lhsTag == CellTag::ListView && rhsTag == CellTag::ListView;
+    const bool bothNumbers = isNumberTag(lhsTag) && isNumberTag(rhsTag);
 
     if (holdsNull) {
         return std::nullopt;
@@ -511,6 +516,8 @@ std::optional<bool> db::equalOrUnknown(const CellView lhs, const CellView rhs) {
         return equalOrUnknown(valueOf<MapView>(lhs), valueOf<MapView>(rhs));
     } else if (bothLists) {
         return equalOrUnknown(valueOf<ListView>(lhs), valueOf<ListView>(rhs));
+    } else if (bothNumbers) {
+        return taggedComparisonOrder(lhs, rhs) == std::partial_ordering::equivalent;
     }
 
     return valuesEqual(lhs, rhs);

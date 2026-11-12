@@ -63,10 +63,11 @@ TEST_F(ScanByPropertyValueV3Test, literalOfAnotherKindMatchesNoRow) {
     expectSortedRows("MATCH (n) WHERE n.isFrench = 1 RETURN n.name", {});
 }
 
-TEST_F(ScanByPropertyValueV3Test, doubleEqualityIsRejectedBeforeTheScan) {
+TEST_F(ScanByPropertyValueV3Test, doubleEqualityNarrowsTheScan) {
     runWrite("MATCH (n {name: 'Remy'}) SET n.height = 1.8");
 
-    runQueryExpectingError("MATCH (n) WHERE n.height = 1.8 RETURN n.name", "Equality of types");
+    expectSortedRows("MATCH (n) WHERE n.height = 1.8 RETURN n.name", {{"Remy"}});
+    expectSortedRows("MATCH (n) WHERE n.height = 1.7 RETURN n.name", {});
 }
 
 // An inline constraint desugars into the equality it spells, and answers as that equality
@@ -77,7 +78,7 @@ TEST_F(ScanByPropertyValueV3Test, inlineConstraintOfAnotherKindMatchesNoRow) {
 
     expectSortedRows("MATCH (n {name: 32}) RETURN n.name", {});
 
-    runQueryExpectingError("MATCH (n {height: 1.8}) RETURN n.name", "Equality of types");
+    expectSortedRows("MATCH (n {height: 1.8}) RETURN n.name", {{"Remy"}});
 
     expectSortedRows("MATCH (n {age: 32}) RETURN n.name", {{"Adam"}, {"Remy"}});
 }
