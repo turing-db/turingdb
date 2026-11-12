@@ -425,7 +425,13 @@ void DBProgramGenerator::generateFoldRegion(mlir::Region& region,
     const mlir::Location loc = _opBuilder.getUnknownLoc();
     const mlir::db::ColumnType noneType = allocColumnType(mlir::NoneType::get(_mlirCtxt));
 
-    llvm::SmallVector<mlir::Type> argumentTypes {noneType, noneType};
+    // The body's ops are chosen by the accumulator's analyzed type: `acc + 1` over a cell
+    // is a db.add, not the db.concat it is over a string. So a cell accumulator is one from
+    // the first element, whatever the initial value holds.
+    const bool accumulatesCells = accumulatorDecl->getType() == EvaluatedType::Any;
+    const mlir::db::ColumnType accumulatorType = accumulatesCells ? allocColumnType(mlir::storage::AnyType::get(_mlirCtxt)) : noneType;
+
+    llvm::SmallVector<mlir::Type> argumentTypes {noneType, accumulatorType};
     llvm::SmallVector<mlir::Location> argumentLocations {loc, loc};
 
     for (const mlir::Value column : carrySet._columns) {
