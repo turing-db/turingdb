@@ -61,9 +61,9 @@ TEST_F(CaseEqualityRuleTest, comparesAListElementToAnEmbedding) {
                {{"false", "n"}, {"true", "y"}});
 }
 
-TEST_F(CaseEqualityRuleTest, rejectsTheEqualityOfTwoDoublesAsTheBinaryEqualityDoes) {
-    expectError("UNWIND [1.5, 2.5] AS d RETURN CASE d WHEN 1.5 THEN 'y' ELSE 'n' END",
-                "not encouraged due to potential rounding");
+TEST_F(CaseEqualityRuleTest, comparesTwoDoublesAsTheBinaryEqualityDoes) {
+    expectRows("UNWIND [1.5, 2.5] AS d RETURN d, CASE d WHEN 1.5 THEN 'y' ELSE 'n' END, d = 1.5",
+               {{"1.500000", "y", "true"}, {"2.500000", "n", "false"}});
 }
 
 TEST_F(CaseEqualityRuleTest, comparesADoubleAgainstAnIntegerAsTheBinaryEqualityDoes) {

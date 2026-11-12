@@ -127,6 +127,10 @@ target_include_directories(test_query_ir_integer_against_double PRIVATE ${IR_TES
 
 add_turing_test(test_query_ir_integer_double_equality IntegerDoubleEqualityTest.cpp)
 
+add_turing_test(test_query_ir_double_equality DoubleEqualityTest.cpp)
+
+add_turing_test(test_query_ir_cell_nan_membership CellNaNMembershipTest.cpp)
+
 add_turing_test(test_query_ir_normalize_function NormalizeFunctionTest.cpp)
 
 add_turing_test(test_query_ir_normalize_of_a_non_string NormalizeOfANonStringTest.cpp)

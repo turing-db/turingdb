@@ -50,7 +50,6 @@ ListShape appendedListShape(const ListShape& list, EvaluatedType scalar) {
 
 enum class TypingReason : uint8_t {
     Valid,
-    DoubleEquality,
     IncompatibleTypes,
     IncompatibleOrderingTypes,
     IncompatibleAdditionTypes,
@@ -114,17 +113,13 @@ bool pairsASchemaIDWithAKnownType(EvaluatedType a, EvaluatedType b) {
 }
 
 // What = and <> answer over two types: null against a null, a boolean between two operands
-// an equality takes. Two doubles are not tested for equality, which rounding makes
-// unreliable, and a schema ID is equal only to one of its kind.
+// an equality takes. A schema ID is equal only to one of its kind.
 RuleResult equalityType(EvaluatedType a, EvaluatedType b) {
-    const bool equatesTwoDoubles = a == EvaluatedType::Double && b == EvaluatedType::Double;
     const bool equatesASchemaIDAcrossKinds = a != b && pairsASchemaIDWithAKnownType(a, b);
     const bool takesA = a == EvaluatedType::Null || namesAnEqualityOperand(a);
     const bool takesB = b == EvaluatedType::Null || namesAnEqualityOperand(b);
 
-    if (equatesTwoDoubles) {
-        return invalid(TypingReason::DoubleEquality);
-    } else if (!takesA || !takesB || equatesASchemaIDAcrossKinds) {
+    if (!takesA || !takesB || equatesASchemaIDAcrossKinds) {
         return invalid(TypingReason::IncompatibleTypes);
     } else if (a == EvaluatedType::Null || b == EvaluatedType::Null) {
         return valid(EvaluatedType::Null);
@@ -420,13 +415,6 @@ void writeError(TypingReason reason, const ExprType& lhs, const ExprType& rhs, B
 
     switch (reason) {
         case TypingReason::Valid:
-        break;
-        case TypingReason::DoubleEquality:
-            out._error = fmt::format("Equality of types '{}' and '{}' is not encouraged due to "
-                                     "potential rounding innaccuracy. Please constrain with '<' "
-                                     "and '>' instead.",
-                                     left,
-                                     right);
         break;
         case TypingReason::IncompatibleTypes:
             out._error = fmt::format("Operands are not valid or compatible types: '{}' and '{}'", left, right);

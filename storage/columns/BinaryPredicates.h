@@ -401,6 +401,16 @@ struct BinaryPredicate {
     }
 };
 
+template <typename L, typename R>
+inline std::optional<CustomBool> equalityOf(const L& lhs, const R& rhs) {
+    const std::optional<bool> equal = equalOrUnknown(lhs, rhs);
+    if (!equal.has_value()) {
+        return std::nullopt;
+    }
+
+    return CustomBool {*equal};
+}
+
 struct TuringEqual {
     template <typename T, typename U>
         requires ComparesTwoContainers<T, U>
@@ -409,12 +419,7 @@ struct TuringEqual {
             return std::nullopt;
         }
 
-        const std::optional<bool> equal = equalOrUnknown(TypeUtils::unwrap(a), TypeUtils::unwrap(b));
-        if (!equal.has_value()) {
-            return std::nullopt;
-        }
-
-        return CustomBool {*equal};
+        return equalityOf(TypeUtils::unwrap(a), TypeUtils::unwrap(b));
     }
 
     // A cell holding a list or a map compares as that value, so the nulls inside it answer
@@ -429,27 +434,33 @@ struct TuringEqual {
         const auto& lhs = TypeUtils::unwrap(a);
         const auto& rhs = TypeUtils::unwrap(b);
 
-        const std::optional<ListView> lhsList = heldList(lhs);
-        const std::optional<ListView> rhsList = heldList(rhs);
-        if (lhsList && rhsList) {
-            return (*this)(*lhsList, *rhsList);
-        }
-
-        const std::optional<MapView> lhsMap = heldMap(lhs);
-        const std::optional<MapView> rhsMap = heldMap(rhs);
-        if (lhsMap && rhsMap) {
-            return (*this)(*lhsMap, *rhsMap);
-        }
-
         using Lhs = std::decay_t<decltype(lhs)>;
         using Rhs = std::decay_t<decltype(rhs)>;
 
-        if constexpr (TypedInternalID<Lhs>) {
-            return CustomBool {cellIsID(rhs, lhs)};
-        } else if constexpr (TypedInternalID<Rhs>) {
-            return CustomBool {cellIsID(lhs, rhs)};
+        constexpr bool comparesTwoCells = std::is_same_v<Lhs, CellView> && std::is_same_v<Rhs, CellView>;
+
+        if constexpr (comparesTwoCells) {
+            return equalityOf(lhs, rhs);
         } else {
-            return CustomBool {lhs == rhs};
+            const std::optional<ListView> lhsList = heldList(lhs);
+            const std::optional<ListView> rhsList = heldList(rhs);
+            if (lhsList && rhsList) {
+                return (*this)(*lhsList, *rhsList);
+            }
+
+            const std::optional<MapView> lhsMap = heldMap(lhs);
+            const std::optional<MapView> rhsMap = heldMap(rhs);
+            if (lhsMap && rhsMap) {
+                return (*this)(*lhsMap, *rhsMap);
+            }
+
+            if constexpr (TypedInternalID<Lhs>) {
+                return CustomBool {cellIsID(rhs, lhs)};
+            } else if constexpr (TypedInternalID<Rhs>) {
+                return CustomBool {cellIsID(lhs, rhs)};
+            } else {
+                return CustomBool {lhs == rhs};
+            }
         }
     }
 
@@ -656,6 +667,13 @@ inline ListElementMatch findListElement(const ListView elements, const Scalar& s
                 match._unknown = true;
             } else {
                 equal = containersEqual->_boolean;
+            }
+        } else if constexpr (std::is_same_v<Scalar, CellView>) {
+            const std::optional<bool> cellsEqual = equalOrUnknown(element, scalar);
+            if (!cellsEqual) {
+                match._unknown = true;
+            } else {
+                equal = *cellsEqual;
             }
         } else if constexpr (TypedInternalID<Scalar>) {
             equal = cellIsID(element, scalar);

@@ -55,16 +55,6 @@ protected:
         EXPECT_EQ(sink.rows(), expected) << "query: " << query << "\nactual:\n" << actualText;
     }
 
-    void expectRejected(std::string_view query, std::string_view reason) {
-        RowSink sink;
-        const QueryStatus status = runQuery(query, &sink);
-
-        EXPECT_EQ(status.getStatus(), QueryStatus::Status::ANALYZE_ERROR) << "query: " << query;
-
-        const std::string error = status.getError();
-        EXPECT_NE(error.find(reason), std::string::npos) << "query: " << query << "\nerror: " << error;
-    }
-
     const std::string _graphName = "simpledb";
     std::unique_ptr<TuringTestEnv> _env;
     std::unique_ptr<QueryInterpreterV3> _interpreter;
@@ -123,6 +113,6 @@ TEST_F(TaggedCellArithmeticEqualityTest, computesTheElementArithmeticInAnInteger
     expectRows("MATCH (n:Person {name: 'Remy'}) RETURN [n.age, null][0] - 0", {{"32"}});
 }
 
-TEST_F(TaggedCellArithmeticEqualityTest, stillRejectsTheEqualityOfTwoDoubles) {
-    expectRejected("RETURN 1.0 = 1.0", "not encouraged due to potential rounding");
+TEST_F(TaggedCellArithmeticEqualityTest, comparesTwoDoubles) {
+    expectRows("RETURN 1.0 = 1.0, 1.0 <> 1.0", {{"true", "false"}});
 }
