@@ -26,8 +26,6 @@ NLExecutionContext::NLExecutionContext(const GraphView* view,
     _writeBuffer(writeBuffer),
     _system(system),
     _metadataBuilder(metadataBuilder),
-    _firstQueryNode(writeBuffer ? writeBuffer->numPendingNodes() : 0),
-    _firstQueryEdge(writeBuffer ? writeBuffer->numPendingEdges() : 0),
     _writtenValues(std::make_unique<NLWrittenValues>()),
     _pendingEdges(std::make_unique<NLPendingEdgeIndex>()),
     _pendingAdjacency(std::make_unique<PendingAdjacency>())

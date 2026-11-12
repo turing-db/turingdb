@@ -44,8 +44,7 @@ protected:
     void runWriteExpectingError(std::string_view query, const db::ParameterMap& parameters, std::string_view reason);
 
     // Two writing queries in one change, with no commit between them: what @param first
-    // wrote is staged, and @param second reads the change's committed tip - so the rows it
-    // reports are the ones the staged write is invisible to
+    // wrote is staged, and @param second reads it
     void runWritesInOneChange(std::string_view first, std::string_view second, db::NLOutputSink& sink);
     void runLegacyWrite(std::string_view query);
 

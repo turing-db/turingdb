@@ -545,8 +545,8 @@ void NLExecutor::runDeleteNode(NLExecutionContext* context, NLFunctionData* data
         const CommitWriteBuffer::ExistingOrPendingNode node =
             resolveNode(nodes, row, pendingRows, firstPendingNodeID);
 
-        // A relationship this query wrote counts as much as one the graph holds, whether
-        // it hangs off a node the query wrote or off one already committed
+        // A relationship the change wrote counts as much as one the graph holds, whether
+        // it hangs off a node the change wrote or off one already committed
         if (!detaching && writeBuffer->hasPendingEdgesOn(node)) {
             throw IRException("Cannot delete a node with relationships; use DETACH DELETE");
         }

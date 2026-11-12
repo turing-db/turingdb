@@ -86,10 +86,10 @@ export async function runVersionCases(runner: CaseRunner): Promise<void> {
 
     await runner.run("versions: written, not committed", [
         {
-            name: "the change does not read the nodes it created before COMMIT",
+            name: "the change reads the nodes it created before COMMIT",
             query: "MATCH (n) WHERE n.service = 'S15' OR n.crs = 'HAY' RETURN count(n)",
             options: { change },
-            rows: [[0n]],
+            rows: [[3n]],
         },
     ]);
 

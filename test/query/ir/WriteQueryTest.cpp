@@ -124,8 +124,12 @@ void WriteQueryTest::expectWriteRowCount(std::string_view query, size_t expected
 }
 
 void WriteQueryTest::expectRows(std::string_view query, const Rows& expected) {
+    expectRows(query, ChangeID::head(), expected);
+}
+
+void WriteQueryTest::expectRows(std::string_view query, const ChangeID& changeID, const Rows& expected) {
     RowSink sink;
-    const QueryStatus status = runQuery(query, &sink);
+    const QueryStatus status = runQuery(query, changeID, &sink);
     ASSERT_TRUE(status.isOk()) << "query: " << query << "\nerror: " << status.getError();
 
     Rows actual;

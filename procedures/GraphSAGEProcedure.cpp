@@ -191,7 +191,7 @@ void executeImpl(ProcedureState* state) {
     }
 
     const ProcedureContext* context = state->getContext();
-    const ScannedNodes scanned(*context->getGraphView(), context->getWriteBuffer(), context->getFirstQueryNode());
+    const ScannedNodes scanned(*context->getGraphView(), context->getWriteBuffer());
 
     const size_t rowCount = data.getArgumentRowCount();
     const size_t chunkSize = context->getChunkSize();

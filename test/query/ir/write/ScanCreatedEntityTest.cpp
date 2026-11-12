@@ -216,19 +216,20 @@ TEST_F(ScanCreatedEntityTest, scansMoreCreatedNodesThanAChunkHolds) {
     EXPECT_EQ(scanned.getRows(), committed.getRows());
 }
 
-// The write of an earlier statement of the same change is staged, not committed, and a scan
-// reads the change's tip: it sees that write once the change commits it, as it sees any
-// other.
-TEST_F(ScanCreatedEntityTest, scansNothingAnEarlierStatementStaged) {
+TEST_F(ScanCreatedEntityTest, scansWhatAnEarlierStatementStaged) {
     StringRowSink nodes;
     runWritesInOneChange("CREATE (n:Brand {name: 'Ora'})", "MATCH (m:Brand) RETURN m.name", nodes);
-    EXPECT_TRUE(nodes.getRows().empty());
+
+    const std::vector<StringRowSink::Row> brands {{"Ora"}};
+    EXPECT_EQ(nodes.getRows(), brands);
 
     StringRowSink edges;
     runWritesInOneChange("CREATE (a:Person {name: 'Ana'})-[:MENTORS]->(b:Person {name: 'Bo'})",
                          "MATCH (x)-[:MENTORS]->(y) RETURN y.name",
                          edges);
-    EXPECT_TRUE(edges.getRows().empty());
+
+    const std::vector<StringRowSink::Row> mentored {{"Bo"}};
+    EXPECT_EQ(edges.getRows(), mentored);
 }
 
 // The searched value is compared as the property's own type, so a scan matches a created

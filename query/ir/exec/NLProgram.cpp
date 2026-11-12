@@ -300,7 +300,6 @@ std::span<const NodeID> NLNodeSetState::getNodes() {
 
 void NLProcedureState::setExecutionContext(const NLExecutionContext* context) {
     _context.setWriteBuffer(context->getWriteBuffer());
-    _context.setFirstQueryNode(context->getFirstQueryNode());
 }
 
 void NLProcedureState::prepareOrResetForNewDrive() {

@@ -18,47 +18,12 @@
 #include "NLRuntimeProperty.h"
 #include "NLWrittenValues.h"
 #include "NLColumnKernels.h"
+#include "NLPendingProperties.h"
 #include "NLPendingRows.h"
 
 #include "BioAssert.h"
 
 using namespace db;
-
-namespace {
-
-template <typename T>
-std::optional<typename T::Primitive> readPendingProperty(NLWrittenValues& written,
-                                                         NLValueStore& values,
-                                                         const CommitWriteBuffer::UntypedProperties& properties,
-                                                         PropertyTypeID propertyTypeID) {
-    for (const CommitWriteBuffer::UntypedProperty& property : properties) {
-        if (property.propertyID == propertyTypeID) {
-            return written.read<T>(property.value, values);
-        }
-    }
-
-    return std::nullopt;
-}
-
-// A pending row names its entity by the ID it will commit as, so the write buffer is
-// indexed by what is left once the committed space is taken off
-template <typename ID, typename T>
-std::optional<typename T::Primitive> readPendingEntityProperty(CommitWriteBuffer* writeBuffer,
-                                                               NLWrittenValues& written,
-                                                               NLValueStore& values,
-                                                               const GraphView* view,
-                                                               uint64_t id,
-                                                               PropertyTypeID propertyTypeID) {
-    if constexpr (std::is_same_v<ID, NodeID>) {
-        const size_t offset = id - committedNodeCount(view);
-        return readPendingProperty<T>(written, values, writeBuffer->getPendingNode(offset).properties, propertyTypeID);
-    } else {
-        const size_t offset = id - committedEdgeCount(view);
-        return readPendingProperty<T>(written, values, writeBuffer->getPendingEdge(offset).properties, propertyTypeID);
-    }
-}
-
-}
 
 // Read one property of the current input chunk into a nullable value column.
 // The with-null writer emits one value per input row (null where the row lacks

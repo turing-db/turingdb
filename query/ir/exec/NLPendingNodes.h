@@ -17,7 +17,7 @@ class NLExecutionContext;
 
 // The step of a node scan that reads the nodes this change has written and not committed.
 // The graph holds none of them until the commit, so a scan reading only the graph would
-// miss every node the query itself wrote. It fills the same node chunk the committed step
+// miss every node the change wrote. It fills the same node chunk the committed step
 // fills and runs once that one is drained, so the rows of a scan are the graph's nodes then
 // this change's.
 class NLPendingNodeScan {
@@ -41,11 +41,9 @@ private:
     size_t _firstPendingNodeID {0};
 
     // What the buffer held when the scan started. A create in the scan's own body writes
-    // past this, and what the scan reads is what the query wrote before it ran.
+    // past this, and what the scan reads is what the change wrote before it ran.
     size_t _pendingNodeCount {0};
 
-    // Starts at the query's own first pending node: what an earlier statement of the change
-    // staged is read once it commits.
     size_t _node {0};
 
     LabelSetHandle _labelset;
