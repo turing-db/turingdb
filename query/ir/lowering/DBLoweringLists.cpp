@@ -312,10 +312,17 @@ NLFoldOp DBLowering::lowerFold(DBFoldOp fold, FoldResultType resultTypeOf) {
 
     const mlir::Value initialChunk = rowAlignedChunk(mapValue(fold.getInitialValue()), operands._sourceChunk);
 
-    // The body is lowered over an accumulator of the type the initial value has, and again
-    // over a wider one whenever what it computes does not fit: `s + x` over an integer s
-    // and a float x needs a float s. Each round widens, so this settles.
+    // The body is lowered over an accumulator of the type the initial value has, joined with
+    // the cell codegen declared when the analyzer typed it as one, and again over a wider one
+    // whenever what it computes does not fit: `s + x` over an integer s and a float x needs a
+    // float s. Each round widens, so this settles.
     mlir::Type accumulated = accumulatedElement(mlir::Type {}, initialChunk.getType());
+
+    mlir::Block& foldBody = fold.getBody().front();
+    const mlir::Type declared = columnType(foldBody.getArgument(1));
+    if (!mlir::isa<mlir::NoneType>(declared)) {
+        accumulated = accumulated ? unifiedValueElement(_builder, accumulated, declared) : declared;
+    }
 
     while (true) {
         const nl::ChunkType accumulatorType = accumulatorChunkType(accumulated);
@@ -339,7 +346,7 @@ NLFoldOp DBLowering::lowerFold(DBFoldOp fold, FoldResultType resultTypeOf) {
         bodyBlock->addArguments(argumentTypes, operands._argumentLocations);
 
         mlir::Value valueChunk;
-        mlir::Operation* const placeholderYield = lowerFoldRegion<nl::ReduceYield>(fold.getBody().front(), bodyBlock, valueChunk);
+        mlir::Operation* const placeholderYield = lowerFoldRegion<nl::ReduceYield>(foldBody, bodyBlock, valueChunk);
 
         const mlir::Type widened = accumulatedElement(accumulated, valueChunk.getType());
         if (widened != accumulated) {
