@@ -85,3 +85,7 @@ add_ir_tests(test_query_ir_insertion_ordered_map InsertionOrderedMapTest.cpp)
 add_ir_tests(test_query_ir_vector_index_dimension_verifier VectorIndexDimensionVerifierTest.cpp)
 
 add_ir_tests(test_query_ir_computed_column_type_verifier ComputedColumnTypeVerifierTest.cpp)
+
+add_turing_test(test_query_ir_widened_fold_side_ops WidenedFoldSideOpsTest.cpp)
+target_sources(test_query_ir_widened_fold_side_ops PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
+target_include_directories(test_query_ir_widened_fold_side_ops PRIVATE ${IR_TEST_DIR})

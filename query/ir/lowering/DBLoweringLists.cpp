@@ -7,6 +7,7 @@
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Types.h"
 #include "mlir/Transforms/RegionUtils.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SetVector.h"
 
 #include "NLOps.h"
@@ -324,6 +325,12 @@ NLFoldOp DBLowering::lowerFold(DBFoldOp fold, FoldResultType resultTypeOf) {
         accumulated = accumulated ? unifiedValueElement(_builder, accumulated, declared) : declared;
     }
 
+    FoldAttempt attempt;
+    _foldAttempts.push_back(&attempt);
+    const auto forgetAttempt = llvm::make_scope_exit([this]() {
+        _foldAttempts.pop_back();
+    });
+
     while (true) {
         const nl::ChunkType accumulatorType = accumulatorChunkType(accumulated);
         const mlir::Value initialAccumulator = chunkAsElement(initialChunk, accumulated);
@@ -351,6 +358,9 @@ NLFoldOp DBLowering::lowerFold(DBFoldOp fold, FoldResultType resultTypeOf) {
         const mlir::Type widened = accumulatedElement(accumulated, valueChunk.getType());
         if (widened != accumulated) {
             eraseOp(folded);
+            attempt._discarded.insert(attempt._inserted.begin(), attempt._inserted.end());
+            attempt._inserted.clear();
+
             accumulated = widened;
             continue;
         }
@@ -360,6 +370,8 @@ NLFoldOp DBLowering::lowerFold(DBFoldOp fold, FoldResultType resultTypeOf) {
         _builder.setInsertionPointToEnd(bodyBlock);
         _builder.create<nl::ReduceYield>(loc, valueChunk);
         eraseOp(placeholderYield);
+
+        eraseUnreadOps(attempt._discarded);
 
         return folded;
     }

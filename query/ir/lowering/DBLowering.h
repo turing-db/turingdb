@@ -7,6 +7,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 
@@ -135,6 +136,24 @@ private:
         mlir::Value _laidOutChunk;
     };
 
+    // The ops inserted while a fold lowers its body: by the attempt being lowered, and by
+    // the attempts it discarded because the accumulator widened
+    struct FoldAttempt {
+        llvm::SetVector<mlir::Operation*> _inserted;
+        llvm::SetVector<mlir::Operation*> _discarded;
+    };
+
+    class FoldInsertionRecorder : public mlir::OpBuilder::Listener {
+    public:
+        explicit FoldInsertionRecorder(llvm::SmallVectorImpl<FoldAttempt*>& foldAttempts);
+        ~FoldInsertionRecorder() override;
+
+        void notifyOperationInserted(mlir::Operation* operation, mlir::OpBuilder::InsertPoint previous) override;
+
+    private:
+        llvm::SmallVectorImpl<FoldAttempt*>& _foldAttempts;
+    };
+
     mlir::OpBuilder _builder;
 
     // Graph schema, used to resolve a property name to its value type
@@ -239,6 +258,11 @@ private:
     llvm::DenseMap<mlir::Operation*, mlir::db::Limit> _sortTopK;   // db.sort -> fused db.limit
     llvm::DenseSet<mlir::Operation*> _fusedLimits;                  // db.limits fused into a sort
 
+    // The folds being lowered, innermost last. Every op the builder inserts is recorded in
+    // each of them, and eraseOp drops it from each, so they hold no freed op
+    llvm::SmallVector<FoldAttempt*, 2> _foldAttempts;
+    FoldInsertionRecorder _foldInsertionRecorder {_foldAttempts};
+
     // The db ops lowerBoundValuesAhead lowered before the walk over their block reached them
     llvm::DenseSet<mlir::Operation*> _loweredAhead;
 
@@ -282,6 +306,12 @@ private:
     void moveAheadOfLoops(mlir::Operation* computation);
 
     void eraseOp(mlir::Operation* operation);
+
+    // Erases @param operations in their order, which puts each after every op of the set reading it
+    void eraseOps(const llvm::SetVector<mlir::Operation*>& operations);
+
+    // Erases the ops of @param discarded that nothing reads, and then those that only they read
+    void eraseUnreadOps(const llvm::SetVector<mlir::Operation*>& discarded);
 
     // Lowers the ops computing the bound count of every db.limit and db.skip, and every
     // bound value of a db.vector_search that reads no row, at the top of the function, each
