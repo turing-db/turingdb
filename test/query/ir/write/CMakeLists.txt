@@ -109,3 +109,8 @@ add_ir_tests(test_query_ir_empty_property_key_write EmptyPropertyKeyWriteTest.cp
 add_ir_tests(test_query_ir_token_name_rejection_message TokenNameRejectionMessageTest.cpp)
 add_ir_tests(test_query_ir_set_part_of_a_value_error SetPartOfAValueErrorTest.cpp)
 add_ir_tests(test_query_ir_set_null_under_an_empty_key SetNullUnderAnEmptyKeyTest.cpp)
+
+# A write of a count held in a type-erased cell to an Int64 or a Double property.
+add_turing_test(test_query_ir_unsigned_cell_write UnsignedCellWriteTest.cpp)
+
+add_turing_test(test_query_ir_typed_write_skipped_rows TypedWriteSkippedRowsTest.cpp)

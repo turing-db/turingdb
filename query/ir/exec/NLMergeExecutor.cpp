@@ -202,7 +202,7 @@ void extractMergeProperty(const NLMergeProperty& property,
     } else if (property._runtimeProperty) {
         extractCellProperties(property._values, rowCount, nullptr, type._id, type._valueType, extracted);
     } else {
-        extractColumnProperties(property._values, rowCount, type._id, extracted);
+        extractColumnProperties(property._values, rowCount, nullptr, type, extracted);
     }
 }
 

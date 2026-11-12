@@ -84,19 +84,21 @@ PropertyTypeID stageSetProperty(MetadataBuilder* metadataBuilder,
                                 size_t rowCount,
                                 CommitWriteBuffer::UntypedProperties& buffer) {
     NLRuntimeProperty* runtimeProperty = setData->getRuntimeProperty();
-    const PropertyTypeID propertyTypeID = setData->getPropertyTypeID();
+    const PropertyType& propertyType = setData->getPropertyType();
     const Column* values = setData->getValue();
 
-    if (!runtimeProperty) {
-        extractColumnProperties(values, rowCount, propertyTypeID, buffer);
-        return propertyTypeID;
-    } else if (setData->writesNull()) {
+    if (setData->writesNull()) {
         const bool staged = runtimeProperty->stageNulls(metadataBuilder, rowCount, buffer);
         return staged ? runtimeProperty->getType()._id : PropertyTypeID {};
     }
 
     ColumnVector<CustomBool>* written = setData->getWrittenRows();
     markWrittenRows(setData->getInput(), setData->getRows(), *written);
+
+    if (!runtimeProperty) {
+        extractColumnProperties(values, rowCount, written, propertyType, buffer);
+        return propertyType._id;
+    }
 
     const bool staged = runtimeProperty->stage(metadataBuilder, values, rowCount, written, buffer);
 
@@ -113,7 +115,7 @@ bool stageCreatedProperty(MetadataBuilder* metadataBuilder,
         return property._runtimeProperty->stage(metadataBuilder, property._values, rowCount, nullptr, buffer);
     }
 
-    extractColumnProperties(property._values, rowCount, property._propertyTypeID, buffer);
+    extractColumnProperties(property._values, rowCount, nullptr, property._propertyType, buffer);
 
     return true;
 }
