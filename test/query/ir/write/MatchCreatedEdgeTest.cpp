@@ -191,15 +191,14 @@ TEST_F(MatchCreatedEdgeTest, refusesToDeleteANodeItWalkedToWithoutDetaching) {
                            "Cannot delete a node with relationships");
 }
 
-// The hop reads the change's tip the way a scan does: an edge an earlier statement of the
-// change staged is walked once that write commits.
-TEST_F(MatchCreatedEdgeTest, walksNoEdgeAnEarlierStatementStaged) {
+TEST_F(MatchCreatedEdgeTest, walksTheEdgeAnEarlierStatementStaged) {
     StringRowSink sink;
     runWritesInOneChange("MATCH (p:Person {name: 'Remy'}) CREATE (p)-[:MENTORS]->(:Person {name: 'Bo'})",
                          "MATCH (p:Person {name: 'Remy'})-[:MENTORS]->(m) RETURN m.name",
                          sink);
 
-    EXPECT_TRUE(sink.getRows().empty());
+    const std::vector<StringRowSink::Row> expected {{"Bo"}};
+    EXPECT_EQ(sink.getRows(), expected);
 }
 
 // A label on the pattern's far node tests the label set the CREATE spelled: the graph holds

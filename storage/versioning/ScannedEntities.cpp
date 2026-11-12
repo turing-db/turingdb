@@ -41,11 +41,10 @@ const CommitWriteBuffer::DeletedPendingEntities& deletedPendingOf(const CommitWr
 }
 
 template <TypedInternalID IDType>
-ScannedEntities<IDType>::ScannedEntities(const GraphView& view, const CommitWriteBuffer* writeBuffer, size_t firstQueryEntity)
+ScannedEntities<IDType>::ScannedEntities(const GraphView& view, const CommitWriteBuffer* writeBuffer)
     : _reader(view.read()),
     _writeBuffer(writeBuffer),
     _committedCount(committedCountOf<IDType>(view)),
-    _firstQueryEntity(firstQueryEntity),
     _pendingCount(pendingCountOf<IDType>(writeBuffer))
 {
 }
@@ -62,9 +61,7 @@ bool ScannedEntities<IDType>::contains(IDType entity) const {
     }
 
     const uint64_t offset = id - _committedCount;
-    const bool createdByThisQuery = offset >= _firstQueryEntity && offset < _pendingCount;
-
-    return createdByThisQuery && !deletedPendingOf<IDType>(_writeBuffer).contains(offset);
+    return offset < _pendingCount && !deletedPendingOf<IDType>(_writeBuffer).contains(offset);
 }
 
 template <TypedInternalID IDType>

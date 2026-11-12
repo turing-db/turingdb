@@ -55,7 +55,7 @@ private:
 
 // The step of a hop that walks the edges this change has written and not committed. The
 // graph holds none of them until the commit, so a hop reading only the graph would miss
-// every edge the query itself wrote. It fills the same chunks the committed step fills and
+// every edge the change wrote. It fills the same chunks the committed step fills and
 // runs once that one is drained, so the rows of a hop are the graph's edges then this
 // change's.
 class NLPendingEdgeHop {
@@ -99,10 +99,8 @@ private:
     size_t _firstPendingNodeID {0};
     size_t _firstPendingEdgeID {0};
 
-    // The range of the buffer the hop walks: what an earlier statement of the change staged
-    // is below it and is read once it commits, and a create in the hop's own body writes
-    // past it, so what the hop walks is what its own query wrote before it ran.
-    size_t _firstQueryEdge {0};
+    // A create in the hop's own body writes past this count, so the hop walks what the
+    // change wrote before it ran and not what it writes itself.
     size_t _pendingEdgeCount {0};
 
     Direction _direction {Direction::Out};

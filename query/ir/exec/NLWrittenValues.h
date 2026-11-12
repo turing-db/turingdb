@@ -55,7 +55,7 @@ public:
     template <SupportedType T>
     std::optional<typename T::Primitive> read(const Value& value, NLValueStore& values);
 
-    // A node this query wrote is updated in place in the write buffer, which keeps no
+    // A node this change wrote is updated in place in the write buffer, which keeps no
     // trace of it: a reader that took the node in before finds here what changed since
     void addPendingNodeUpdate(size_t offset, PropertyTypeID property);
     const std::vector<PendingNodeUpdate>& pendingNodeUpdates() const { return _pendingNodeUpdates; }

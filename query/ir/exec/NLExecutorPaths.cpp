@@ -35,6 +35,7 @@
 #include "NLWrittenValues.h"
 #include "NLColumnKernels.h"
 #include "NLLoopSteps.h"
+#include "NLPendingProperties.h"
 
 #include "IRException.h"
 #include "BioAssert.h"
@@ -155,6 +156,15 @@ void shortestPathSearch(NLExecutionContext* context, NLShortestPathLoopData* loo
     const bool hasUpdates = writeBuffer && written.hasUpdates();
     NLValueStore weightValues;
 
+    const PendingAdjacency* pendingAdjacency = nullptr;
+    size_t pendingEdgeIDBound = 0;
+    if (writeBuffer) {
+        PendingAdjacency& adjacency = context->getPendingAdjacency();
+        adjacency.index(*writeBuffer, committedNodeCount(&view), committedEdgeCount(&view));
+        pendingAdjacency = &adjacency;
+        pendingEdgeIDBound = adjacency.getEdgeIDBound();
+    }
+
     const std::unordered_set<NodeID>& targetNodes = state->targets();
 
     typename NLShortestPathStateImpl<T>::DjistrakaHeap& heap = state->heap();
@@ -189,6 +199,26 @@ void shortestPathSearch(NLExecutionContext* context, NLShortestPathLoopData* loo
 
         getPropertiesWriter.reset();
         getPropertiesWriter.fill(std::numeric_limits<size_t>::max());
+
+        if (pendingAdjacency) {
+            for (const EdgeRecord& record : pendingAdjacency->outOf(val.id, pendingEdgeIDBound)) {
+                outputIndices->push_back(0);
+                outputEdges->push_back(record._edgeID);
+                outputNodes->push_back(record._otherID);
+
+                const std::optional<EdgePropType> weight = readPendingEntityProperty<EdgeID, T>(writeBuffer,
+                                                                                               written,
+                                                                                               weightValues,
+                                                                                               &view,
+                                                                                               record._edgeID.getValue(),
+                                                                                               weightType);
+                if (weight.has_value()) {
+                    properties->push_back(*weight);
+                } else {
+                    properties->pushNull();
+                }
+            }
+        }
 
         if (hasUpdates) {
             for (size_t row = 0; row < properties->size(); row++) {
@@ -668,7 +698,6 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
     if (writeBuffer) {
         PendingAdjacency& pendingAdjacency = context->getPendingAdjacency();
         pendingAdjacency.index(*writeBuffer,
-                               context->getFirstQueryEdge(),
                                committedNodeCount(&view),
                                committedEdgeCount(&view));
         explorator.setPendingAdjacency(&pendingAdjacency, pendingAdjacency.getEdgeIDBound());
@@ -676,7 +705,7 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
 
     // A change that wrote only nodes opens no path the committed graph does not already
     // hold, so only a pending edge puts the two pruning indexes below out of date.
-    const bool walksPendingEdges = writeBuffer && writeBuffer->numPendingEdges() > context->getFirstQueryEdge();
+    const bool walksPendingEdges = writeBuffer && writeBuffer->numPendingEdges() > 0;
 
     std::vector<std::optional<NLHopFilter>> hopRegionFilters(stepCount);
     std::vector<std::optional<PathLabelHopFilter>> hopLabelFilters(stepCount);

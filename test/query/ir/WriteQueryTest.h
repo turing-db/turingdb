@@ -54,8 +54,9 @@ protected:
     void expectWriteRowCount(std::string_view query, size_t expected);
 
     // The rows a reading query emits at the graph's head, behind every change a
-    // preceding write submitted
+    // preceding write submitted, or in @param changeID
     void expectRows(std::string_view query, const Rows& expected);
+    void expectRows(std::string_view query, const db::ChangeID& changeID, const Rows& expected);
     void expectRowsInOrder(std::string_view query, const Rows& expected);
     void expectCounts(std::string_view query, const Counts& expected);
 

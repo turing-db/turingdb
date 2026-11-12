@@ -28,8 +28,8 @@ protected:
         edge.edgeType = EdgeTypeID(edgeType);
     }
 
-    void index(size_t firstQueryEdge = 0) {
-        _adjacency.index(_buffer, firstQueryEdge, firstPendingNodeID, firstPendingEdgeID);
+    void index() {
+        _adjacency.index(_buffer, firstPendingNodeID, firstPendingEdgeID);
     }
 
     size_t outCount(uint64_t node) {
@@ -104,17 +104,6 @@ TEST_F(PendingAdjacencyTest, holdsAWalkToTheEdgesItStartedWith) {
 
     EXPECT_EQ(_adjacency.outOf(NodeID(1), boundOfTheFirstWalk).size(), 1u);
     EXPECT_EQ(_adjacency.outOf(NodeID(1), _adjacency.getEdgeIDBound()).size(), 2u);
-}
-
-// What an earlier statement of the change staged is read once it commits, so a walk starts
-// at its own query's first edge.
-TEST_F(PendingAdjacencyTest, leavesOutTheEdgesAnEarlierStatementStaged) {
-    writeEdge(1, 2, 0);
-    writeEdge(1, 3, 0);
-    index(1);
-
-    ASSERT_EQ(outCount(1), 1u);
-    EXPECT_EQ(_adjacency.outOf(NodeID(1), _adjacency.getEdgeIDBound()).front()._otherID.getValue(), 3u);
 }
 
 // A dropped write invalidates what is already indexed, so the index is built again rather

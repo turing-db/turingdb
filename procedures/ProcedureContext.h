@@ -32,7 +32,6 @@ public:
     QueryListBuffer* getListBuffer() const { return _listBuffer; }
     StringBuffer* getStringBuffer() const { return _stringBuffer; }
     const CommitWriteBuffer* getWriteBuffer() const { return _writeBuffer; }
-    size_t getFirstQueryNode() const { return _firstQueryNode; }
     const fs::Path* getDataDir() const { return _dataDir; }
 
     void setGraph(Graph* graph) { _graph = graph; }
@@ -43,7 +42,6 @@ public:
     void setListBuffer(ListBuffer<>* listBuffer) { _listBuffer = listBuffer; }
     void setStringBuffer(StringBuffer* stringBuffer) { _stringBuffer = stringBuffer; }
     void setWriteBuffer(const CommitWriteBuffer* writeBuffer) { _writeBuffer = writeBuffer; }
-    void setFirstQueryNode(size_t firstQueryNode) { _firstQueryNode = firstQueryNode; }
     void setDataDir(const fs::Path* dataDir) { _dataDir = dataDir; }
 
 private:
@@ -55,7 +53,6 @@ private:
     QueryListBuffer* _listBuffer {nullptr};
     StringBuffer* _stringBuffer {nullptr};
     const CommitWriteBuffer* _writeBuffer {nullptr};
-    size_t _firstQueryNode {0};
     const fs::Path* _dataDir {nullptr};
 };
 
