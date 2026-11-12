@@ -7,6 +7,7 @@
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Types.h"
 #include "mlir/IR/Verifier.h"
+#include "llvm/ADT/SetVector.h"
 
 #include "NLOps.h"
 #include "DBLoweringChunkTypes.h"
@@ -28,18 +29,43 @@ namespace storage = mlir::storage;
 
 namespace {
 
-bool isDefinedWithin(mlir::Value value, mlir::Operation* operation) {
+bool isWithinAnyOf(mlir::Operation* operation, const llvm::SetVector<mlir::Operation*>& operations) {
+    for (mlir::Operation* ancestor = operation; ancestor; ancestor = ancestor->getParentOp()) {
+        if (operations.contains(ancestor)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool isNestedInAnyOf(mlir::Operation* operation, const llvm::SetVector<mlir::Operation*>& operations) {
+    mlir::Operation* const parent = operation->getParentOp();
+
+    return parent && isWithinAnyOf(parent, operations);
+}
+
+bool isDefinedWithinAnyOf(mlir::Value value, const llvm::SetVector<mlir::Operation*>& operations) {
     mlir::Operation* const definingOp = value.getDefiningOp();
     mlir::Operation* const definer = definingOp ? definingOp : value.getParentBlock()->getParentOp();
 
-    return operation->isAncestor(definer);
+    return isWithinAnyOf(definer, operations);
 }
 
 template <typename Key>
-void forgetValuesDefinedWithin(mlir::Operation* operation, llvm::DenseMap<Key, mlir::Value>& map) {
-    map.remove_if([operation](const auto& entry) {
-        return isDefinedWithin(entry.second, operation);
+void forgetValuesDefinedWithin(const llvm::SetVector<mlir::Operation*>& operations, llvm::DenseMap<Key, mlir::Value>& map) {
+    map.remove_if([&operations](const auto& entry) {
+        return isDefinedWithinAnyOf(entry.second, operations);
     });
+}
+
+void forgetValuesDefinedWithin(const llvm::SetVector<mlir::Operation*>& operations, llvm::StringMap<mlir::Value>& map) {
+    for (auto entryIt = map.begin(); entryIt != map.end();) {
+        const auto visitedIt = entryIt++;
+        if (isDefinedWithinAnyOf(visitedIt->second, operations)) {
+            map.erase(visitedIt);
+        }
+    }
 }
 
 // The nl sibling of each db system command. They are copied across one for one -
@@ -80,9 +106,24 @@ DBLowering::DBLowering(mlir::MLIRContext* context,
     _view(view),
     _procedures(procedures)
 {
+    _builder.setListener(&_foldInsertionRecorder);
 }
 
 DBLowering::~DBLowering() {
+}
+
+DBLowering::FoldInsertionRecorder::FoldInsertionRecorder(llvm::SmallVectorImpl<FoldAttempt*>& foldAttempts)
+    : _foldAttempts(foldAttempts)
+{
+}
+
+DBLowering::FoldInsertionRecorder::~FoldInsertionRecorder() {
+}
+
+void DBLowering::FoldInsertionRecorder::notifyOperationInserted(mlir::Operation* operation, mlir::OpBuilder::InsertPoint previous) {
+    for (FoldAttempt* attempt : _foldAttempts) {
+        attempt->_inserted.insert(operation);
+    }
 }
 
 mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::ModuleOp module) {
@@ -200,11 +241,70 @@ void DBLowering::lowerOperation(mlir::Operation& operation) {
 }
 
 void DBLowering::eraseOp(mlir::Operation* operation) {
-    forgetErasedValues(operation, _constantColumns);
-    forgetValuesDefinedWithin(operation, _valueMap);
-    forgetValuesDefinedWithin(operation, _limitHandles);
+    llvm::SetVector<mlir::Operation*> operations;
+    operations.insert(operation);
 
-    operation->erase();
+    eraseOps(operations);
+}
+
+void DBLowering::eraseOps(const llvm::SetVector<mlir::Operation*>& operations) {
+    for (mlir::Operation* operation : operations) {
+        forgetErasedValues(operation, _constantColumns);
+    }
+
+    forgetValuesDefinedWithin(operations, _valueMap);
+    forgetValuesDefinedWithin(operations, _limitHandles);
+    forgetValuesDefinedWithin(operations, _propertyTypes);
+    forgetValuesDefinedWithin(operations, _edgeTypeSets);
+
+    while (_lastHoisted && operations.contains(_lastHoisted)) {
+        _lastHoisted = _lastHoisted->getPrevNode();
+    }
+
+    const auto isErased = [&operations](mlir::Operation* recorded) {
+        return isWithinAnyOf(recorded, operations);
+    };
+
+    for (FoldAttempt* attempt : _foldAttempts) {
+        attempt->_inserted.remove_if(isErased);
+        attempt->_discarded.remove_if(isErased);
+    }
+
+    for (mlir::Operation* operation : operations) {
+        operation->erase();
+    }
+}
+
+void DBLowering::eraseUnreadOps(const llvm::SetVector<mlir::Operation*>& discarded) {
+    llvm::SetVector<mlir::Operation*> unread;
+    llvm::SmallVector<mlir::Operation*, 16> worklist(discarded.begin(), discarded.end());
+
+    while (!worklist.empty()) {
+        mlir::Operation* const operation = worklist.pop_back_val();
+
+        const bool everyUserUnread = llvm::all_of(operation->getUsers(), [&unread](mlir::Operation* user) {
+            return isWithinAnyOf(user, unread);
+        });
+        const bool erasable = discarded.contains(operation)
+                           && !unread.contains(operation)
+                           && everyUserUnread
+                           && !isNestedInAnyOf(operation, discarded);
+        if (!erasable) {
+            continue;
+        }
+
+        unread.insert(operation);
+        operation->walk([&discarded, &worklist](mlir::Operation* nested) {
+            for (const mlir::Value operand : nested->getOperands()) {
+                mlir::Operation* const definition = operand.getDefiningOp();
+                if (definition && discarded.contains(definition)) {
+                    worklist.push_back(definition);
+                }
+            }
+        });
+    }
+
+    eraseOps(unread);
 }
 
 void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
