@@ -201,7 +201,7 @@ void NLTranslator::translateCreatedProperty(llvm::StringRef propName,
         property._runtimeProperty = _program->getRuntimeProperty(propName);
     } else {
         const ValueType valueType = valueTypeFromChunkType(valueChunkType);
-        property._propertyTypeID = _metadataBuilder->getOrCreatePropertyType(propName, valueType)._id;
+        property._propertyType = _metadataBuilder->getOrCreatePropertyType(propName, valueType);
     }
 }
 
@@ -483,21 +483,21 @@ void NLTranslator::translateSetNodeProperty(nl::SetNodeProperty setNodeProperty,
     const Column* valueColumn = getColumn(propValue);
 
     NLSetNodePropertyData* data = _program->allocFunctionData<NLSetNodePropertyData>(
-        propType._id,
+        propType,
         inputColumn,
         valueColumn);
 
-    if (!propType.isValid()) {
-        const bool writesNull = isUntypedNullChunkType(valueChunkType);
+    const bool writesNull = isUntypedNullChunkType(valueChunkType);
 
+    if (!propType.isValid()) {
         data->setRuntimeProperty(_program->getRuntimeProperty(propName));
         data->setWritesNull(writesNull);
+    }
 
-        if (!writesNull) {
-            ColumnVector<CustomBool>* writtenRows = _memory->alloc<ColumnVector<CustomBool>>();
-            writtenRows->reserve(_program->getChunkSize());
-            data->setWrittenRows(writtenRows);
-        }
+    if (!writesNull) {
+        ColumnVector<CustomBool>* writtenRows = _memory->alloc<ColumnVector<CustomBool>>();
+        writtenRows->reserve(_program->getChunkSize());
+        data->setWrittenRows(writtenRows);
     }
 
     data->setPending(getMaskColumn(setNodeProperty.getPending()));
@@ -522,21 +522,21 @@ void NLTranslator::translateSetEdgeProperty(nl::SetEdgeProperty setEdgeProperty,
     const Column* valueColumn = getColumn(propValue);
 
     NLSetEdgePropertyData* data = _program->allocFunctionData<NLSetEdgePropertyData>(
-        propType._id,
+        propType,
         inputColumn,
         valueColumn);
 
-    if (!propType.isValid()) {
-        const bool writesNull = isUntypedNullChunkType(valueChunkType);
+    const bool writesNull = isUntypedNullChunkType(valueChunkType);
 
+    if (!propType.isValid()) {
         data->setRuntimeProperty(_program->getRuntimeProperty(propName));
         data->setWritesNull(writesNull);
+    }
 
-        if (!writesNull) {
-            ColumnVector<CustomBool>* writtenRows = _memory->alloc<ColumnVector<CustomBool>>();
-            writtenRows->reserve(_program->getChunkSize());
-            data->setWrittenRows(writtenRows);
-        }
+    if (!writesNull) {
+        ColumnVector<CustomBool>* writtenRows = _memory->alloc<ColumnVector<CustomBool>>();
+        writtenRows->reserve(_program->getChunkSize());
+        data->setWrittenRows(writtenRows);
     }
 
     data->setPending(getMaskColumn(setEdgeProperty.getPending()));

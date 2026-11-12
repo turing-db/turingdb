@@ -36,11 +36,13 @@ std::optional<PropertyType> findWrittenPropertyType(const GraphView* view,
 bool writeTouchesRow(const ColumnVector<CustomBool>* rows, size_t row);
 
 // The values one property column holds, as the write buffer takes them: one entry per
-// row, owning whatever the column only borrows. What a create, a set and a merge all
-// turn a row's asked-for value into before writing it.
+// row, owning whatever the column only borrows, and an integer converted to the
+// property's type on each row @param written holds, or on every row for null. What a
+// create, a set and a merge all turn a row's asked-for value into before writing it.
 void extractColumnProperties(const Column* column,
                              size_t rowCount,
-                             PropertyTypeID propID,
+                             const ColumnVector<CustomBool>* written,
+                             const PropertyType& propertyType,
                              CommitWriteBuffer::UntypedProperties& buf);
 
 // The values a column of cells - list elements or map values - holds, as a property of

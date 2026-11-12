@@ -1,6 +1,7 @@
 #include "NLWriteProperties.h"
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <variant>
@@ -433,9 +434,24 @@ void stageCellAsItsType(const CellView cell,
     }
 }
 
-// An integer widens to the other numeric types an integer literal can be written to
-bool widensTo(CellTag tag, ValueType valueType) {
-    return tag == CellTag::Int && (valueType == ValueType::Double || valueType == ValueType::UInt64);
+types::Int64::Primitive signedIntegerOf(types::Int64::Primitive integer) {
+    return integer;
+}
+
+types::Int64::Primitive signedIntegerOf(types::UInt64::Primitive integer) {
+    constexpr types::UInt64::Primitive LARGEST_SIGNED = std::numeric_limits<types::Int64::Primitive>::max();
+
+    if (integer > LARGEST_SIGNED) {
+        throw IRException(fmt::format("Cannot set a property of type '{}' to the integer {}, past its largest value",
+                                      ValueTypeName::value(ValueType::Int64),
+                                      integer));
+    }
+
+    return static_cast<types::Int64::Primitive>(integer);
+}
+
+types::UInt64::Primitive unsignedIntegerOf(types::UInt64::Primitive integer) {
+    return integer;
 }
 
 types::UInt64::Primitive unsignedIntegerOf(types::Int64::Primitive integer) {
@@ -448,19 +464,43 @@ types::UInt64::Primitive unsignedIntegerOf(types::Int64::Primitive integer) {
     return static_cast<types::UInt64::Primitive>(integer);
 }
 
+// openCypher has one INTEGER, which a property of either integer type or of type Double
+// holds. False for a property of another type, which stages nothing.
+template <typename Integer>
+bool stageIntegerIfItFits(Integer integer,
+                          ValueType valueType,
+                          CommitWriteBuffer::SupportedTypeVariant& value) {
+    switch (valueType) {
+        case ValueType::Int64:
+            value = std::optional {signedIntegerOf(integer)};
+            return true;
+        break;
+        case ValueType::UInt64:
+            value = std::optional {unsignedIntegerOf(integer)};
+            return true;
+        break;
+        case ValueType::Double:
+            value = std::optional {static_cast<types::Double::Primitive>(integer)};
+            return true;
+        break;
+        default:
+            return false;
+        break;
+    }
+}
+
 // False for a cell of another type, which stages nothing
 bool stageCellIfItFits(const CellView cell,
                        ValueType valueType,
                        CommitWriteBuffer::SupportedTypeVariant& value) {
     const CellTag tag = cell.getTag();
-    const bool widens = widensTo(tag, valueType);
 
     if (tag == CellTag::Null) {
         disengagedValue(valueType, value);
-    } else if (widens && valueType == ValueType::Double) {
-        value = std::optional {static_cast<types::Double::Primitive>(cell.getAs<types::Int64::Primitive>())};
-    } else if (widens) {
-        value = std::optional {unsignedIntegerOf(cell.getAs<types::Int64::Primitive>())};
+    } else if (tag == CellTag::Int) {
+        return stageIntegerIfItFits(cell.getAs<types::Int64::Primitive>(), valueType, value);
+    } else if (tag == CellTag::UInt) {
+        return stageIntegerIfItFits(cell.getAs<types::UInt64::Primitive>(), valueType, value);
     } else if (tag == cellTagOf(valueType)) {
         stageCellAsItsType(cell, valueType, value);
     } else {
@@ -468,6 +508,32 @@ bool stageCellIfItFits(const CellView cell,
     }
 
     return true;
+}
+
+// A typed column of integers stages each as its own type, which may not be the type of the
+// property it writes. A row @param written does not hold keeps it and raises nothing.
+template <typename Integer>
+void restageIntegers(const ColumnVector<CustomBool>* written,
+                     ValueType valueType,
+                     CommitWriteBuffer::UntypedProperties& buffer) {
+    bioassert(!written || written->size() == buffer.size(), "A property write stages a value for each row it marks");
+
+    for (size_t row = 0; row < buffer.size(); row++) {
+        if (!db::writeTouchesRow(written, row)) {
+            continue;
+        }
+
+        CommitWriteBuffer::SupportedTypeVariant& value = buffer[row].value;
+        const std::optional<Integer> held = std::get<std::optional<Integer>>(value);
+
+        if (!held) {
+            disengagedValue(valueType, value);
+        } else if (!stageIntegerIfItFits(*held, valueType, value)) {
+            throw IRException(fmt::format("Cannot set a property of type '{}' to a value of type '{}'",
+                                          ValueTypeName::value(valueType),
+                                          queryTypeName(TypeToCellTag<Integer>::Tag)));
+        }
+    }
 }
 
 void stageCell(const CellView cell,
@@ -559,31 +625,49 @@ ValueType cellValueType(CellTag tag) {
     return ValueType::Invalid;
 }
 
+// The one type values of types @param left and @param right are all staged as: an integer
+// beside a count is a count, and any integer beside a double is a double. Invalid for none.
+ValueType commonValueType(ValueType left, ValueType right) {
+    const bool leftIsInteger = left == ValueType::Int64 || left == ValueType::UInt64;
+    const bool rightIsInteger = right == ValueType::Int64 || right == ValueType::UInt64;
+    const bool leftIsNumber = leftIsInteger || left == ValueType::Double;
+    const bool rightIsNumber = rightIsInteger || right == ValueType::Double;
+
+    if (left == right) {
+        return left;
+    } else if (leftIsInteger && rightIsInteger) {
+        return ValueType::UInt64;
+    } else if (leftIsNumber && rightIsNumber) {
+        return ValueType::Double;
+    }
+
+    return ValueType::Invalid;
+}
+
 // The type a property no write has typed takes once it holds a value tagged @param tag
 // beside values of type @param widest: the one stageCellIfItFits stages all of them as
 ValueType widenCellType(ValueType widest, CellTag tag, std::string_view propertyName) {
-    const bool stagesAsWidest = widest != ValueType::Invalid
-                             && (tag == cellTagOf(widest) || widensTo(tag, widest));
-
-    if (tag == CellTag::Null || stagesAsWidest) {
+    if (tag == CellTag::Null) {
         return widest;
     }
 
     const ValueType own = cellValueType(tag);
-    const bool holdsIntegersAlone = widest == ValueType::Int64;
 
     if (own == ValueType::Invalid) {
         throw IRException(fmt::format("Cannot evaluate property: unsupported type '{}'", queryTypeName(tag)));
     } else if (widest == ValueType::Invalid) {
         return own;
-    } else if (holdsIntegersAlone && widensTo(CellTag::Int, own)) {
-        return own;
     }
 
-    throw IRException(fmt::format("One write gives the new property '{}' two types: '{}' and '{}'",
-                                  propertyName,
-                                  queryTypeName(widest),
-                                  queryTypeName(tag)));
+    const ValueType common = commonValueType(widest, own);
+    if (common == ValueType::Invalid) {
+        throw IRException(fmt::format("One write gives the new property '{}' two types: '{}' and '{}'",
+                                      propertyName,
+                                      queryTypeName(widest),
+                                      queryTypeName(tag)));
+    }
+
+    return common;
 }
 
 const std::optional<PropertyType>& resolveMapKeyType(const GraphView* view,
@@ -794,22 +878,40 @@ void db::fillNullProperties(size_t rowCount,
 
 void db::extractColumnProperties(const Column* column,
                                  size_t rowCount,
-                                 PropertyTypeID propID,
+                                 const ColumnVector<CustomBool>* written,
+                                 const PropertyType& propertyType,
                                  CommitWriteBuffer::UntypedProperties& buf) {
     using Types = WriteProcessorPropertyTypes;
+
+    const PropertyTypeID propertyTypeID = propertyType._id;
 
     const ContainerKind::Code containerKind = ColumnKind::extractContainerKind(column->getKind());
 
     if (containerKind == ContainerKind::code<ColumnConst>()) {
-        ConstPropertyExtractor extractor(buf, propID, rowCount);
+        ConstPropertyExtractor extractor(buf, propertyTypeID, rowCount);
         ColumnSingleDispatcher<Types::AllowedConst,
                                ConstPropertyExtractor,
                                Types::ExcludedConst>::dispatch(column, extractor);
     } else {
-        VectorPropertyExtractor extractor(buf, propID);
+        VectorPropertyExtractor extractor(buf, propertyTypeID);
         ColumnSingleDispatcher<Types::AllowedVector,
                                VectorPropertyExtractor,
                                Types::ExcludedVector>::dispatch(column, extractor);
+    }
+
+    if (buf.empty()) {
+        return;
+    }
+
+    const ValueType valueType = propertyType._valueType;
+    const CommitWriteBuffer::SupportedTypeVariant& staged = buf.front().value;
+    const bool holdsSigned = std::holds_alternative<std::optional<types::Int64::Primitive>>(staged);
+    const bool holdsUnsigned = std::holds_alternative<std::optional<types::UInt64::Primitive>>(staged);
+
+    if (holdsSigned && valueType != ValueType::Int64) {
+        restageIntegers<types::Int64::Primitive>(written, valueType, buf);
+    } else if (holdsUnsigned && valueType != ValueType::UInt64) {
+        restageIntegers<types::UInt64::Primitive>(written, valueType, buf);
     }
 }
 

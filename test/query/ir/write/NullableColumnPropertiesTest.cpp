@@ -50,7 +50,7 @@ TEST(NullableColumnPropertiesTest, stagesANullableEmbeddingColumnPerRow) {
     column->pushNull();
 
     CommitWriteBuffer::UntypedProperties properties;
-    extractColumnProperties(column, 2, PropertyTypeID {3}, properties);
+    extractColumnProperties(column, 2, nullptr, PropertyType {PropertyTypeID {3}, ValueType::Embedding}, properties);
 
     ASSERT_EQ(properties.size(), 2);
     EXPECT_EQ(properties[0].propertyID, PropertyTypeID {3});
@@ -66,7 +66,7 @@ TEST(NullableColumnPropertiesTest, stagesANullableEmbeddingConstantOnEveryRow) {
     present->set(Embedding {values});
 
     CommitWriteBuffer::UntypedProperties properties;
-    extractColumnProperties(present, 2, PropertyTypeID {3}, properties);
+    extractColumnProperties(present, 2, nullptr, PropertyType {PropertyTypeID {3}, ValueType::Embedding}, properties);
 
     ASSERT_EQ(properties.size(), 2);
     EXPECT_EQ(stagedEmbedding(properties[0]), OwnedEmbedding {values});
@@ -75,7 +75,7 @@ TEST(NullableColumnPropertiesTest, stagesANullableEmbeddingConstantOnEveryRow) {
     ColumnConst<std::optional<Embedding>>* absent = memory.alloc<ColumnConst<std::optional<Embedding>>>();
     absent->setOptional(std::nullopt);
 
-    extractColumnProperties(absent, 2, PropertyTypeID {3}, properties);
+    extractColumnProperties(absent, 2, nullptr, PropertyType {PropertyTypeID {3}, ValueType::Embedding}, properties);
 
     ASSERT_EQ(properties.size(), 2);
     EXPECT_EQ(stagedEmbedding(properties[0]), std::nullopt);
@@ -89,7 +89,7 @@ TEST(NullableColumnPropertiesTest, stagesANullableStringConstantOnEveryRow) {
     present->set(String {"Remy"});
 
     CommitWriteBuffer::UntypedProperties properties;
-    extractColumnProperties(present, 2, PropertyTypeID {4}, properties);
+    extractColumnProperties(present, 2, nullptr, PropertyType {PropertyTypeID {4}, ValueType::String}, properties);
 
     ASSERT_EQ(properties.size(), 2);
     for (const CommitWriteBuffer::UntypedProperty& property : properties) {
@@ -100,7 +100,7 @@ TEST(NullableColumnPropertiesTest, stagesANullableStringConstantOnEveryRow) {
     ColumnConst<std::optional<String>>* absent = memory.alloc<ColumnConst<std::optional<String>>>();
     absent->setOptional(std::nullopt);
 
-    extractColumnProperties(absent, 2, PropertyTypeID {4}, properties);
+    extractColumnProperties(absent, 2, nullptr, PropertyType {PropertyTypeID {4}, ValueType::String}, properties);
 
     ASSERT_EQ(properties.size(), 2);
     for (const CommitWriteBuffer::UntypedProperty& property : properties) {
@@ -119,7 +119,7 @@ TEST(NullableColumnPropertiesTest, stagesANullableListConstantOnEveryRow) {
     present->set(list);
 
     CommitWriteBuffer::UntypedProperties properties;
-    extractColumnProperties(present, 2, PropertyTypeID {5}, properties);
+    extractColumnProperties(present, 2, nullptr, PropertyType {PropertyTypeID {5}, ValueType::List}, properties);
 
     ASSERT_EQ(properties.size(), 2);
     for (const CommitWriteBuffer::UntypedProperty& property : properties) {
@@ -130,7 +130,7 @@ TEST(NullableColumnPropertiesTest, stagesANullableListConstantOnEveryRow) {
     ColumnConst<std::optional<ListView>>* absent = memory.alloc<ColumnConst<std::optional<ListView>>>();
     absent->setOptional(std::nullopt);
 
-    extractColumnProperties(absent, 2, PropertyTypeID {5}, properties);
+    extractColumnProperties(absent, 2, nullptr, PropertyType {PropertyTypeID {5}, ValueType::List}, properties);
 
     ASSERT_EQ(properties.size(), 2);
     for (const CommitWriteBuffer::UntypedProperty& property : properties) {

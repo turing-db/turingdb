@@ -34,7 +34,7 @@ struct NLMergeWorkingSet;
 // One property a CREATE writes and the column its values come from. A column of tagged
 // cells carries the runtime property that types it as the write runs in place of a type ID.
 struct NLCreatedProperty {
-    PropertyTypeID _propertyTypeID;
+    PropertyType _propertyType;
     const Column* _values {nullptr};
     NLRuntimeProperty* _runtimeProperty {nullptr};
 };
@@ -364,16 +364,16 @@ private:
 
 class NLSetNodePropertyData : public NLFunctionData {
 public:
-    NLSetNodePropertyData(PropertyTypeID propertyTypeID,
+    NLSetNodePropertyData(const PropertyType& propertyType,
                           const ColumnNodeIDs* input,
                           const Column* value)
         : _input(input),
         _value(value),
-        _propertyTypeID(propertyTypeID)
+        _propertyType(propertyType)
     {
     }
 
-    PropertyTypeID getPropertyTypeID() const { return _propertyTypeID; }
+    const PropertyType& getPropertyType() const { return _propertyType; }
     const ColumnNodeIDs* getInput() const { return _input; }
     const Column* getValue() const { return _value; }
 
@@ -400,7 +400,7 @@ public:
     bool writesNull() const { return _writesNull; }
     void setWritesNull(bool writesNull) { _writesNull = writesNull; }
 
-    // The rows of this step the write reaches, which alone type and check its cells
+    // The rows of this step the write reaches, which alone type and check its values
     ColumnVector<CustomBool>* getWrittenRows() const { return _writtenRows; }
     void setWrittenRows(ColumnVector<CustomBool>* writtenRows) { _writtenRows = writtenRows; }
 
@@ -411,23 +411,23 @@ private:
     const ColumnVector<CustomBool>* _rows {nullptr};
     NLRuntimeProperty* _runtimeProperty {nullptr};
     ColumnVector<CustomBool>* _writtenRows {nullptr};
-    PropertyTypeID _propertyTypeID;
+    PropertyType _propertyType;
     bool _writesNull {false};
     bool _allPending {false};
 };
 
 class NLSetEdgePropertyData : public NLFunctionData {
 public:
-    NLSetEdgePropertyData(PropertyTypeID propertyTypeID,
+    NLSetEdgePropertyData(const PropertyType& propertyType,
                           const ColumnEdgeIDs* input,
                           const Column* value)
         : _input(input),
         _value(value),
-        _propertyTypeID(propertyTypeID)
+        _propertyType(propertyType)
     {
     }
 
-    PropertyTypeID getPropertyTypeID() const { return _propertyTypeID; }
+    const PropertyType& getPropertyType() const { return _propertyType; }
     const ColumnEdgeIDs* getInput() const { return _input; }
     const Column* getValue() const { return _value; }
 
@@ -449,7 +449,7 @@ public:
     bool writesNull() const { return _writesNull; }
     void setWritesNull(bool writesNull) { _writesNull = writesNull; }
 
-    // The rows of this step the write reaches, which alone type and check its cells
+    // The rows of this step the write reaches, which alone type and check its values
     ColumnVector<CustomBool>* getWrittenRows() const { return _writtenRows; }
     void setWrittenRows(ColumnVector<CustomBool>* writtenRows) { _writtenRows = writtenRows; }
 
@@ -460,7 +460,7 @@ private:
     const ColumnVector<CustomBool>* _rows {nullptr};
     NLRuntimeProperty* _runtimeProperty {nullptr};
     ColumnVector<CustomBool>* _writtenRows {nullptr};
-    PropertyTypeID _propertyTypeID;
+    PropertyType _propertyType;
     bool _writesNull {false};
     bool _allPending {false};
 };
