@@ -11,8 +11,6 @@ NLPendingNodeScan::NLPendingNodeScan(NLExecutionContext* context, ColumnNodeIDs*
     _nodeIDs(nodeIDs),
     _pendingNodeCount(_writeBuffer ? _writeBuffer->numPendingNodes() : 0)
 {
-    _node = context->getFirstQueryNode();
-
     if (_pendingNodeCount == 0) {
         return;
     }

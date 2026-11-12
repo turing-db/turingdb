@@ -401,9 +401,9 @@ TEST_F(SystemCommandTest, droppingAnUnknownIndexFails) {
     EXPECT_EQ(status.getStatus(), QueryStatus::Status::EXEC_ERROR);
 }
 
-// The write path end to end: a change stages a CREATE, COMMIT makes it readable to
-// the change itself, and SUBMIT turns it into the graph's history - which is what
-// closes the change and puts the node at head.
+// The write path end to end: a change stages a CREATE, which the change reads before and
+// after COMMIT, and SUBMIT turns it into the graph's history - which is what closes the
+// change and puts the node at head.
 TEST_F(SystemCommandTest, changeSubmitPublishesTheWriteAndClosesTheChange) {
     QueryStatus newStatus;
     SystemResultSink newSink(&readChangeIDColumn);
@@ -423,7 +423,7 @@ TEST_F(SystemCommandTest, changeSubmitPublishesTheWriteAndClosesTheChange) {
     SystemResultSink bufferedSink;
     runQuery(matchLifecycleNode, bufferedStatus, bufferedSink, changeID);
     ASSERT_TRUE(bufferedStatus.isOk()) << bufferedStatus.getError();
-    EXPECT_EQ(bufferedSink.getRowCount(), 0u);
+    EXPECT_EQ(bufferedSink.getRowCount(), 1u);
 
     QueryStatus commitStatus;
     SystemResultSink commitSink;

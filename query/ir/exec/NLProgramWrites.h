@@ -138,7 +138,7 @@ enum class NLMergeDirection {
 };
 
 // A node or edge one row of a merge bound: an ID the graph holds, or - when pending -
-// an offset into the change's write buffer for an entity this query wrote and has not
+// an offset into the change's write buffer for an entity the change wrote and has not
 // committed. The two spaces overlap numerically, so the flag is what tells them apart.
 struct NLMergeRef {
     uint64_t _id {0};

@@ -49,7 +49,7 @@ private:
     ColumnNodeIDs* _nodeIDs {nullptr};
 
     // The updates as they stood when the scan started: a SET in the scan's own body writes
-    // past them, and what the scan reads is what the query wrote before it ran.
+    // past them, and what the scan reads is what the change wrote before it ran.
     std::unordered_map<uint64_t, UpdatedNode> _updatedNodes;
 
     std::vector<NodeID> _gainedNodes;

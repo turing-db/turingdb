@@ -114,3 +114,6 @@ add_ir_tests(test_query_ir_set_null_under_an_empty_key SetNullUnderAnEmptyKeyTes
 add_turing_test(test_query_ir_unsigned_cell_write UnsignedCellWriteTest.cpp)
 
 add_turing_test(test_query_ir_typed_write_skipped_rows TypedWriteSkippedRowsTest.cpp)
+
+# A statement in a change reads the nodes and edges an earlier statement of the change created.
+add_turing_test(test_query_ir_earlier_statement_write_read EarlierStatementWriteReadTest.cpp)

@@ -18,20 +18,17 @@ class CommitWriteBuffer;
 // The edges a change has written and not committed, under the node each hangs off and in the
 // shape a data part hands its own out: spans of EdgeRecord, so a traversal walks the buffer
 // with the code it walks the graph with. The graph holds none of these until the commit, so
-// a traversal reading only the parts misses every entity the query itself wrote.
+// a traversal reading only the parts misses every entity the change wrote.
 class PendingAdjacency {
 public:
     PendingAdjacency();
     ~PendingAdjacency();
 
-    // Takes in every edge the buffer has gathered since the last call, from firstQueryEdge on:
-    // those are the ones this query wrote, what an earlier statement of the change staged
-    // being read once it commits, as a write of any other change is. firstPendingNodeID and
+    // Takes in every edge the buffer has gathered since the last call. firstPendingNodeID and
     // firstPendingEdgeID are the IDs this change's writes will commit as. Indexing only
     // appends, so a walk holds off what it gained after that walk started through the bound
     // it reads with; a change that drops a pending edge reindexes from the start instead.
     void index(const CommitWriteBuffer& writeBuffer,
-               size_t firstQueryEdge,
                size_t firstPendingNodeID,
                size_t firstPendingEdgeID);
 

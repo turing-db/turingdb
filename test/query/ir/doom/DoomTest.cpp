@@ -259,8 +259,7 @@ protected:
         write("COMMIT");
     }
 
-    // A tick re-reads the AT edges the tick before it created, which only a COMMIT makes
-    // visible to the next statement of the change
+    // A tick re-reads the AT edges the tick before it created
     void tick(std::string_view input) {
         std::string query {input};
         query += PLAYER_INTENT;

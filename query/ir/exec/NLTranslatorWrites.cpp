@@ -342,7 +342,7 @@ void NLTranslator::translateMergeNodeSpec(mlir::ArrayAttr labels,
     // The labels the node is written with, created where the schema lacks them, and the
     // same set resolved against the graph for the match. A name the graph does not have
     // is on no committed node, so the conjunction matches nothing there - the way
-    // nl.scan_nodes_by_label treats it - and only what this query wrote can match.
+    // nl.scan_nodes_by_label treats it - and only what the change wrote can match.
     LabelSet writeLabels;
     LabelSet matchLabels;
     bool matchable = true;
