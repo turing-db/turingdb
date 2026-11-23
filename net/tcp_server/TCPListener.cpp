@@ -20,9 +20,9 @@ TCPListener::TCPListener(ServerContext& context)
 }
 
 void TCPListener::accept(utils::EpollEvent& ev) {
-    utils::DataSocket s = 0;
+    utils::DataSocket s = -1;
 
-    while ((s = ::accept(_ctxt._socket, nullptr, nullptr)) > 0) {
+    while ((s = ::accept(_ctxt._socket, nullptr, nullptr)) >= 0) {
         if (!utils::setNonBlock(s)) {
             utils::logError("SetNonBlock");
             _ctxt.encounteredError(FlowStatus::OPT_NONBLOCK_ERR);

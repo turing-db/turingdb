@@ -51,11 +51,10 @@ private:
     uint32_t _workerCount {8};
     uint32_t _maxConnections {1024};
 
-    utils::ServerSocket _serverSocket {0};
-    utils::EpollInstance _epollInstance {0};
     utils::StringAddress _actualAddress {};
     uint32_t _actualPort {0};
     int _shutdownPipe[2] {-1, -1};
+    std::unique_ptr<utils::EventInstance> _eventInstance;
     std::unique_ptr<TCPConnectionStorage> _connections;
     TCPConnection* _serverConnection {nullptr};
     std::atomic<FlowStatus> _status;
