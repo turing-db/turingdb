@@ -16,8 +16,8 @@ using ServerProcessor = std::function<void(AbstractThreadContext*, TCPConnection
 using CreateThreadContext = std::function<std::unique_ptr<AbstractThreadContext>()>;
 
 struct ServerContext {
-    utils::ServerSocket _socket {};
-    utils::EpollInstance _instance {};
+    utils::ServerSocket _socket {-1};
+    utils::EpollInstance _instance {-1};
     TCPConnectionStorage& _connections;
     TCPConnection& _serverConnection;
     std::atomic<FlowStatus>& _status;

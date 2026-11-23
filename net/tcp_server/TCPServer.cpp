@@ -32,7 +32,7 @@ void closeFailedConnection(TCPConnection& connection, const char* reason) {
     connection.getWriter().reset();
     connection.getInputBuffer().getWriter().reset();
 
-    if (connection.getSocket() != 0) {
+    if (connection.isOpen()) {
         connection.close();
     }
 }
@@ -55,39 +55,47 @@ TCPServer::~TCPServer() {
 }
 
 void TCPServer::initialize() {
-    _serverSocket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    _connections = std::make_unique<TCPConnectionStorage>(_maxConnections);
+    _connections->initialize(_functions._createParser, _functions._createWriter);
 
-    if (_serverSocket == -1) {
+    const utils::ServerSocket serverSocket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+
+    if (serverSocket == -1) {
         throwInitializeError("create the socket");
     }
 
-    if (!utils::setNonBlock(_serverSocket)) {
+    _serverConnection = _connections->alloc(serverSocket);
+
+    if (!utils::setNonBlock(serverSocket)) {
         throwInitializeError("set the socket non-blocking");
     }
 
-    if (!utils::setReuseAddress(_serverSocket)) {
+    if (!utils::setReuseAddress(serverSocket)) {
         throwInitializeError("set the socket to reuse its address");
     }
 
-    if (!utils::bind(_serverSocket, _address, _port)) {
+    if (!utils::bind(serverSocket, _address, _port)) {
         throwInitializeError("bind");
     }
 
-    if (!utils::listen(_serverSocket)) {
+    if (!utils::listen(serverSocket)) {
         throwInitializeError("listen");
     }
 
-    _epollInstance = utils::createEventInstance();
-    _connections = std::make_unique<TCPConnectionStorage>(_maxConnections);
-    _connections->initialize(_functions._createParser,_functions._createWriter);
-    _serverConnection = _connections->alloc(_serverSocket);
+    _eventInstance = std::make_unique<utils::EventInstance>();
+
+    if (!_eventInstance->isValid()) {
+        throwInitializeError("create the event instance");
+    }
+
+    const utils::EpollInstance instance = _eventInstance->getInstance();
 
     // Registering server socket in epoll list
     utils::EpollEvent event;
     event._events = utils::EVENT_IN | utils::EVENT_ET | utils::EVENT_ONESHOT;
     event._data = _serverConnection;
 
-    if (!utils::epollAdd(_epollInstance, _serverSocket, event)) {
+    if (!utils::epollAdd(instance, serverSocket, event)) {
         throwInitializeError("register the socket");
     }
 
@@ -106,7 +114,7 @@ void TCPServer::initialize() {
 
     event._events = utils::EVENT_IN;
     event._data = nullptr;
-    if (!utils::epollAdd(_epollInstance, _shutdownPipe[0], event)) {
+    if (!utils::epollAdd(instance, _shutdownPipe[0], event)) {
         throwInitializeError("register the shutdown pipe");
     }
 
@@ -115,7 +123,7 @@ void TCPServer::initialize() {
     memset(&actualAddr, 0, sizeof(actualAddr));
     socklen_t actualAddrLen = sizeof(actualAddr);
 
-    if (getsockname(_serverSocket, (struct sockaddr*)&actualAddr, &actualAddrLen) == -1) {
+    if (getsockname(serverSocket, (struct sockaddr*)&actualAddr, &actualAddrLen) == -1) {
         throwInitializeError("read the bound address");
     }
 
@@ -126,8 +134,8 @@ void TCPServer::initialize() {
 
 FlowStatus TCPServer::start() {
     ServerContext ctxt {
-        ._socket = _serverSocket,
-        ._instance = _epollInstance,
+        ._socket = _serverConnection->getSocket(),
+        ._instance = _eventInstance->getInstance(),
         ._connections = *_connections,
         ._serverConnection = *_serverConnection,
         ._status = _status,
@@ -151,7 +159,7 @@ FlowStatus TCPServer::start() {
 
     _threads.clear();
 
-    ::close(_serverSocket);
+    _serverConnection->close();
 
     return FlowStatus::OK;
 }
@@ -221,12 +229,8 @@ void TCPServer::runThread(size_t threadID, ServerContext& ctxt) {
             auto* connection = static_cast<TCPConnection*>(ev._data);
 
             if (!connection) {
-                // Terminate requested, re-trigger the event to stop other threads
-                // until they are all stopped
-                if (!utils::epollMod(ctxt._instance, 0, ev)) {
-                    utils::logError("EpollMod server terminate");
-                    ctxt.encounteredError(FlowStatus::CTL_ERROR);
-                }
+                // The shutdown pipe is level-triggered and never drained, so it wakes
+                // every other worker as well.
                 return;
             }
 

@@ -42,7 +42,7 @@ public:
     void setBytesToDiscard(size_t bytes) { _bytesToDiscard = bytes; }
 
     utils::DataSocket getSocket() const { return _socket; }
-    bool isOpen() const;
+    bool isOpen() const { return _socket >= 0; }
     bool isCloseRequired() const { return _closeRequired; }
     size_t getBytesToDiscard() const { return _bytesToDiscard; }
     size_t getStorageIndex() const { return _storageIndex; }
@@ -71,7 +71,7 @@ public:
     }
 
 private:
-    utils::DataSocket _socket {0};
+    utils::DataSocket _socket {-1};
     TCPConnectionStorage* _storage {nullptr};
     size_t _storageIndex {0};
     NetBuffer _inputBuffer;
