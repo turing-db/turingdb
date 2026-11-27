@@ -436,14 +436,7 @@ void DBProgramGenerator::generateFoldRegion(mlir::Region& region,
     const mlir::OpBuilder::InsertionGuard guard(_opBuilder);
     mlir::Block* const bodyBlock = _opBuilder.createBlock(&region, {}, argumentTypes, argumentLocations);
 
-    const VariableIdentityMap outerVarMap = _part._varMap;
-    const EdgeTypeColumnMap outerEdgeTypeMap = _part._edgeTypeMap;
-    const std::vector<YieldedColumn> outerYieldedColumns = _part._yieldedColumns;
-    const ElementColumnMap outerComprehensionElements = _part._comprehensionElements;
-    const PartScope::CreatedEntityMap outerCreatedEntities = _part._createdEntities;
-    const ExprValueMap outerExprMap = _part._exprMap;
-    const ProjectedColumnMap outerProjectedColumns = _part._projectedColumns;
-    const PartScope::NamedPathMap outerNamedPaths = _part._namedPaths;
+    const PartScope outerPart = _part;
 
     const mlir::Block::BlockArgListType carriedArguments = bodyBlock->getArguments().drop_front(2);
 
@@ -455,14 +448,7 @@ void DBProgramGenerator::generateFoldRegion(mlir::Region& region,
 
     generateBody();
 
-    _part._varMap = outerVarMap;
-    _part._edgeTypeMap = outerEdgeTypeMap;
-    _part._yieldedColumns = outerYieldedColumns;
-    _part._comprehensionElements = outerComprehensionElements;
-    _part._createdEntities = outerCreatedEntities;
-    _part._exprMap = outerExprMap;
-    _part._projectedColumns = outerProjectedColumns;
-    _part._namedPaths = outerNamedPaths;
+    _part = outerPart;
 }
 
 void DBProgramGenerator::generateElementRegion(mlir::Region& region,
@@ -486,14 +472,7 @@ void DBProgramGenerator::generateElementRegion(mlir::Region& region,
     const mlir::OpBuilder::InsertionGuard guard(_opBuilder);
     mlir::Block* const bodyBlock = _opBuilder.createBlock(&region, {}, argumentTypes, argumentLocations);
 
-    const VariableIdentityMap outerVarMap = _part._varMap;
-    const EdgeTypeColumnMap outerEdgeTypeMap = _part._edgeTypeMap;
-    const std::vector<YieldedColumn> outerYieldedColumns = _part._yieldedColumns;
-    const ElementColumnMap outerComprehensionElements = _part._comprehensionElements;
-    const PartScope::CreatedEntityMap outerCreatedEntities = _part._createdEntities;
-    const ExprValueMap outerExprMap = _part._exprMap;
-    const ProjectedColumnMap outerProjectedColumns = _part._projectedColumns;
-    const PartScope::NamedPathMap outerNamedPaths = _part._namedPaths;
+    const PartScope outerPart = _part;
 
     const VarDecl* const itemDecl = comprehension->getDecl();
 
@@ -532,14 +511,7 @@ void DBProgramGenerator::generateElementRegion(mlir::Region& region,
 
     _opBuilder.create<mlir::db::ComprehensionYield>(loc, rowTags, value);
 
-    _part._varMap = outerVarMap;
-    _part._edgeTypeMap = outerEdgeTypeMap;
-    _part._yieldedColumns = outerYieldedColumns;
-    _part._comprehensionElements = outerComprehensionElements;
-    _part._createdEntities = outerCreatedEntities;
-    _part._exprMap = outerExprMap;
-    _part._projectedColumns = outerProjectedColumns;
-    _part._namedPaths = outerNamedPaths;
+    _part = outerPart;
 
     if (elementFilter) {
         dropUnreadFilteredColumns(elementFilter);

@@ -93,7 +93,7 @@ mlir::Value DBProgramGenerator::resolveEntityColumn(const VarDecl* decl) {
     }
 
     const auto hopIt = _part._hopColumns.find(decl);
-    if (hopIt != end(_part._hopColumns)) {
+    if (hopIt != _part._hopColumns.end()) {
         return hopIt->second;
     }
 
@@ -311,6 +311,12 @@ void DBProgramGenerator::forEachVariableColumn(const VariableColumnBinding& bind
         }
 
         bind(decl, decl->getName(), findVarOrThrow(_part._varMap, representative));
+    }
+
+    for (const auto& [hopDecl, hopColumn] : _part._hopColumns) {
+        if (!hopDecl->isUnnamed()) {
+            bind(hopDecl, hopDecl->getName(), hopColumn);
+        }
     }
 }
 
