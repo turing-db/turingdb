@@ -145,6 +145,18 @@ void DBProgramGenerator::collectInFlightColumns(InFlightColumns& inFlight) {
         inFlight._yieldedIndices.push_back(yieldedIndex);
     }
 
+    for (const auto& [decl, column] : _part._hopColumns) {
+        if (isRowAlignedHere(column)) {
+            inFlight._hopDecls.push_back(decl);
+        }
+    }
+
+    sortByProgramOrder(inFlight._hopDecls, _part._hopColumns);
+
+    for (const VarDecl* decl : inFlight._hopDecls) {
+        inFlight._columns.push_back(_part._hopColumns.at(decl));
+    }
+
     collectElementColumns(inFlight);
 }
 
@@ -191,6 +203,11 @@ void DBProgramGenerator::rebindInFlightColumns(mlir::ValueRange columns,
 
     for (const size_t yieldedIndex : inFlight._yieldedIndices) {
         _part._yieldedColumns[yieldedIndex]._column = columns[columnIndex];
+        columnIndex++;
+    }
+
+    for (const VarDecl* decl : inFlight._hopDecls) {
+        _part._hopColumns[decl] = columns[columnIndex];
         columnIndex++;
     }
 

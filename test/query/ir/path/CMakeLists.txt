@@ -192,3 +192,7 @@ add_ir_tests(test_query_ir_path_under_two_names PathUnderTwoNamesTest.cpp)
 add_call_v3_test(test_query_ir_path_sort_key PathSortKeyTest.cpp)
 
 add_call_v3_test(test_query_ir_zero_maximum_hops ZeroMaximumHopsTest.cpp)
+
+add_call_v3_test(test_query_ir_quantified_hop_element_region QuantifiedHopElementRegionTest.cpp)
+
+add_call_v3_test(test_query_ir_quantified_hop_pattern_comprehension QuantifiedHopPatternComprehensionTest.cpp)

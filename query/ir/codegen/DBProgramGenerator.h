@@ -112,6 +112,7 @@ public:
     using ExprValueMap = InsertionOrderedMap<const Expr*, mlir::Value>;
     using ProjectedColumnMap = InsertionOrderedMap<const VarDecl*, mlir::Value>;
     using ElementColumnMap = InsertionOrderedMap<const VarDecl*, mlir::Value>;
+    using HopColumnMap = InsertionOrderedMap<const VarDecl*, mlir::Value>;
     using EdgeTypeColumnMap = InsertionOrderedMap<const VariableDependency*, mlir::Value>;
     using ColumnPredicate = llvm::function_ref<bool(mlir::Value)>;
     using VariableColumnBinding = llvm::function_ref<void(const VarDecl*, std::string_view, mlir::Value)>;
@@ -301,9 +302,9 @@ private:
         // hop constraints the exploration's region is generated from
         InsertionOrderedMap<const VarDecl*, const EdgePattern*> _quantifiedEdges;
 
-        // The block arguments of the hop region being generated, under the declarations of
-        // the hop's entities; empty outside a region
-        std::unordered_map<const VarDecl*, mlir::Value> _hopColumns;
+        // The columns of the hop region being generated, under the declarations of the
+        // hop's entities; empty outside a region
+        HopColumnMap _hopColumns;
     };
 
     PartScope _part;
@@ -505,6 +506,7 @@ private:
         llvm::SmallVector<const VariableDependency*> _variables;
         llvm::SmallVector<const VariableDependency*> _edgeTypeVariables;
         llvm::SmallVector<size_t> _yieldedIndices;
+        llvm::SmallVector<const VarDecl*> _hopDecls;
         llvm::SmallVector<const VarDecl*> _comprehensionDecls;
         llvm::SmallVector<const Expr*> _exprs;
         llvm::SmallVector<const VarDecl*> _namedPathDecls;
