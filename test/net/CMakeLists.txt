@@ -90,6 +90,8 @@ add_turing_test(test_net_turing_proto_nullable_buffer TuringProtoNullableBufferT
 
 add_turing_test(test_net_nested_writer_after_throw NestedWriterAfterThrowTest.cpp)
 
+add_turing_test(test_net_null_cell_wire_byte NullCellWireByteTest.cpp)
+
 add_turing_test(test_net_request_body_after_refusal RequestBodyAfterRefusalTest.cpp)
 
 add_turing_test(test_net_client_parameters_after_refusal ClientParametersAfterRefusalTest.cpp)
