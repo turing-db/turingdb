@@ -51,8 +51,7 @@ private:
     /// Pointer to the tag of this element in a ListByteBuffer
     const std::byte* _tag {nullptr};
 
-    // What a ListByteBuffer holds for a null element: the tag, then the bytes of the
-    // value, which getAs reads whatever the size of the type it reads them into.
+    // What a ListByteBuffer holds for a null element: the tag, then the value byte.
     static constexpr std::byte _nullElementBytes[1 + sizeof(PropertyNull)] {
         static_cast<std::byte>(CellTag::Null),
     };
@@ -70,7 +69,8 @@ T CellView::getAs() const {
 
     T out {};
 
-    {
+    // A null has no payload: the byte after its tag may come raw from a decoded value.
+    if constexpr (!std::is_same_v<T, PropertyNull>) {
         T* outAddr = &out;
         constexpr size_t sizeOfT = sizeof(T);
         std::memcpy(outAddr, dataPtr, sizeOfT);
