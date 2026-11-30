@@ -150,10 +150,10 @@ public:
         writeRowCount(values.size());
 
         if constexpr (db::EntityIDLike<T>) {
-            DynamicLargeBitMask<uint64_t> mask(values.size());
-            for (size_t row = 0; row < values.size(); row++) {
-                mask.set(row, values[row].isValid());
-            }
+            DynamicLargeBitMask<uint64_t> mask(0);
+            mask.assignBits(values.size(), [values](size_t row) {
+                return values[row].isValid();
+            });
             _outBuf->copyVarLenData(mask.data(), mask.byteSize());
 
             const size_t columnByteSize = sizeof(T) * values.size();

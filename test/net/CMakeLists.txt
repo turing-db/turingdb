@@ -88,6 +88,8 @@ add_turing_test(test_net_turing_proto_nullable_window TuringProtoNullableWindowT
 
 add_turing_test(test_net_turing_proto_nullable_buffer TuringProtoNullableBufferTest.cpp)
 
+add_turing_test(test_net_turing_proto_id_column_mask TuringProtoIDColumnMaskTest.cpp)
+
 add_turing_test(test_net_nested_writer_after_throw NestedWriterAfterThrowTest.cpp)
 
 add_turing_test(test_net_null_cell_wire_byte NullCellWireByteTest.cpp)
