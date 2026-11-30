@@ -14,6 +14,7 @@
 #include "DBColumnElement.h"
 #include "DBOps.h"
 #include "NullLiteralType.h"
+#include "StorageAttributes.h"
 #include "StorageTypes.h"
 
 using namespace db;
@@ -92,7 +93,7 @@ CellTag elementTag(mlir::Type element) {
 CellTag literalTag(mlir::Attribute literal) {
     if (mlir::isa<mlir::UnitAttr>(literal)) {
         return CellTag::Null;
-    } else if (mlir::isa<mlir::DictionaryAttr>(literal)) {
+    } else if (mlir::isa<storage::MapAttr>(literal)) {
         return CellTag::MapView;
     } else if (mlir::isa<mlir::ArrayAttr>(literal)) {
         return CellTag::ListView;
@@ -418,12 +419,12 @@ private:
 
         const ReadStep step = _steps[path];
         if (step._key) {
-            const mlir::DictionaryAttr map = mlir::dyn_cast<mlir::DictionaryAttr>(literal);
+            const storage::MapAttr map = mlir::dyn_cast<storage::MapAttr>(literal);
             if (!map) {
                 return false;
             }
 
-            const mlir::Attribute entry = map.get(step._key);
+            const mlir::Attribute entry = map.lookup(step._key);
             if (entry) {
                 reach(entry, step._rest);
             }

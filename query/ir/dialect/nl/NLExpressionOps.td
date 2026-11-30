@@ -5,6 +5,8 @@ include "mlir/Interfaces/InferTypeOpInterface.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
 include "mlir/IR/BuiltinAttributeInterfaces.td"
 
+include "StorageAttributes.td"
+
 include "NLDialect.td"
 include "NLTypes.td"
 
@@ -15,7 +17,7 @@ def Constant : NLOp<"constant", [Pure, ConstantLike, InferTypeOpAdaptor]> {
       %c = nl.constant(30 : i64) : !nl.chunk<i64>
   }];
 
-  let arguments = (ins AnyAttrOf<[TypedAttrInterface, DenseF32ArrayAttr, ArrayAttr, DictionaryAttr]>: $value);
+  let arguments = (ins AnyAttrOf<[TypedAttrInterface, DenseF32ArrayAttr, ArrayAttr, MapAttr]>: $value);
   let results   = (outs NLChunk:$result);
 
   let assemblyFormat = "`(` $value `)` attr-dict";

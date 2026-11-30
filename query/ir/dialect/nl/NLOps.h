@@ -11,6 +11,7 @@
 
 #include "NLDialect.h"
 #include "NLTypes.h"
+#include "StorageAttributes.h"
 
 #include "IRConstantColumn.h"
 #include "IRRowAlignment.h"

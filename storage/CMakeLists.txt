@@ -45,6 +45,7 @@ set(storage_sources
         metadata/LabelMap.cpp
         metadata/LabelSetMap.cpp
         metadata/Point.cpp
+        metadata/TokenName.cpp
 
         views/EntityPropertyView.cpp
         views/GraphView.cpp

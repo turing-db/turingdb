@@ -24,6 +24,7 @@
 #include "QueryTypeName.h"
 #include "metadata/PropertyType.h"
 #include "metadata/PropertyTypeMap.h"
+#include "metadata/TokenName.h"
 #include "views/GraphView.h"
 #include "writers/MetadataBuilder.h"
 
@@ -687,6 +688,8 @@ void db::widenCreatedMapKeyTypes(const WrittenMap& map,
         const std::string_view key = entry.getKey();
         const CellView value = entry.getValue();
         const CellTag tag = value.getTag();
+
+        TokenName::throwIfInvalid(key);
 
         if (tag == CellTag::Null) {
             continue;

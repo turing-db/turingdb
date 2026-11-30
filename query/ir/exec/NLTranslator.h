@@ -21,6 +21,7 @@
 
 namespace mlir::storage {
 class ParameterAttr;
+class MapAttr;
 }
 
 namespace db {
@@ -469,7 +470,7 @@ private:
     // first and kept as one element of the list holding it.
     ListView materializeListView(mlir::ArrayAttr elements);
 
-    MapView materializeMapView(mlir::DictionaryAttr entries);
+    MapView materializeMapView(mlir::storage::MapAttr entries);
 
     // The characters of @param text, copied into the query's string buffer. The list and
     // map buffers store a view rather than the characters, and an attribute's characters die
@@ -486,7 +487,7 @@ private:
 
     // The bytes the entries' values occupy, which sizes the region materializeMapView
     // reserves before writing them
-    static size_t mapValueBytes(mlir::DictionaryAttr entries);
+    static size_t mapValueBytes(mlir::storage::MapAttr entries);
 
     // Translate the nl.for over an nl.scan_edges iterator: allocate the four
     // fixed edge loop variables (sources, edge IDs, edge type IDs, targets) and

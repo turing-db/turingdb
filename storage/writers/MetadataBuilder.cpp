@@ -9,10 +9,13 @@
 #include "metadata/EdgeTypeMap.h"
 #include "metadata/PropertyTypeMap.h"
 #include "metadata/GraphMetadata.h"
+#include "metadata/TokenName.h"
 
 using namespace db;
 
 LabelID MetadataBuilder::getOrCreateLabel(std::string_view labelName) {
+    TokenName::throwIfInvalid(labelName);
+
     std::unique_lock lock(_spinLock);
 
     return _metadata->_labelMap.getOrCreate(labelName);
@@ -39,6 +42,8 @@ void MetadataBuilder::forEachLabelSet(const LabelSetVisitor& visit) const {
 }
 
 EdgeTypeID MetadataBuilder::getOrCreateEdgeType(std::string_view edgeTypeName) {
+    TokenName::throwIfInvalid(edgeTypeName);
+
     std::unique_lock lock(_spinLock);
 
     return _metadata->_edgeTypeMap.getOrCreate(edgeTypeName);
@@ -51,6 +56,8 @@ std::optional<EdgeTypeID> MetadataBuilder::findEdgeType(std::string_view edgeTyp
 }
 
 PropertyType MetadataBuilder::getOrCreatePropertyType(std::string_view propTypeName, ValueType valueType) {
+    TokenName::throwIfInvalid(propTypeName);
+
     std::unique_lock lock(_spinLock);
 
     return  _metadata->_propTypeMap.getOrCreate(propTypeName, valueType);

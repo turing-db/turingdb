@@ -120,3 +120,5 @@ add_ir_tests(test_query_ir_properties_function PropertiesFunctionTest.cpp)
 add_ir_tests(test_query_ir_map_keyword_key MapKeywordKeyTest.cpp)
 
 add_ir_tests(test_query_ir_empty_map_key EmptyMapKeyTest.cpp)
+
+add_ir_tests(test_query_ir_empty_map_key_literal EmptyMapKeyLiteralTest.cpp)

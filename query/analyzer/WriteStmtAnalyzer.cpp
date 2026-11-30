@@ -7,6 +7,8 @@
 #include "DiagnosticsManager.h"
 #include "Overloaded.h"
 
+#include "metadata/TokenName.h"
+
 #include "Literal.h"
 #include "EdgePattern.h"
 #include "ExprAnalyzer.h"
@@ -16,6 +18,7 @@
 #include "Pattern.h"
 #include "PatternElement.h"
 #include "Symbol.h"
+#include "SymbolChain.h"
 #include "decl/DeclContext.h"
 #include "decl/EvaluatedType.h"
 #include "decl/ParameterDecl.h"
@@ -258,6 +261,7 @@ void WriteStmtAnalyzer::analyze(NodePattern* nodePattern) {
         throwError("Labels in a write pattern can only be joined by ':' or '&'", nodePattern);
     }
 
+    throwIfInvalidTokenNames(labelExpr);
     data->addLabelConstraints(labelExpr->getLabels());
 
     const MapLiteral* properties = nodePattern->getProperties();
@@ -267,6 +271,9 @@ void WriteStmtAnalyzer::analyze(NodePattern* nodePattern) {
         const PropertyTypeMap& propTypeMap = _graphMetadata.propTypes();
 
         for (const auto& [propName, expr] : properties->getHeldEntries()) {
+            const std::string_view propertyName = propName->getName();
+            throwIfInvalidTokenName(propertyName, propName);
+
             const EvaluatedType exprType = expr->getType();
             if (exprType == EvaluatedType::Null) {
                 continue;
@@ -274,7 +281,7 @@ void WriteStmtAnalyzer::analyze(NodePattern* nodePattern) {
 
             const EvaluatedType writtenType = expr->getCommonType();
 
-            const std::optional<PropertyType> propType = propTypeMap.get(propName->getName());
+            const std::optional<PropertyType> propType = propTypeMap.get(propertyName);
             if (propType) {
                 // Property type already exists. A value whose type is only known per row
                 // is checked against it as each row is written
@@ -285,20 +292,20 @@ void WriteStmtAnalyzer::analyze(NodePattern* nodePattern) {
                                            EvaluatedTypeName::value(writtenType)),
                                nodePattern);
                 }
-                data->addExprConstraint(propName->getName(), propType->_valueType, expr);
+                data->addExprConstraint(propertyName, propType->_valueType, expr);
             } else {
                 // Property type needs to be created
                 const ValueType valueType = evaluatedToValueType(writtenType);
                 if (writtenType == EvaluatedType::Any) {
-                    data->addExprConstraint(propName->getName(), valueType, expr);
-                    _exprAnalyzer->addCellCreatedProperty(propName->getName());
+                    data->addExprConstraint(propertyName, valueType, expr);
+                    _exprAnalyzer->addCellCreatedProperty(propertyName);
                     continue;
                 } else if (valueType == ValueType::Invalid) {
                     throwError(fmt::format("Cannot evaluate node property: unsupported type '{}'", EvaluatedTypeName::value(exprType)),
                                expr);
                 }
-                data->addExprConstraint(propName->getName(), valueType, expr);
-                _exprAnalyzer->addToBeCreatedType(propName->getName(), valueType, expr);
+                data->addExprConstraint(propertyName, valueType, expr);
+                _exprAnalyzer->addToBeCreatedType(propertyName, valueType, expr);
             }
         }
     }
@@ -340,6 +347,7 @@ void WriteStmtAnalyzer::analyze(EdgePattern* edgePattern) {
         throwError("An edge in a write pattern takes exactly one edge type, with no '|', '&', ':' or '!'", edgePattern);
     }
 
+    throwIfInvalidTokenNames(typeExpr);
     data->addEdgeTypeConstraints(typeExpr->getLabels());
 
     const MapLiteral* properties = edgePattern->getProperties();
@@ -349,6 +357,9 @@ void WriteStmtAnalyzer::analyze(EdgePattern* edgePattern) {
         const PropertyTypeMap& propTypeMap = _graphMetadata.propTypes();
 
         for (const auto& [propName, expr] : properties->getHeldEntries()) {
+            const std::string_view propertyName = propName->getName();
+            throwIfInvalidTokenName(propertyName, propName);
+
             const EvaluatedType exprType = expr->getType();
             if (exprType == EvaluatedType::Null) {
                 continue;
@@ -356,7 +367,7 @@ void WriteStmtAnalyzer::analyze(EdgePattern* edgePattern) {
 
             const EvaluatedType writtenType = expr->getCommonType();
 
-            const std::optional<PropertyType> propType = propTypeMap.get(propName->getName());
+            const std::optional<PropertyType> propType = propTypeMap.get(propertyName);
             if (propType) {
                 // Property type already exists. A value whose type is only known per row
                 // is checked against it as each row is written
@@ -367,20 +378,20 @@ void WriteStmtAnalyzer::analyze(EdgePattern* edgePattern) {
                                            EvaluatedTypeName::value(writtenType)),
                                edgePattern);
                 }
-                data->addExprConstraint(propName->getName(), propType->_valueType, expr);
+                data->addExprConstraint(propertyName, propType->_valueType, expr);
             } else {
                 // Property type needs to be created
                 const ValueType valueType = evaluatedToValueType(writtenType);
                 if (writtenType == EvaluatedType::Any) {
-                    data->addExprConstraint(propName->getName(), valueType, expr);
-                    _exprAnalyzer->addCellCreatedProperty(propName->getName());
+                    data->addExprConstraint(propertyName, valueType, expr);
+                    _exprAnalyzer->addCellCreatedProperty(propertyName);
                     continue;
                 } else if (valueType == ValueType::Invalid) {
                     throwError(fmt::format("Cannot evaluate edge property: unsupported type '{}'", EvaluatedTypeName::value(exprType)),
                                expr);
                 }
-                data->addExprConstraint(propName->getName(), valueType, expr);
-                _exprAnalyzer->addToBeCreatedType(propName->getName(), valueType, expr);
+                data->addExprConstraint(propertyName, valueType, expr);
+                _exprAnalyzer->addToBeCreatedType(propertyName, valueType, expr);
             }
         }
     }
@@ -418,6 +429,9 @@ void WriteStmtAnalyzer::analyze(SetItem* item) {
 
             _exprAnalyzer->throwIfReadsPartOfAProperty(lhs);
 
+            const std::string_view propertyName = lhs->getPropName();
+            throwIfInvalidTokenName(propertyName, lhs);
+
             if (rhs->isAggregate()) {
                 throwError("Invalid use of aggregate expression in this context", item);
             }
@@ -428,7 +442,7 @@ void WriteStmtAnalyzer::analyze(SetItem* item) {
             const bool createsTheProperty = writesAValueTypedPerRow && lhsEvaluatedVt == ValueType::Invalid;
 
             if (createsTheProperty) {
-                _exprAnalyzer->addCellCreatedProperty(lhs->getPropName());
+                _exprAnalyzer->addCellCreatedProperty(propertyName);
             }
 
             if (writesNull || writesAValueTypedPerRow) {
@@ -517,6 +531,8 @@ void WriteStmtAnalyzer::analyzeMapLiteralProperties(const Expr* value, std::vect
         const std::string_view propertyName = key->getName();
         const EvaluatedType exprType = expr->getType();
 
+        throwIfInvalidTokenName(propertyName, key);
+
         if (exprType == EvaluatedType::Null) {
             continue;
         }
@@ -556,11 +572,9 @@ void WriteStmtAnalyzer::analyzeMapParameterProperties(ParameterExpr* expr, std::
     const ParameterValue& map = expr->getDecl()->getValue();
 
     for (const auto& [propertyName, entry] : map.getMap()) {
-        if (propertyName.empty()) {
-            throwError(fmt::format("A property name cannot be empty, and the map bound to ${} holds one",
-                                   expr->getDecl()->getName()),
-                       expr);
-        } else if (entry.isNull()) {
+        throwIfInvalidTokenName(propertyName, expr);
+
+        if (entry.isNull()) {
             continue;
         }
 
@@ -583,6 +597,23 @@ void WriteStmtAnalyzer::throwIncompatibleProperty(ValueType propertyType, Evalua
 void WriteStmtAnalyzer::createProperty(std::string_view propertyName, ValueType createdType, Expr* expr, std::vector<EntityPropertyConstraint>& created) {
     _exprAnalyzer->addToBeCreatedType(propertyName, createdType, expr);
     created.push_back({propertyName, createdType, expr});
+}
+
+void WriteStmtAnalyzer::throwIfInvalidTokenName(std::string_view name, const void* obj) const {
+    if (TokenName::isValid(name)) {
+        return;
+    }
+
+    std::string message;
+    TokenName::getInvalidMessage(name, message);
+
+    throwError(message, obj);
+}
+
+void WriteStmtAnalyzer::throwIfInvalidTokenNames(const LabelExpr* labelExpr) const {
+    for (const Symbol* label : *labelExpr->getLabels()) {
+        throwIfInvalidTokenName(label->getName(), label);
+    }
 }
 
 void WriteStmtAnalyzer::throwError(std::string_view msg, const void* obj) const {

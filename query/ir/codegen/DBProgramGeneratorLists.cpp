@@ -18,6 +18,7 @@
 
 #include "DBOps.h"
 #include "DBTypes.h"
+#include "StorageAttributes.h"
 #include "StorageEnums.h"
 #include "StorageTypes.h"
 #include "IRConstantColumn.h"
@@ -122,12 +123,7 @@ mlir::Attribute DBProgramGenerator::literalAttr(const Literal* literal) {
 
         return _opBuilder.getArrayAttr(nestedElements);
     } else if (kind == Literal::Kind::MAP) {
-        const MapLiteral* nested = static_cast<const MapLiteral*>(literal);
-
-        mlir::NamedAttrList nestedEntries;
-        translateMapEntries(nested, nestedEntries);
-
-        return nestedEntries.getDictionary(_mlirCtxt);
+        return mapLiteralAttr(static_cast<const MapLiteral*>(literal));
     }
 
     return scalarLiteralAttr(literal);
@@ -198,13 +194,8 @@ mlir::Value DBProgramGenerator::translateMapLiteral(const MapLiteral* map) {
         return translateMapOfColumns(map);
     }
 
-    mlir::NamedAttrList entries;
-    translateMapEntries(map, entries);
-
-    // DictionaryAttr canonicalises by sorting on key name, so the entries reach the
-    // interpreter sorted rather than in the order MapLiteral holds them.
     mlir::db::ConstantOp constant = _opBuilder.create<mlir::db::ConstantOp>(_opBuilder.getUnknownLoc(),
-                                                                            entries.getDictionary(_mlirCtxt));
+                                                                            mapLiteralAttr(map));
 
     return constant.getResult();
 }
@@ -224,12 +215,13 @@ mlir::Value DBProgramGenerator::translateMapOfColumns(const MapLiteral* map) {
 
 mlir::Value DBProgramGenerator::emitMakeMap(std::span<const std::pair<std::string_view, const Expr*>> entries) {
     if (entries.empty()) {
-        mlir::db::ConstantOp empty = _opBuilder.create<mlir::db::ConstantOp>(_opBuilder.getUnknownLoc(),
-                                                                             _opBuilder.getDictionaryAttr({}));
+        llvm::SmallVector<std::pair<mlir::StringAttr, mlir::Attribute>> noEntries;
+        const mlir::storage::MapAttr emptyMap = mlir::storage::MapAttr::get(_mlirCtxt, noEntries);
+        mlir::db::ConstantOp empty = _opBuilder.create<mlir::db::ConstantOp>(_opBuilder.getUnknownLoc(), emptyMap);
         return empty.getResult();
     }
 
-    // Sorted on key name, as the DictionaryAttr of a constant map is
+    // Sorted on key name, as the keys of a constant map are
     std::map<std::string_view, mlir::Value> columnsByKey;
     for (const auto& [keyName, valueExpr] : entries) {
         columnsByKey.emplace(keyName, getOrTranslateExprColumn(valueExpr));
@@ -252,8 +244,10 @@ mlir::Value DBProgramGenerator::emitMakeMap(std::span<const std::pair<std::strin
     return makeMap.getResult();
 }
 
-void DBProgramGenerator::translateMapEntries(const MapLiteral* map, mlir::NamedAttrList& entries) {
+mlir::Attribute DBProgramGenerator::mapLiteralAttr(const MapLiteral* map) {
     const std::span<const MapLiteral::Entry> heldEntries = map->getHeldEntries();
+
+    llvm::SmallVector<std::pair<mlir::StringAttr, mlir::Attribute>> entries;
     entries.reserve(heldEntries.size());
 
     for (const auto& [key, valueExpr] : heldEntries) {
@@ -273,8 +267,10 @@ void DBProgramGenerator::translateMapEntries(const MapLiteral* map, mlir::NamedA
         }
 
         const std::string_view keyName = key->getName();
-        entries.append(_opBuilder.getStringAttr(llvm::StringRef(keyName.data(), keyName.size())), value);
+        entries.emplace_back(_opBuilder.getStringAttr(llvm::StringRef(keyName.data(), keyName.size())), value);
     }
+
+    return mlir::storage::MapAttr::get(_mlirCtxt, entries);
 }
 
 void DBProgramGenerator::translateListComprehensionExpr(const Expr* expr,

@@ -130,7 +130,7 @@ TEST_F(ContainerIndexSpeculatabilityTest, readsAMapANodeOrAnEdgeByAString) {
     EXPECT_TRUE(isSpeculatable("%r = db.container_index %edge, %string : (!edges, !strings) -> !unresolved"));
 
     EXPECT_TRUE(isSpeculatable(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
   %keys = db.unwind_const(["a" : !storage.string, unit]) : !cells
   %r = db.container_index %rows, %keys : (!cells, !cells) -> !unresolved
 )mlir"));
@@ -142,12 +142,12 @@ TEST_F(ContainerIndexSpeculatabilityTest, raisesOnAListReadByAKeyOrAMapReadByAPo
     EXPECT_FALSE(isSpeculatable("%r = db.container_index %node, %integer : (!nodes, !integers) -> !unresolved"));
 
     EXPECT_FALSE(isSpeculatable(R"mlir(
-  %rows = db.unwind_const([[1 : i64], {a = 1 : i64}]) : !cells
+  %rows = db.unwind_const([[1 : i64], #storage.map<{a = 1 : i64}>]) : !cells
   %r = db.container_index %rows, %integer : (!cells, !integers) -> !unresolved
 )mlir"));
 
     EXPECT_FALSE(isSpeculatable(R"mlir(
-  %rows = db.unwind_const([[1 : i64], {a = 1 : i64}]) : !cells
+  %rows = db.unwind_const([[1 : i64], #storage.map<{a = 1 : i64}>]) : !cells
   %r = db.container_index %rows, %string : (!cells, !strings) -> !unresolved
 )mlir"));
 }
