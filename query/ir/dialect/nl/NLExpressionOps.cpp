@@ -35,7 +35,7 @@ LogicalResult Constant::inferReturnTypes(MLIRContext* context,
                                          Constant::Adaptor adaptor,
                                          SmallVectorImpl<Type>& inferredReturnTypes) {
     // The db-dialect sibling's rule: a list, an embedding and a map are typed by literalType
-    if (isa<ArrayAttr, DenseF32ArrayAttr, DictionaryAttr>(adaptor.getValue())) {
+    if (isa<ArrayAttr, DenseF32ArrayAttr, storage::MapAttr>(adaptor.getValue())) {
         inferredReturnTypes.push_back(ChunkType::get(context, ::db::literalType(adaptor.getValue())));
         return success();
     }

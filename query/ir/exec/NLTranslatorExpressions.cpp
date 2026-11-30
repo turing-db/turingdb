@@ -81,7 +81,7 @@ size_t NLTranslator::listValueBytes(mlir::ArrayAttr elements) {
         } else if (mlir::isa<mlir::ArrayAttr>(element)) {
             // A nested list is one element of this one, storing the child's view
             valueBytes += sizeof(ListView);
-        } else if (mlir::isa<mlir::DictionaryAttr>(element)) {
+        } else if (mlir::isa<storage::MapAttr>(element)) {
             valueBytes += sizeof(MapView);
         } else {
             throw IRException("Unsupported literal attribute in a constant list");
@@ -95,12 +95,10 @@ size_t NLTranslator::listValueBytes(mlir::ArrayAttr elements) {
 // MapBuffer::reserveMap sizes the region from. Each entry stores the same value object the
 // write below hands it, so the two walks must recognise the same attribute kinds in the same
 // order.
-size_t NLTranslator::mapValueBytes(mlir::DictionaryAttr entries) {
+size_t NLTranslator::mapValueBytes(storage::MapAttr entries) {
     size_t valueBytes = 0;
 
-    for (const mlir::NamedAttribute entry : entries) {
-        const mlir::Attribute value = entry.getValue();
-
+    for (const mlir::Attribute value : entries.getValues()) {
         // BoolAttr is an i1 IntegerAttr, so it must be tested before IntegerAttr; an
         // i64 literal falls through to the integer case.
         if (mlir::isa<mlir::BoolAttr>(value)) {
@@ -115,7 +113,7 @@ size_t NLTranslator::mapValueBytes(mlir::DictionaryAttr entries) {
             valueBytes += sizeof(types::Embedding::Primitive);
         } else if (mlir::isa<mlir::ArrayAttr>(value)) {
             valueBytes += sizeof(ListView);
-        } else if (mlir::isa<mlir::DictionaryAttr>(value)) {
+        } else if (mlir::isa<storage::MapAttr>(value)) {
             // A nested map is one entry of this one, storing the child's view
             valueBytes += sizeof(MapView);
         } else if (mlir::isa<mlir::UnitAttr>(value)) {
@@ -136,7 +134,7 @@ types::Embedding::Primitive NLTranslator::ownedFloats(llvm::ArrayRef<float> embe
     return _memory->embeddingBuffer().insert(std::span<const float> {embedding.data(), embedding.size()});
 }
 
-MapView NLTranslator::materializeMapView(mlir::DictionaryAttr entries) {
+MapView NLTranslator::materializeMapView(storage::MapAttr entries) {
     // The region is reserved and committed up front, so the entries are written straight
     // into their final place - no staging container between the attributes and the buffer.
     // A later reservation lands after this region rather than inside it, which is what lets
@@ -144,11 +142,13 @@ MapView NLTranslator::materializeMapView(mlir::DictionaryAttr entries) {
     MapWriteCursor cursor = _memory->mapBuffer().reserveMap(entries.size(),
                                                             mapValueBytes(entries));
 
-    for (const mlir::NamedAttribute entry : entries) {
-        const mlir::StringAttr name = entry.getName();
-        const mlir::Attribute value = entry.getValue();
+    const llvm::ArrayRef<mlir::StringAttr> keys = entries.getKeys();
+    const llvm::ArrayRef<mlir::Attribute> values = entries.getValues();
 
-        cursor.writeKey(ownedCharacters(name.getValue()));
+    for (size_t index = 0; index < keys.size(); index++) {
+        const mlir::Attribute value = values[index];
+
+        cursor.writeKey(ownedCharacters(keys[index].getValue()));
 
         if (const auto boolAttr = mlir::dyn_cast<mlir::BoolAttr>(value)) {
             cursor.writeValue(CellTag::Bool, types::Bool::Primitive(boolAttr.getValue()));
@@ -164,7 +164,7 @@ MapView NLTranslator::materializeMapView(mlir::DictionaryAttr entries) {
             cursor.writeValue(CellTag::Embedding, ownedFloats(embeddingAttr.asArrayRef()));
         } else if (const auto nestedList = mlir::dyn_cast<mlir::ArrayAttr>(value)) {
             cursor.writeValue(CellTag::ListView, materializeListView(nestedList));
-        } else if (const auto nestedMap = mlir::dyn_cast<mlir::DictionaryAttr>(value)) {
+        } else if (const auto nestedMap = mlir::dyn_cast<storage::MapAttr>(value)) {
             cursor.writeValue(CellTag::MapView, materializeMapView(nestedMap));
         } else if (mlir::isa<mlir::UnitAttr>(value)) {
             cursor.writeValue(CellTag::Null, PropertyNull {});
@@ -201,7 +201,7 @@ ListView NLTranslator::materializeListView(mlir::ArrayAttr elements) {
             cursor.writeValue(CellTag::Null, PropertyNull {});
         } else if (const auto nestedAttr = mlir::dyn_cast<mlir::ArrayAttr>(element)) {
             cursor.writeValue(CellTag::ListView, materializeListView(nestedAttr));
-        } else if (const auto nestedMap = mlir::dyn_cast<mlir::DictionaryAttr>(element)) {
+        } else if (const auto nestedMap = mlir::dyn_cast<storage::MapAttr>(element)) {
             cursor.writeValue(CellTag::MapView, materializeMapView(nestedMap));
         } else {
             throw IRException("Unsupported literal attribute in a constant list");
@@ -231,7 +231,7 @@ void NLTranslator::translateConstant(nl::Constant constant) {
     }
 
     if (llvm::isa<storage::MapType>(elementType)) {
-        const auto entries = mlir::cast<mlir::DictionaryAttr>(constant.getValue());
+        const auto entries = mlir::cast<storage::MapAttr>(constant.getValue());
 
         ColumnConst<MapView>* map = _memory->alloc<ColumnConst<MapView>>();
         map->set(materializeMapView(entries));

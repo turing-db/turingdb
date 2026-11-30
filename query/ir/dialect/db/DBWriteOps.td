@@ -221,7 +221,7 @@ def SetNodeProperties : TuringOp<"set_node_properties", [AttrSizedOperandSegment
 
   let description = [{
       %n = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
-      %m = db.constant({age = 32 : i64, name = "Remy" : !storage.string})
+      %m = db.constant(#storage.map<{age = 32 : i64, name = "Remy" : !storage.string}>)
       db.set_node_properties(%n, %m) replaces
         : (!db.column<!storage.node_id>, !db.column<!storage.map>) -> ()
 

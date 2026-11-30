@@ -1492,7 +1492,7 @@ private:
     mlir::Value translateListLiteral(const ListLiteral* list);
 
     mlir::Value translateMapLiteral(const MapLiteral* map);
-    void translateMapEntries(const MapLiteral* map, mlir::NamedAttrList& entries);
+    mlir::Attribute mapLiteralAttr(const MapLiteral* map);
 
     // The column of the lists a db.make_list builds out of the column each item rides:
     // what a list whose items are not all literals evaluates to

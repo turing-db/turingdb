@@ -12,6 +12,7 @@
 #include "DBDialect.h"
 #include "DBInterfaces.h"
 #include "DBTypes.h"
+#include "StorageAttributes.h"
 
 #include "IRConstantColumn.h"
 #include "IRRaiseEffect.h"

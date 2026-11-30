@@ -83,7 +83,7 @@ TEST_F(ListReadSpeculatabilityTest, readsAnUnwoundListOfListsAndNulls) {
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheListRead(R"mlir(
-  %rows = db.unwind_const([[1 : i64], {a = 1 : i64}]) : !cells
+  %rows = db.unwind_const([[1 : i64], #storage.map<{a = 1 : i64}>]) : !cells
   %r = db.list_index %rows, %integer : (!cells, !integers) -> !unresolved
 )mlir"),
               NotSpeculatable);
@@ -91,7 +91,7 @@ TEST_F(ListReadSpeculatabilityTest, readsAnUnwoundListOfListsAndNulls) {
 
 TEST_F(ListReadSpeculatabilityTest, readsAListAndABoundHeldByAConstantMap) {
     EXPECT_EQ(speculatabilityOfTheListRead(R"mlir(
-  %m = db.constant({f = 1 : i64, xs = [1, 2]})
+  %m = db.constant(#storage.map<{f = 1 : i64, xs = [1, 2]}>)
   %xs = db.static_map_key %m key "xs" : (!maps) -> !cells
   %f = db.static_map_key %m key "f" : (!maps) -> !cells
   %r = db.list_slice(%xs, from %f) : (!cells, !cells) -> !unresolved
@@ -99,7 +99,7 @@ TEST_F(ListReadSpeculatabilityTest, readsAListAndABoundHeldByAConstantMap) {
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheListRead(R"mlir(
-  %m = db.constant({f = "a" : !storage.string, xs = [1, 2]})
+  %m = db.constant(#storage.map<{f = "a" : !storage.string, xs = [1, 2]}>)
   %xs = db.static_map_key %m key "xs" : (!maps) -> !cells
   %f = db.static_map_key %m key "f" : (!maps) -> !cells
   %r = db.list_slice(%xs, from %f) : (!cells, !cells) -> !unresolved
@@ -107,7 +107,7 @@ TEST_F(ListReadSpeculatabilityTest, readsAListAndABoundHeldByAConstantMap) {
               NotSpeculatable);
 
     EXPECT_EQ(speculatabilityOfTheListRead(R"mlir(
-  %m = db.constant({xs = "abc" : !storage.string})
+  %m = db.constant(#storage.map<{xs = "abc" : !storage.string}>)
   %xs = db.static_map_key %m key "xs" : (!maps) -> !cells
   %r = db.list_index %xs, %integer : (!cells, !integers) -> !unresolved
 )mlir"),

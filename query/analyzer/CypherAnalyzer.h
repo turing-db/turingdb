@@ -288,6 +288,8 @@ private:
     // A graph name is the name of its directory, so a separator or a dot is turned away
     void throwIfInvalidGraphName(std::string_view graphName, const void* obj) const;
 
+    void throwIfInvalidPropertyName(std::string_view propertyName, const void* obj) const;
+
     [[noreturn]] void throwError(std::string_view msg, const void* obj = 0) const;
 };
 

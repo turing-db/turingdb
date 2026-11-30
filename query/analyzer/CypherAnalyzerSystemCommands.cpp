@@ -21,6 +21,7 @@
 #include "InstallExtensionQuery.h"
 #include "expr/PropertyExpr.h"
 #include "metadata/PropertyType.h"
+#include "metadata/TokenName.h"
 #include "reader/GraphReader.h"
 #include "CreateNodePropertyIndexQuery.h"
 #include "CreateEdgePropertyIndexQuery.h"
@@ -81,6 +82,8 @@ void CypherAnalyzer::analyze(LoadJsonlQuery* loadJsonl) {
 
     const auto& embDims = loadJsonl->getEmbeddingSpecs();
     for (const auto& [name, dimension] : embDims) {
+        throwIfInvalidPropertyName(name, loadJsonl);
+
         if (dimension == 0) {
             throwError(fmt::format("Embedding property '{}' must have dimension greater than 0", name), loadJsonl);
         }
@@ -97,6 +100,8 @@ void CypherAnalyzer::analyze(LoadJsonlQuery* loadJsonl) {
     }
 
     for (const auto& [name, type] : typedProperties) {
+        throwIfInvalidPropertyName(name, loadJsonl);
+
         if (embDims.find(name) != embDims.end()) {
             throwError(fmt::format("Property '{}' is named both an embedding and {}.", name, importedTypeName(type)),
                        loadJsonl);
@@ -124,6 +129,10 @@ void CypherAnalyzer::analyze(LoadParquetQuery* loadParquet) {
     loadParquet->setGraphName(graphName);
 
     throwIfInvalidGraphName(graphName, loadParquet);
+
+    for (const auto& [name, type] : loadParquet->getTypedPropertySpec()) {
+        throwIfInvalidPropertyName(name, loadParquet);
+    }
 }
 
 void CypherAnalyzer::analyze(const S3ConnectQuery* s3Connect) {
@@ -208,10 +217,7 @@ void CypherAnalyzer::analyze(const LoadEmbeddingQuery* query) {
         throwError("LOAD EMBEDDING file path cannot be empty", query);
     }
 
-    const std::string_view propertyName = query->getPropertyName();
-    if (propertyName.empty()) {
-        throwError("LOAD EMBEDDING property name cannot be empty", query);
-    }
+    throwIfInvalidPropertyName(query->getPropertyName(), query);
 }
 
 void CypherAnalyzer::analyze(const InstallExtensionQuery* query) {
@@ -308,4 +314,15 @@ void CypherAnalyzer::throwIfInvalidGraphName(std::string_view graphName, const v
     if (invalid != std::string_view::npos) [[unlikely]] {
         throwError(fmt::format("Graph name must only contain alphanumeric characters or '_': character '{}' not allowed.", graphName[invalid]), obj);
     }
+}
+
+void CypherAnalyzer::throwIfInvalidPropertyName(std::string_view propertyName, const void* obj) const {
+    if (TokenName::isValid(propertyName)) {
+        return;
+    }
+
+    std::string message;
+    TokenName::getInvalidMessage(propertyName, message);
+
+    throwError(message, obj);
 }

@@ -82,19 +82,19 @@ TEST_F(MapKeyReadSpeculatabilityTest, raisesOnACellOrAnUnresolvedColumn) {
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsAnUnwoundListOfMapsAndNulls) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit, {a = "b"}]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit, #storage.map<{a = "b"}>]) : !cells
   %r = db.static_map_key %rows key "a" : (!cells) -> !cells
 )mlir"),
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, 2 : i64]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, 2 : i64]) : !cells
   %r = db.static_map_key %rows key "a" : (!cells) -> !cells
 )mlir"),
               NotSpeculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, [1 : i64]]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, [1 : i64]]) : !cells
   %r = db.dynamic_map_key %rows, %string : (!cells, !strings) -> !cells
 )mlir"),
               NotSpeculatable);
@@ -143,7 +143,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsASelectionOnlyWhereEveryValueHoldsKey
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsTheRowsACaseCarriesIntoItsBranch) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
   %projection = db.lazy_case({%rows}) {
   ^bb0(%x: !cells):
     %held = db.is_not_null %x : (!cells) -> !bools
@@ -172,7 +172,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsTheRowsACaseCarriesIntoItsBranch) {
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedThroughAFilter) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
   %held = db.is_not_null %rows : (!cells) -> !bools
   %kept = db.filter(%held, {%rows}) : (!bools, !cells) -> !cells
   %r = db.static_map_key %kept key "a" : (!cells) -> !cells
@@ -186,7 +186,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsAFactorYields) {
     %y = db.scan_nodes() : !nodes
     db.yield %y : !nodes
   } factor {
-    %x = db.unwind_const([{a = 1 : i64}, {a = "b"}]) : !cells
+    %x = db.unwind_const([#storage.map<{a = 1 : i64}>, #storage.map<{a = "b"}>]) : !cells
     db.yield %x : !cells
   }
   %r = db.static_map_key %pairs#1 key "a" : (!cells) -> !cells
@@ -198,7 +198,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsAFactorYields) {
     %y = db.scan_nodes() : !nodes
     db.yield %y : !nodes
   } factor {
-    %x = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+    %x = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
     db.yield %x : !cells
   } on 0, 0
   %r = db.static_map_key %joined#1 key "a" : (!cells) -> !cells
@@ -207,7 +207,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsAFactorYields) {
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
   %pairs:2 = db.cross_product factor {
-    %x = db.unwind_const([{a = 1 : i64}, 2 : i64]) : !cells
+    %x = db.unwind_const([#storage.map<{a = 1 : i64}>, 2 : i64]) : !cells
     db.yield %x : !cells
   } factor {
     %y = db.scan_nodes() : !nodes
@@ -229,7 +229,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, raisesOnASelectionOfAMapAndAString) {
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedPastTheRowOperators) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
   %deduped = db.remove_duplicates(%rows) : (!cells) -> !cells
   %skipped = db.skip(%deduped) count 1 : (!cells) -> !cells
   %limited = db.limit(%skipped) count 2 : (!cells) -> !cells
@@ -240,7 +240,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedPastTheRowOperators) {
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, 2 : i64]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, 2 : i64]) : !cells
   %sorted = db.sort(%rows) keys [0] ascending [true] : (!cells) -> !cells
   %r = db.static_map_key %sorted key "a" : (!cells) -> !cells
 )mlir"),
@@ -249,7 +249,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedPastTheRowOperators) {
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedPastAHop) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
   %s, %e, %et, %t, %carried = db.get_out_edges(%node, {%rows}) : (!nodes, !cells) -> (!nodes, !edges, !db.column<!storage.edge_type_id>, !nodes, !cells)
   %r = db.static_map_key %carried key "a" : (!cells) -> !cells
 )mlir"),
@@ -258,14 +258,14 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedPastAHop) {
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedPastAnUnwind) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
   %x, %carried = db.unwind(%string, {%rows}) : (!strings, !cells) -> (!strings, !cells)
   %r = db.static_map_key %carried key "a" : (!cells) -> !cells
 )mlir"),
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
   %x, %carried = db.unwind_computed({%rows}) {
   ^bb0(%in: !cells):
     %xs = db.make_list(%in) : (!cells) -> !db.column<!storage.list<!storage.any>>
@@ -278,7 +278,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedPastAnUnwind) {
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedIntoAndPastAnOptionalMatch) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
   %matched:2 = db.optional_match(%rows) {
   ^bb0(%in: !cells, %tag: !db.column<ui64>):
     %pairs:3 = db.cross_product factor {
@@ -294,7 +294,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedIntoAndPastAnOptionalMatch
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, 2 : i64]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, 2 : i64]) : !cells
   %matched:2 = db.optional_match(%rows) {
   ^bb0(%in: !cells, %tag: !db.column<ui64>):
     %pairs:3 = db.cross_product factor {
@@ -312,7 +312,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedIntoAndPastAnOptionalMatch
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsMapsCarriedIntoAndPastACallSubquery) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
   %called:2 = db.call_subquery(%rows) carries_scope {
   ^bb0(%in: !cells):
     %v = db.static_map_key %in key "a" : (!cells) -> !cells
@@ -327,10 +327,10 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsEveryUnionBranchYields) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
   %called = db.call_subquery() {
     %union = db.union {
-      %x = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+      %x = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
       db.yield %x : !cells
     }, {
-      %y = db.unwind_const([{a = 2 : i64}, unit]) : !cells
+      %y = db.unwind_const([#storage.map<{a = 2 : i64}>, unit]) : !cells
       db.yield %y : !cells
     } : !cells
     db.subquery_yield {%union} : {!cells}
@@ -342,7 +342,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsMapsEveryUnionBranchYields) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
   %called = db.call_subquery() {
     %union = db.union {
-      %x = db.unwind_const([{a = 1 : i64}, unit]) : !cells
+      %x = db.unwind_const([#storage.map<{a = 1 : i64}>, unit]) : !cells
       db.yield %x : !cells
     }, {
       %y = db.unwind_const([2 : i64, unit]) : !cells
@@ -381,7 +381,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsTheMapsAnUnwoundListHolds) {
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsAMapHeldByAConstantMap) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %m = db.constant({d = {e = 1 : i64}})
+  %m = db.constant(#storage.map<{d = #storage.map<{e = 1 : i64}>}>)
   %d = db.static_map_key %m key "d" : (!maps) -> !cells
   %laid = db.broadcast_constant(%d, %node) : (!cells, !nodes) -> !cells
   %r = db.static_map_key %laid key "e" : (!cells) -> !cells
@@ -389,14 +389,14 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsAMapHeldByAConstantMap) {
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %m = db.constant({f = {e = 1 : i64}})
+  %m = db.constant(#storage.map<{f = #storage.map<{e = 1 : i64}>}>)
   %d = db.static_map_key %m key "d" : (!maps) -> !cells
   %r = db.static_map_key %d key "e" : (!cells) -> !cells
 )mlir"),
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %m = db.constant({d = 1 : i64})
+  %m = db.constant(#storage.map<{d = 1 : i64}>)
   %d = db.static_map_key %m key "d" : (!maps) -> !cells
   %r = db.static_map_key %d key "e" : (!cells) -> !cells
 )mlir"),
@@ -405,21 +405,21 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsAMapHeldByAConstantMap) {
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsAMapHeldByAnUnwoundMap) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{s = {name = "Remy" : !storage.string}}, {t = 1 : i64}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{s = #storage.map<{name = "Remy" : !storage.string}>}>, #storage.map<{t = 1 : i64}>, unit]) : !cells
   %s = db.static_map_key %rows key "s" : (!cells) -> !cells
   %r = db.static_map_key %s key "name" : (!cells) -> !cells
 )mlir"),
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{s = {name = "Remy" : !storage.string}}, unit]) : !cells
+  %rows = db.unwind_const([#storage.map<{s = #storage.map<{name = "Remy" : !storage.string}>}>, unit]) : !cells
   %s = db.static_map_key %rows key "s" : (!cells) -> !cells
   %r = db.dynamic_map_key %s, %string : (!cells, !strings) -> !cells
 )mlir"),
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %rows = db.unwind_const([{s = {name = "Remy" : !storage.string}}, {s = "x" : !storage.string}]) : !cells
+  %rows = db.unwind_const([#storage.map<{s = #storage.map<{name = "Remy" : !storage.string}>}>, #storage.map<{s = "x" : !storage.string}>]) : !cells
   %s = db.static_map_key %rows key "s" : (!cells) -> !cells
   %r = db.static_map_key %s key "name" : (!cells) -> !cells
 )mlir"),
@@ -428,7 +428,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsAMapHeldByAnUnwoundMap) {
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsAMapAListElementHolds) {
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %lists = db.unwind_const([[{a = "Remy" : !storage.string}], [unit]]) : !db.column<!storage.list<!storage.any>>
+  %lists = db.unwind_const([[#storage.map<{a = "Remy" : !storage.string}>], [unit]]) : !db.column<!storage.list<!storage.any>>
   %zero = db.constant(0 : i64)
   %x = db.list_index %lists, %zero : (!db.column<!storage.list<!storage.any>>, !db.column<i64>) -> !unresolved
   %r = db.static_map_key %x key "a" : (!unresolved) -> !cells
@@ -436,7 +436,7 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsAMapAListElementHolds) {
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheKeyRead(R"mlir(
-  %lists = db.unwind_const([[{a = "Remy" : !storage.string}], [1 : i64]]) : !db.column<!storage.list<!storage.any>>
+  %lists = db.unwind_const([[#storage.map<{a = "Remy" : !storage.string}>], [1 : i64]]) : !db.column<!storage.list<!storage.any>>
   %zero = db.constant(0 : i64)
   %x = db.list_index %lists, %zero : (!db.column<!storage.list<!storage.any>>, !db.column<i64>) -> !unresolved
   %r = db.static_map_key %x key "a" : (!unresolved) -> !cells

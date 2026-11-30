@@ -263,8 +263,7 @@ TEST_F(ListOfMapsTest, holdsSeveralMaps) {
     expectRows("RETURN [{a: 1}, {b: 2}]", {"[{a: 1}, {b: 2}]"});
 }
 
-// Keys reach the buffer in the order DictionaryAttr canonicalises them into, which is
-// sorted on the key name rather than the order they were written in
+// Keys reach the buffer sorted on the key name rather than in the order they were written in
 TEST_F(ListOfMapsTest, holdsAMapOfSeveralEntries) {
     expectRows("RETURN [{name: 'Remy', age: 32}]", {"[{age: 32, name: 'Remy'}]"});
 }

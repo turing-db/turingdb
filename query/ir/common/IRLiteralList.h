@@ -5,6 +5,7 @@
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/IR/Types.h"
 
+#include "StorageAttributes.h"
 #include "StorageTypes.h"
 
 namespace db {
@@ -13,7 +14,7 @@ inline mlir::Type sharedLiteralElementType(mlir::ArrayAttr elements);
 
 // The type one literal carries, as a constant or as a list element: its own for a typed
 // attribute, the list type its elements' verdict names for a list, an embedding for a dense
-// f32 array and a map for a dictionary. A null names none. A string written in IR text
+// f32 array and a map for a storage map. A null names none. A string written in IR text
 // parses with no type of its own, and is a string all the same.
 inline mlir::Type literalType(mlir::Attribute literal) {
     mlir::MLIRContext* const context = literal.getContext();
@@ -22,7 +23,7 @@ inline mlir::Type literalType(mlir::Attribute literal) {
         return mlir::storage::ListType::get(context, sharedLiteralElementType(nested));
     } else if (mlir::isa<mlir::DenseF32ArrayAttr>(literal)) {
         return mlir::storage::EmbeddingType::get(context);
-    } else if (mlir::isa<mlir::DictionaryAttr>(literal)) {
+    } else if (mlir::isa<mlir::storage::MapAttr>(literal)) {
         return mlir::storage::MapType::get(context);
     } else if (mlir::isa<mlir::UnitAttr>(literal)) {
         return mlir::NoneType::get(context);

@@ -408,7 +408,7 @@ LogicalResult ConstantOp::inferReturnTypes(MLIRContext* context,
 
     // A list, an embedding and a map carry no type of their own, so literalType reads one off
     // the attribute's kind, and off the elements for a list
-    if (llvm::isa<ArrayAttr, mlir::DenseF32ArrayAttr, mlir::DictionaryAttr>(adaptor.getValue())) {
+    if (llvm::isa<ArrayAttr, mlir::DenseF32ArrayAttr, mlir::storage::MapAttr>(adaptor.getValue())) {
         const mlir::Type valueType = ::db::literalType(adaptor.getValue());
 
         inferredReturnTypes.emplace_back(mlir::db::ColumnType::get(context, valueType));

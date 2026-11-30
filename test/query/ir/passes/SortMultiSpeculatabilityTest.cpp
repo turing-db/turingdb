@@ -66,14 +66,14 @@ func.func @main(%integer: !integers, %cell: !cells, %names: !fields, %map: !db.c
 
 TEST_F(SortMultiSpeculatabilityTest, sortsALiteralListOfMapsOnLiteralFields) {
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}, {a = 1 : i64}, {b = "x" : !storage.string}])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>, #storage.map<{a = 1 : i64}>, #storage.map<{b = "x" : !storage.string}>])
   %fields = db.constant(["^a" : !storage.string, "b" : !storage.string])
   %r = db.sort_multi(%maps) fields %fields limit %integer : (!maps, !fields, !integers) -> !unresolved
 )mlir"),
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}, {a = 1 : i64}])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>, #storage.map<{a = 1 : i64}>])
   %r = db.sort_multi(%maps) : (!maps) -> !unresolved
 )mlir"),
               Speculatable);
@@ -81,7 +81,7 @@ TEST_F(SortMultiSpeculatabilityTest, sortsALiteralListOfMapsOnLiteralFields) {
 
 TEST_F(SortMultiSpeculatabilityTest, raisesOnAnElementThatIsNoMap) {
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}, 1 : i64])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>, 1 : i64])
   %fields = db.constant(["a" : !storage.string])
   %r = db.sort_multi(%maps) fields %fields : (!mixed, !fields) -> !unresolved
 )mlir"),
@@ -92,7 +92,7 @@ TEST_F(SortMultiSpeculatabilityTest, raisesOnAnElementThatIsNoMap) {
 
 TEST_F(SortMultiSpeculatabilityTest, sortsANullElement) {
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}, unit])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>, unit])
   %fields = db.constant(["a" : !storage.string])
   %r = db.sort_multi(%maps) fields %fields : (!maps, !fields) -> !unresolved
 )mlir"),
@@ -111,13 +111,13 @@ TEST_F(SortMultiSpeculatabilityTest, sortsANullElement) {
 
 TEST_F(SortMultiSpeculatabilityTest, keepsAnyListWithoutAField) {
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}, unit, 1 : i64])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>, unit, 1 : i64])
   %r = db.sort_multi(%maps) : (!mixed) -> !unresolved
 )mlir"),
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}, unit, 1 : i64])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>, unit, 1 : i64])
   %fields = db.constant([])
   %r = db.sort_multi(%maps) fields %fields : (!mixed, !db.column<!storage.list<none>>) -> !unresolved
 )mlir"),
@@ -126,7 +126,7 @@ TEST_F(SortMultiSpeculatabilityTest, keepsAnyListWithoutAField) {
 
 TEST_F(SortMultiSpeculatabilityTest, sortsTheResultOfAnotherSort) {
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}, {a = 1 : i64}])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>, #storage.map<{a = 1 : i64}>])
   %fields = db.constant(["a" : !storage.string])
   %inner = db.sort_multi(%maps) : (!maps) -> !unresolved
   %r = db.sort_multi(%inner) fields %fields : (!unresolved, !fields) -> !unresolved
@@ -136,7 +136,7 @@ TEST_F(SortMultiSpeculatabilityTest, sortsTheResultOfAnotherSort) {
 
 TEST_F(SortMultiSpeculatabilityTest, raisesOnAKeyHoldingAValueWithNoOrder) {
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = [1 : i64]}, {a = 1 : i64}])
+  %maps = db.constant([#storage.map<{a = [1 : i64]}>, #storage.map<{a = 1 : i64}>])
   %fields = db.constant(["a" : !storage.string])
   %r = db.sort_multi(%maps) fields %fields : (!maps, !fields) -> !unresolved
 )mlir"),
@@ -145,13 +145,13 @@ TEST_F(SortMultiSpeculatabilityTest, raisesOnAKeyHoldingAValueWithNoOrder) {
 
 TEST_F(SortMultiSpeculatabilityTest, raisesOnFieldsItCannotRead) {
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>])
   %r = db.sort_multi(%maps) fields %names : (!maps, !fields) -> !unresolved
 )mlir"),
               NotSpeculatable);
 
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>])
   %fields = db.constant([1 : i64])
   %r = db.sort_multi(%maps) fields %fields : (!maps, !db.column<!storage.list<i64>>) -> !unresolved
 )mlir"),
@@ -160,21 +160,21 @@ TEST_F(SortMultiSpeculatabilityTest, raisesOnFieldsItCannotRead) {
 
 TEST_F(SortMultiSpeculatabilityTest, raisesOnASkipThatMayBeNegative) {
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>])
   %two = db.constant(2 : i64)
   %r = db.sort_multi(%maps) skip %two : (!maps, !integers) -> !unresolved
 )mlir"),
               Speculatable);
 
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>])
   %minus = db.constant(-1 : i64)
   %r = db.sort_multi(%maps) skip %minus : (!maps, !integers) -> !unresolved
 )mlir"),
               NotSpeculatable);
 
     EXPECT_EQ(speculatabilityOfTheSort(R"mlir(
-  %maps = db.constant([{a = 2 : i64}])
+  %maps = db.constant([#storage.map<{a = 2 : i64}>])
   %r = db.sort_multi(%maps) skip %integer : (!maps, !integers) -> !unresolved
 )mlir"),
               NotSpeculatable);

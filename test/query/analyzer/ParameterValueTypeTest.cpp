@@ -183,7 +183,7 @@ TEST_F(ParameterValueTypeTest, aMapParameterWritesItsEntriesAsProperties) {
 }
 
 TEST_F(ParameterValueTypeTest, aMapParameterNamesItsProperties) {
-    expectRejected("MATCH (p:Person) SET p += $mempty", "A property name cannot be empty");
+    expectRejected("MATCH (p:Person) SET p += $mempty", "is not a valid token name");
     expectAccepted("MATCH (p:Person) SET p += $mnested");
 }
 

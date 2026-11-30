@@ -37,8 +37,8 @@ func.func @main() {
   %digit = nl.constant("1" : !storage.string)
   %word = nl.constant("a1b" : !storage.string)
   %one = nl.constant(1 : i64)
-  %origin = nl.constant({x = 1.000000e+00 : f64, y = 1.000000e+00 : f64})
-  %map = nl.constant({"1" = 7 : i64})
+  %origin = nl.constant(#storage.map<{x = 1.000000e+00 : f64, y = 1.000000e+00 : f64}>)
+  %map = nl.constant(#storage.map<{"1" = 7 : i64}>)
 
   %start = nl.broadcast_constant %one : (!nl.chunk<i64>) -> !nl.chunk<!storage.nullable<i64>>
   %words = nl.broadcast_constant %word : (!nl.chunk<!storage.string>) -> !nl.chunk<!storage.nullable<!storage.string>>

@@ -6,6 +6,7 @@ include "mlir/Interfaces/InferTypeOpInterface.td"
 include "mlir/IR/BuiltinAttributeInterfaces.td"
 
 include "DBDialect.td"
+include "StorageAttributes.td"
 include "DBInterfaces.td"
 include "DBTypes.td"
 include "DBFunctionOps.td"
@@ -14,11 +15,11 @@ def ConstantOp : TuringOp<"constant", [Pure, ConstantLike, DeclareOpInterfaceMet
   let summary = "Produces a constant value in a column";
 
   // A typed attribute for a scalar, a dense f32 array for an embedding, an array of
-  // per-element attributes for a list literal, or a dictionary for map literals.
+  // per-element attributes for a list literal, or a storage map for a map literal.
   // Neither array carries a type of its own, so the column's element type is what
   // inferReturnTypes reads off them: an embedding for the dense array, the homogeneity
   // verdict over the elements for the list - which is why a list needs no separate op.
-  let arguments = (ins AnyAttrOf<[TypedAttrInterface, DenseF32ArrayAttr, ArrayAttr, DictionaryAttr]>: $value);
+  let arguments = (ins AnyAttrOf<[TypedAttrInterface, DenseF32ArrayAttr, ArrayAttr, MapAttr]>: $value);
   let results = (outs Column : $result);
 
   let hasFolder = 1;
