@@ -144,6 +144,24 @@ public:
         }
     }
 
+    template <std::predicate<size_t> Predicate>
+    void assignBits(size_t bitCount, Predicate predicate) {
+        _v.resize(wordCount(bitCount));
+        _bitCount = bitCount;
+
+        size_t bit = 0;
+        for (Type& word : _v) {
+            const size_t chunk = std::min(BITS_PER_ELEMENT, bitCount - bit);
+            Type value = 0;
+            for (size_t offset = 0; offset < chunk; ++offset) {
+                value |= static_cast<Type>(static_cast<bool>(predicate(bit + offset))) << offset;
+            }
+
+            word = value;
+            bit += chunk;
+        }
+    }
+
     void appendRange(const DynamicLargeBitMask& source, size_t start, size_t count) {
         const size_t destination = _bitCount;
         resize(_bitCount + count);
