@@ -73,7 +73,7 @@ template <typename Primitive>
 bool optColumnRowMatchable(const Column* column, size_t row) {
     const ColumnOptVector<Primitive>* typedColumn = static_cast<const ColumnOptVector<Primitive>*>(column);
 
-    return typedColumn->isValid(row) && keyValueIsMatchable(typedColumn->getValue(row));
+    return typedColumn->isValid(row) && keyValueIsMatchable(typedColumn->getValues()[row]);
 }
 
 template <typename Integral>
@@ -275,12 +275,14 @@ bool keyEqualColumn(const Column* probe, size_t probeRow, const Column* build, s
     return keyValuesEqual(probeRaw[probeRow], buildRaw[buildRow]);
 }
 
+// Both rows passed optColumnRowMatchable before they reached the join, so they are
+// valid and the values are read off the raw vectors, as keyEqualColumn reads its own
 template <typename Primitive>
 bool keyEqualOptColumn(const Column* probe, size_t probeRow, const Column* build, size_t buildRow) {
     const ColumnOptVector<Primitive>* typedProbe = static_cast<const ColumnOptVector<Primitive>*>(probe);
     const ColumnOptVector<Primitive>* typedBuild = static_cast<const ColumnOptVector<Primitive>*>(build);
 
-    return keyValuesEqual(typedProbe->getValue(probeRow), typedBuild->getValue(buildRow));
+    return keyValuesEqual(typedProbe->getValues()[probeRow], typedBuild->getValues()[buildRow]);
 }
 
 template <typename ElementType>
