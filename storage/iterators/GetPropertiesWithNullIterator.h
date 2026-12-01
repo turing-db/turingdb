@@ -6,7 +6,12 @@
 #include "columns/ColumnOptVector.h"
 #include "metadata/SupportedType.h"
 
+#include <vector>
+
 namespace db {
+
+template <SupportedType T>
+class TypedPropertyContainer;
 
 template <IteratedID ID, SupportedType T>
 class GetPropertiesIteratorWithNull : public Iterator {
@@ -52,7 +57,13 @@ protected:
     const ColumnIDs* _inputIDs {nullptr};
     ColumnIDs::ConstIterator _entityIt;
 
+    // The containers holding this property type, newest part first, resolved once:
+    // the type is fixed for the walk, so finding them again for every entity only costs
+    std::vector<const TypedPropertyContainer<T>*> _containers;
+
     void init();
+    void collectContainers();
+    void lookup(const ID& entity);
 };
 
 template <IteratedID ID, SupportedType T>

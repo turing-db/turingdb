@@ -28,13 +28,20 @@ void GetPropertiesIteratorWithNull<ID, T>::init() {
 
     _prop = nullptr;
     _entityIt = _inputIDs->cbegin();
+    collectContainers();
 
     if (_inputIDs->empty()) {
         return;
     }
 
-    EntityID id {_entityIt->getValue()};
+    lookup(*_entityIt);
+}
 
+template <IteratedID ID, SupportedType T>
+void GetPropertiesIteratorWithNull<ID, T>::collectContainers() {
+    _containers.clear();
+
+    // Newest part first: the most recent entry of an entity is the one that counts
     _partIt.skipToEnd();
     while (_partIt.isNotStart()) {
         _partIt.prev();
@@ -43,21 +50,31 @@ void GetPropertiesIteratorWithNull<ID, T>::init() {
                                               ? part->nodeProperties()
                                               : part->edgeProperties();
 
-        if (!properties.hasPropertyType(_propTypeID)) {
-            continue;
+        if (const TypedPropertyContainer<T>* container = properties.tryGetContainer<T>(_propTypeID)) {
+            _containers.push_back(container);
         }
+    }
+}
 
-        const auto maybeProp = properties.tryGetWithNull<T>(_propTypeID, id);
+// Leaves _prop at the entity's most recent value, or null when no part holds one or
+// the most recent entry is an explicit null
+template <IteratedID ID, SupportedType T>
+void GetPropertiesIteratorWithNull<ID, T>::lookup(const ID& entity) {
+    const EntityID id {entity.getValue()};
 
-        const bool explicitNull = !maybeProp.has_value();
-        if (explicitNull) {
+    for (const TypedPropertyContainer<T>* container : _containers) {
+        const auto maybeProp = container->tryGetWithNull(id);
+
+        // nullopt => explicitly null in the newest part with an entry => null
+        if (!maybeProp.has_value()) {
             return;
         }
 
         _prop = maybeProp.value();
-        if (_prop) {
+        if (_prop) { // not nullptr => the value
             return;
         }
+        // nullptr => no entry in this part, check the next older one
     }
 }
 
@@ -78,36 +95,7 @@ void GetPropertiesIteratorWithNull<ID, T>::next() {
         return;
     }
 
-    EntityID id = _entityIt->getValue();
-
-    // Iterate over parts in reverse order: find the most recent property value first
-    _partIt.skipToEnd();
-    while (_partIt.isNotStart()) {
-        _partIt.prev();
-        const DataPart* part = _partIt.get();
-        const PropertyManager& properties = std::is_same_v<ID, NodeID>
-                                              ? part->nodeProperties()
-                                              : part->edgeProperties();
-
-        if (!properties.hasPropertyType(_propTypeID)){
-            continue;
-        }
-
-        const auto maybeProp = properties.tryGetWithNull<T>(_propTypeID, id);
-
-        const bool explicitNull = !maybeProp.has_value();
-
-        // nullopt => null valued => break; returning nullptr
-        if (explicitNull) {
-            return;
-        }
-
-        _prop = maybeProp.value();
-        if (_prop) { // not nullptr => return the value
-            return;
-        }
-        // nullptr => check next datapart
-    }
+    lookup(*_entityIt);
 }
 
 namespace db {
