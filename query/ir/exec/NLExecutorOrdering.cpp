@@ -37,7 +37,9 @@ int compareColumn(const Column* column, size_t a, size_t b) {
 
 // 3-way compare two rows of a nullable value column. A null sorts after every
 // value, so an ascending order places nulls last (matching Cypher's ORDER BY),
-// and two nulls tie; non-null values compare by their natural order.
+// and two nulls tie; non-null values compare by their natural order. The values
+// are read off the raw vector once both rows are known valid: a sort calls this
+// tens of millions of times, so the checked accessor would cost a call per row.
 template <typename Primitive>
 int compareOptColumn(const Column* column, size_t a, size_t b) {
     const ColumnOptVector<Primitive>* typedColumn = static_cast<const ColumnOptVector<Primitive>*>(column);
@@ -52,8 +54,9 @@ int compareOptColumn(const Column* column, size_t a, size_t b) {
         return aNull ? 1 : -1;
     }
 
-    const Primitive& valueA = typedColumn->getValue(a);
-    const Primitive& valueB = typedColumn->getValue(b);
+    const std::vector<Primitive>& values = typedColumn->getValues();
+    const Primitive& valueA = values[a];
+    const Primitive& valueB = values[b];
 
     if (sortsBefore(valueA, valueB)) {
         return -1;
