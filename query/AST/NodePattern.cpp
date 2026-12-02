@@ -6,6 +6,7 @@
 #include "Literal.h"
 #include "expr/SymbolExpr.h"
 #include "expr/LiteralExpr.h"
+#include "expr/ParameterExpr.h"
 #include "expr/EntityTypeExpr.h"
 #include "expr/MapProjectionExpr.h"
 
@@ -33,14 +34,18 @@ NodePattern* NodePattern::fromExpr(CypherAST* ast, Expr* expr) {
         NodePattern* pattern = NodePattern::create(ast);
         pattern->setSymbol(symbolExpr->getSymbol());
         return pattern;
-    } else if (const LiteralExpr* literalExpr = dynamic_cast<LiteralExpr*>(expr)) {
-        if (MapLiteral* maplit = dynamic_cast<MapLiteral*>(literalExpr->getLiteral())) {
+    } else if (LiteralExpr* literalExpr = dynamic_cast<LiteralExpr*>(expr)) {
+        if (dynamic_cast<MapLiteral*>(literalExpr->getLiteral())) {
             NodePattern* pattern = NodePattern::create(ast);
-            pattern->setProperties(maplit);
+            pattern->setProperties(literalExpr);
             return pattern;
         }
+    } else if (ParameterExpr* parameterExpr = dynamic_cast<ParameterExpr*>(expr)) {
+        NodePattern* pattern = NodePattern::create(ast);
+        pattern->setProperties(parameterExpr);
+        return pattern;
     } else if (const MapProjectionExpr* projection = dynamic_cast<MapProjectionExpr*>(expr)) {
-        MapLiteral* properties = createProperties(ast, projection->getItems());
+        Expr* properties = createProperties(ast, projection->getItems());
         if (!properties) {
             return nullptr;
         }
@@ -65,7 +70,7 @@ NodePattern* NodePattern::fromExpr(CypherAST* ast, Expr* expr) {
     return nullptr;
 }
 
-MapLiteral* NodePattern::createProperties(CypherAST* ast, const MapProjectionExpr::Items& items) {
+Expr* NodePattern::createProperties(CypherAST* ast, const MapProjectionExpr::Items& items) {
     const bool literalItems = std::ranges::all_of(items, [](const MapProjectionExpr::Item& item) {
         return item._kind == MapProjectionExpr::ItemKind::Literal;
     });
@@ -79,5 +84,5 @@ MapLiteral* NodePattern::createProperties(CypherAST* ast, const MapProjectionExp
         properties->addEntry(item._key, item._value);
     }
 
-    return properties;
+    return LiteralExpr::create(ast, properties);
 }

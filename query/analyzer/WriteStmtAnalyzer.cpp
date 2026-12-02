@@ -1,5 +1,7 @@
 #include "WriteStmtAnalyzer.h"
 
+#include <string>
+
 #include <spdlog/fmt/bundled/format.h>
 
 #include "AnalyzeException.h"
@@ -92,6 +94,7 @@ void WriteStmtAnalyzer::analyze(const MergeStmt* mergeStmt) {
     const Pattern* pattern = mergeStmt->getPattern();
 
     throwOnEntityWhere(pattern, "MERGE");
+    throwOnPropertiesParameter(pattern, "MERGE");
     analyze(pattern);
     throwOnNullProperty(pattern);
 
@@ -148,10 +151,22 @@ void WriteStmtAnalyzer::throwOnEntityWhere(const Pattern* pattern, std::string_v
     }
 }
 
+void WriteStmtAnalyzer::throwOnPropertiesParameter(const Pattern* pattern, std::string_view clause) const {
+    for (const PatternElement* element : pattern->elements()) {
+        for (const EntityPattern* entity : element->getEntities()) {
+            if (entity->getPropertiesParameter()) {
+                throwError(fmt::format("Parameter maps cannot be used in `{}` patterns (use a literal map instead, e.g. `{{id: $props.id}}`)",
+                                       clause),
+                           entity);
+            }
+        }
+    }
+}
+
 void WriteStmtAnalyzer::throwOnNullProperty(const Pattern* pattern) const {
     for (const PatternElement* element : pattern->elements()) {
         for (const EntityPattern* entity : element->getEntities()) {
-            const MapLiteral* properties = entity->getProperties();
+            const MapLiteral* properties = entity->getPropertiesMap();
             if (!properties) {
                 continue;
             }
@@ -233,7 +248,10 @@ void WriteStmtAnalyzer::analyze(NodePattern* nodePattern) {
             }
 
             // Already existing vars cannot have constraints
-            if (nodePattern->getData() != nullptr || nodePattern->getLabelExpr() != nullptr) {
+            const bool constrains = nodePattern->getData() != nullptr
+                                 || nodePattern->getLabelExpr() != nullptr
+                                 || nodePattern->getProperties() != nullptr;
+            if (constrains) {
                 throwError("Variable already defined", nodePattern);
             }
 
@@ -264,7 +282,11 @@ void WriteStmtAnalyzer::analyze(NodePattern* nodePattern) {
     throwIfInvalidTokenNames(labelExpr);
     data->addLabelConstraints(labelExpr->getLabels());
 
-    const MapLiteral* properties = nodePattern->getProperties();
+    if (ParameterExpr* parameter = nodePattern->getPropertiesParameter()) {
+        analyzeCreatedPropertiesParameter(parameter, "CREATE (", ")", data);
+    }
+
+    const MapLiteral* properties = nodePattern->getPropertiesMap();
     if (properties) {
         analyzePropertyValues(properties, nodePattern);
 
@@ -350,7 +372,11 @@ void WriteStmtAnalyzer::analyze(EdgePattern* edgePattern) {
     throwIfInvalidTokenNames(typeExpr);
     data->addEdgeTypeConstraints(typeExpr->getLabels());
 
-    const MapLiteral* properties = edgePattern->getProperties();
+    if (ParameterExpr* parameter = edgePattern->getPropertiesParameter()) {
+        analyzeCreatedPropertiesParameter(parameter, "CREATE [", "]", data);
+    }
+
+    const MapLiteral* properties = edgePattern->getPropertiesMap();
     if (properties) {
         analyzePropertyValues(properties, edgePattern);
 
@@ -395,6 +421,14 @@ void WriteStmtAnalyzer::analyze(EdgePattern* edgePattern) {
             }
         }
     }
+}
+
+void WriteStmtAnalyzer::analyzeCreatedPropertiesParameter(ParameterExpr* parameter,
+                                                          std::string_view syntaxBefore,
+                                                          std::string_view syntaxAfter,
+                                                          PatternData* data) {
+    _exprAnalyzer->analyzeRootExpr(parameter);
+    analyzeWrittenMap(parameter, syntaxBefore, syntaxAfter, data->getCreatedProperties());
 }
 
 void WriteStmtAnalyzer::analyzePropertyValues(const MapLiteral* properties, const EntityPattern* pattern) {
@@ -497,20 +531,28 @@ void WriteStmtAnalyzer::analyzePropertiesAssign(SetItem::EntityPropertiesAssign&
         throwError("Invalid use of aggregate expression in this context", item);
     }
 
+    const std::string syntaxBefore = fmt::format("SET {} {} ", entityName, assignOperator);
+    analyzeWrittenMap(value, syntaxBefore, "", assign._createdProperties);
+}
+
+void WriteStmtAnalyzer::analyzeWrittenMap(Expr* value,
+                                          std::string_view syntaxBefore,
+                                          std::string_view syntaxAfter,
+                                          std::vector<EntityPropertyConstraint>& created) {
     const EvaluatedType valueType = value->getType();
 
     if (valueType == EvaluatedType::Map && value->getKind() == Expr::Kind::PARAMETER) {
-        analyzeMapParameterProperties(static_cast<ParameterExpr*>(value), assign._createdProperties);
+        analyzeMapParameterProperties(static_cast<ParameterExpr*>(value), created);
     } else if (valueType == EvaluatedType::Map) {
-        analyzeMapLiteralProperties(value, assign._createdProperties);
+        analyzeMapLiteralProperties(value, created);
     } else if (valueType == EvaluatedType::Any || valueType == EvaluatedType::Null) {
         return;
     } else if (valueType == EvaluatedType::NodePattern || valueType == EvaluatedType::EdgePattern) {
-        throwError(fmt::format("SET {} {} <node or relationship> is not supported yet", entityName, assignOperator), item);
+        throwError(fmt::format("{}<node or relationship>{} is not supported yet", syntaxBefore, syntaxAfter), value);
     } else {
-        throwError(fmt::format("SET {} {} ... takes a map, not '{}'",
-                               entityName,
-                               assignOperator,
+        throwError(fmt::format("{}...{} takes a map, not '{}'",
+                               syntaxBefore,
+                               syntaxAfter,
                                EvaluatedTypeName::value(valueType)),
                    value);
     }

@@ -74,12 +74,21 @@ private:
     void analyzePropertyValues(const MapLiteral* properties, const EntityPattern* pattern);
     void analyze(SetItem* item);
     void analyzePropertiesAssign(SetItem::EntityPropertiesAssign& assign, const SetItem* item);
+    void analyzeCreatedPropertiesParameter(ParameterExpr* parameter,
+                                           std::string_view syntaxBefore,
+                                           std::string_view syntaxAfter,
+                                           PatternData* data);
+    void analyzeWrittenMap(Expr* value,
+                           std::string_view syntaxBefore,
+                           std::string_view syntaxAfter,
+                           std::vector<EntityPropertyConstraint>& created);
     void analyzeMapLiteralProperties(const Expr* value, std::vector<EntityPropertyConstraint>& created);
     void analyzeMapParameterProperties(ParameterExpr* expr, std::vector<EntityPropertyConstraint>& created);
     void throwIncompatibleProperty(ValueType propertyType, EvaluatedType writtenType, const Expr* expr) const;
     void createProperty(std::string_view propertyName, ValueType createdType, Expr* expr, std::vector<EntityPropertyConstraint>& created);
 
     void throwOnEntityWhere(const Pattern* pattern, std::string_view clause) const;
+    void throwOnPropertiesParameter(const Pattern* pattern, std::string_view clause) const;
     void throwOnUndirectedEdge(const Pattern* pattern) const;
     void throwOnNullProperty(const Pattern* pattern) const;
     void throwIfInvalidTokenName(std::string_view name, const void* obj) const;

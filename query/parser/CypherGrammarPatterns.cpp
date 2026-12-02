@@ -14,6 +14,7 @@
 #include "SymbolChain.h"
 #include "WhereClause.h"
 #include "expr/ExistsExpr.h"
+#include "expr/LiteralExpr.h"
 #include "expr/Expr.h"
 
 using namespace db;
@@ -241,7 +242,7 @@ EdgePattern* CypherGrammar::parseEdgeDetail() {
     Symbol* symbol = nullptr;
     LabelExpr* labels = nullptr;
     QuantifiedPath* range = nullptr;
-    MapLiteral* properties = nullptr;
+    Expr* properties = nullptr;
     WhereClause* where = nullptr;
 
     if (first == CypherTokenKind::WHERE && whereOpensDetailPredicate(0)) {
@@ -255,7 +256,7 @@ EdgePattern* CypherGrammar::parseEdgeDetail() {
         range = parseEdgeRange();
         properties = parseOptionalProperties();
         where = parseOptionalWhereClause();
-    } else if (check(CypherTokenKind::OBRACE)) {
+    } else if (check(CypherTokenKind::OBRACE) || check(CypherTokenKind::DOLLAR)) {
         properties = parseProperties();
         where = parseOptionalWhereClause();
     } else if (checkName()) {
@@ -348,19 +349,19 @@ NodePattern* CypherGrammar::parseNodeDetail() {
         return ParserUtils::createNodePattern(_ast, nullptr, nullptr, nullptr, where);
     } else if (check(CypherTokenKind::COLON) || (first == CypherTokenKind::IS && isOpensDetailLabels(0))) {
         LabelExpr* labels = parseLabelExpression();
-        MapLiteral* properties = parseOptionalProperties();
+        Expr* properties = parseOptionalProperties();
         WhereClause* where = parseOptionalWhereClause();
 
         return ParserUtils::createNodePattern(_ast, nullptr, labels, properties, where);
-    } else if (check(CypherTokenKind::OBRACE)) {
-        MapLiteral* properties = parseProperties();
+    } else if (check(CypherTokenKind::OBRACE) || check(CypherTokenKind::DOLLAR)) {
+        Expr* properties = parseProperties();
         WhereClause* where = parseOptionalWhereClause();
 
         return ParserUtils::createNodePattern(_ast, nullptr, nullptr, properties, where);
     } else if (checkName()) {
         Symbol* name = parseName();
         LabelExpr* labels = parseOptionalLabelExpression();
-        MapLiteral* properties = parseOptionalProperties();
+        Expr* properties = parseOptionalProperties();
         WhereClause* where = parseOptionalWhereClause();
 
         return ParserUtils::createNodePattern(_ast, name, labels, properties, where);
@@ -377,16 +378,26 @@ LabelExpr* CypherGrammar::parseOptionalLabelExpression() {
     return nullptr;
 }
 
-MapLiteral* CypherGrammar::parseOptionalProperties() {
-    if (check(CypherTokenKind::OBRACE)) {
+Expr* CypherGrammar::parseOptionalProperties() {
+    if (check(CypherTokenKind::OBRACE) || check(CypherTokenKind::DOLLAR)) {
         return parseProperties();
     }
 
     return nullptr;
 }
 
-MapLiteral* CypherGrammar::parseProperties() {
-    return parseMapLiteral();
+Expr* CypherGrammar::parseProperties() {
+    if (check(CypherTokenKind::DOLLAR)) {
+        return parseParameterExpr();
+    }
+
+    const SourcePosition start = currentPosition();
+    MapLiteral* map = parseMapLiteral();
+
+    Expr* properties = LiteralExpr::create(_ast, map);
+    locate(properties, start);
+
+    return properties;
 }
 
 QuantifiedPath* CypherGrammar::parseOptionalQuantifiedPath() {
@@ -633,11 +644,11 @@ NodePattern* CypherGrammar::parsePredicateRoot() {
         root = ParserUtils::createNodePattern(_ast, nullptr, nullptr, nullptr, where);
     } else if (check(CypherTokenKind::COLON) || (first == CypherTokenKind::IS && isOpensPredicateLabels(0))) {
         LabelExpr* labels = parseLabelExpression();
-        MapLiteral* properties = parseOptionalProperties();
+        Expr* properties = parseOptionalProperties();
         WhereClause* where = parseOptionalWhereClause();
         root = ParserUtils::createNodePattern(_ast, nullptr, labels, properties, where);
     } else if (check(CypherTokenKind::OBRACE)) {
-        MapLiteral* properties = parseProperties();
+        Expr* properties = parseProperties();
         WhereClause* where = parseWhereClause(ExprFollower::NONE);
         root = ParserUtils::createNodePattern(_ast, nullptr, nullptr, properties, where);
     } else {
@@ -646,6 +657,10 @@ NodePattern* CypherGrammar::parsePredicateRoot() {
         if (check(CypherTokenKind::WHERE)) {
             WhereClause* where = parseWhereClause(ExprFollower::NONE);
             root = ParserUtils::createNodePattern(_ast, symbol, nullptr, nullptr, where);
+        } else if (check(CypherTokenKind::DOLLAR)) {
+            Expr* properties = parseProperties();
+            WhereClause* where = parseOptionalWhereClause();
+            root = ParserUtils::createNodePattern(_ast, symbol, nullptr, properties, where);
         } else if (check(CypherTokenKind::OBRACE)) {
             const SourcePosition bodyStart = currentPosition();
             MapProjectionExpr::Items items;
@@ -654,8 +669,10 @@ NodePattern* CypherGrammar::parsePredicateRoot() {
 
             WhereClause* where = parseWhereClause(ExprFollower::NONE);
 
-            MapLiteral* properties = NodePattern::createProperties(_ast, items);
-            if (!properties) {
+            Expr* properties = NodePattern::createProperties(_ast, items);
+            if (properties) {
+                _sourceManager->setLocation(properties, bodyLocation);
+            } else {
                 reportSemanticError(bodyLocation, "Invalid node pattern. Its properties are 'key: value' entries");
             }
 
@@ -667,7 +684,7 @@ NodePattern* CypherGrammar::parsePredicateRoot() {
                 WhereClause* where = parseWhereClause(ExprFollower::NONE);
                 root = ParserUtils::createNodePattern(_ast, symbol, labels, nullptr, where);
             } else {
-                MapLiteral* properties = parseProperties();
+                Expr* properties = parseProperties();
                 WhereClause* where = parseOptionalWhereClause();
                 root = ParserUtils::createNodePattern(_ast, symbol, labels, properties, where);
             }
@@ -816,6 +833,13 @@ size_t CypherGrammar::skipEntityDetail(size_t opener) {
 
     if (kind == CypherTokenKind::OBRACE) {
         position = skipBalanced(position);
+        if (position == 0) {
+            return 0;
+        }
+
+        kind = peek(position)._kind;
+    } else if (kind == CypherTokenKind::DOLLAR) {
+        position = skipParameter(position);
         if (position == 0) {
             return 0;
         }

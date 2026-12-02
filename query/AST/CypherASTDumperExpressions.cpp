@@ -139,10 +139,12 @@ void CypherASTDumper::dump(std::ostream& out, const NodePattern* node) {
         dumpLabelExpr(out, labelExpr);
     }
 
-    if (const MapLiteral* properties = node->getProperties()) {
+    if (const MapLiteral* properties = node->getPropertiesMap()) {
         for (const auto& [k, v] : *properties) {
             out << "        prop_" << sanitizeString(k->getName()) << " _" << std::hex << v << "\n";
         }
+    } else if (const ParameterExpr* parameter = node->getPropertiesParameter()) {
+        out << "        properties _" << std::hex << parameter << "\n";
     }
 
     out << "    }\n";
@@ -166,10 +168,12 @@ void CypherASTDumper::dump(std::ostream& out, const EdgePattern* edge) {
         dumpLabelExpr(out, typeExpr);
     }
 
-    if (const MapLiteral* properties = edge->getProperties()) {
+    if (const MapLiteral* properties = edge->getPropertiesMap()) {
         for (const auto& [k, v] : *properties) {
             out << "        prop_" << sanitizeString(k->getName()) << " _" << std::hex << v << "\n";
         }
+    } else if (const ParameterExpr* parameter = edge->getPropertiesParameter()) {
+        out << "        properties _" << std::hex << parameter << "\n";
     }
 
     out << "    }\n";

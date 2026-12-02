@@ -20,6 +20,7 @@ class Skip;
 class Limit;
 class Pattern;
 class PatternElement;
+class EntityPattern;
 class NodePattern;
 class EdgePattern;
 class FunctionInvocation;
@@ -105,6 +106,8 @@ private:
     void analyzeVectorSearchOperand(Expr* operand, const VectorSearchStmt* stmt);
 
     VarDecl* resolveShortestPathEndpoint(const Symbol* endpoint, const ShortestPathStmt* spSt) const;
+
+    void throwIfPropertiesParameter(const EntityPattern* entity) const;
 
     [[noreturn]] void throwError(std::string_view msg, const void* obj = 0) const;
 };
