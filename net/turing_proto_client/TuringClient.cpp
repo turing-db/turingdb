@@ -26,9 +26,7 @@
 #include "TuringException.h"
 #include "TuringResponseConsumer.h"
 #include "TuringSink.h"
-#include "TuringSinkColumnContainer.h"
 #include "dataframe/Dataframe.h"
-#include "dataframe/DataframeManager.h"
 
 #include "BioAssert.h"
 
@@ -484,17 +482,15 @@ db::QueryStatus TuringClient::sendQuery(const std::string& query,
     _values.clearValues();
     _localMem->clear();
 
-    db::DataframeManager dataframeManager;
     db::Dataframe dataframe;
     TuringSink sink(_localMem, &_values);
-    TuringSinkColumnContainer container(&dataframe, &dataframeManager);
 
     const auto onChunkDecoded = [&callback, &dataframe]() {
         callback(&dataframe);
         dataframe.clear();
     };
 
-    return sendQuery(query, &sink, &container, onChunkDecoded, parameters);
+    return sendQuery(query, &sink, &dataframe, onChunkDecoded, parameters);
 }
 
 db::QueryStatus TuringClient::runQuery(const std::string& query,

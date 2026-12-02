@@ -21,9 +21,7 @@
 
 namespace db {
 class Dataframe;
-class DataframeManager;
 class LocalMemory;
-class NamedColumn;
 }
 
 namespace pybindings {
@@ -119,18 +117,10 @@ nb::object repeatValueAsNdarray(const T& v, size_t n) {
 // Allocates a destination column for every chunk and registers them with
 // bufferedDf. names is either empty or holds one name per chunk, and a chunk a
 // query leaves unnamed gets none.
-//
-// The `nameStorage` parameter is owning storage for column names — the
-// ColumnTagManager (`ColumnTagManager.h:33`) only stores string_views, so we
-// need to keep the underlying bytes alive ourselves. The caller reserves
-// nameStorage to exactly the column count so subsequent push_backs can't
-// trigger reallocation and invalidate the views.
 void allocChunkColumns(std::span<const std::string_view> names,
                        std::span<const db::Column* const> chunks,
                        db::Dataframe* bufferedDf,
-                       db::DataframeManager* dfMan,
-                       db::LocalMemory* localMem,
-                       std::vector<std::string>* nameStorage);
+                       db::LocalMemory* localMem);
 
 void appendChunkColumns(std::span<const db::Column* const> chunks,
                         size_t offset,
@@ -145,7 +135,7 @@ void appendChunkColumns(std::span<const db::Column* const> chunks,
 // types report their underlying integer ("UInt64" for NodeID, "UInt16" for PropertyTypeID)
 // while embeddings and uncommon scalar types report their C++ name and fall
 // back to object dtype on the Python side. Anonymous columns get a synthetic
-// `$<tag>` name so duplicates don't collide. ColumnVector cases for plain
+// `$<index>` name so duplicates don't collide. ColumnVector cases for plain
 // numerics drain the source vectors (zero-copy via wrapVectorAsNdarray), so
 // the dataframe is single-use after this returns. A nullable double column is
 // a numpy masked array, so a null stays apart from a NaN.

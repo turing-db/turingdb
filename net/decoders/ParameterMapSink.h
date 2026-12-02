@@ -3,10 +3,10 @@
 #include <optional>
 
 #include "ParameterMapValueStore.h"
-#include "TuringSinkColumnContainer.h"
 #include "columns/ColumnConst.h"
 #include "columns/ColumnOptVector.h"
 #include "columns/ColumnVector.h"
+#include "dataframe/Dataframe.h"
 #include "CellView.h"
 #include "list/ListView.h"
 #include "map/MapView.h"
@@ -22,7 +22,7 @@ namespace net::proto {
 class ParameterMapSink {
 public:
     // Only the map decoder runs on this sink: the column family satisfies the concept.
-    using ColumnContainer = TuringSinkColumnContainer;
+    using ColumnContainer = db::Dataframe;
     using ValueStore = ParameterMapValueStore;
 
     using Column = db::Column;

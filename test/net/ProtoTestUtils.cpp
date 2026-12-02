@@ -18,10 +18,8 @@
 #include "TuringProtoHeaders.h"
 #include "TuringProtoRequestBody.h"
 #include "TuringSink.h"
-#include "TuringSinkColumnContainer.h"
 #include "TuringValueStore.h"
 #include "dataframe/Dataframe.h"
-#include "dataframe/DataframeManager.h"
 
 namespace turing::test {
 
@@ -95,10 +93,8 @@ void runProtoQueryOnStore(net::proto::TuringClient* client,
                           std::vector<std::string>& columnNames,
                           ResultRows& rows,
                           db::QueryStatus& status) {
-    db::DataframeManager dataframeManager;
     db::Dataframe dataframe;
     net::proto::TuringSink sink(localMemory, values);
-    net::proto::TuringSinkColumnContainer container(&dataframe, &dataframeManager);
 
     bool headerSeen = false;
     std::vector<std::string> rowValues;
@@ -112,7 +108,7 @@ void runProtoQueryOnStore(net::proto::TuringClient* client,
         dataframe.clear();
     };
 
-    status = client->sendQuery(query, &sink, &container, onChunkDecoded);
+    status = client->sendQuery(query, &sink, &dataframe, onChunkDecoded);
 }
 
 }

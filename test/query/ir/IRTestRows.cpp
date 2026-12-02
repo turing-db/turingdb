@@ -349,7 +349,7 @@ void turing::test::renderCell(const Column* column, size_t row, std::string& out
 }
 
 void turing::test::collectPipelineRows(const Dataframe* dataframe, Rows& rows) {
-    const Dataframe::NamedColumns& columns = dataframe->cols();
+    const std::span<const NamedColumn> columns = dataframe->cols();
     const size_t rowCount = dataframe->getLogicalRowCount();
 
     for (size_t row = 0; row < rowCount; row++) {
@@ -357,7 +357,7 @@ void turing::test::collectPipelineRows(const Dataframe* dataframe, Rows& rows) {
         cells.resize(columns.size());
 
         for (size_t column = 0; column < columns.size(); column++) {
-            renderCell(columns[column]->getColumn(), row, cells[column]);
+            renderCell(columns[column].getColumn(), row, cells[column]);
         }
     }
 }

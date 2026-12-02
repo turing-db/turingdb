@@ -9,7 +9,6 @@
 
 namespace db {
 
-class NamedColumn;
 class ProcedureState;
 class ProcedureNamespace;
 
@@ -23,7 +22,6 @@ public:
     struct YieldItem {
         std::string_view _baseName;
         std::string_view _asName;
-        NamedColumn* _col {nullptr};
     };
 
     using ExecuteCallback = void (*)(ProcedureState*);

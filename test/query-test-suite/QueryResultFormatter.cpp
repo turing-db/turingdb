@@ -300,8 +300,8 @@ void QueryResultFormatter::appendHeader(std::vector<std::string>& columnNames,
                                         const db::Dataframe* df) {
     bioassert(df != nullptr, "Dataframe is null");
 
-    for (auto* col : df->cols()) {
-        columnNames.emplace_back(col->getName());
+    for (const db::NamedColumn& column : df->cols()) {
+        columnNames.emplace_back(column.getName());
     }
 }
 
@@ -313,10 +313,10 @@ void QueryResultFormatter::appendRows(std::vector<std::vector<std::string>>& row
     const size_t rowCount = df->getLogicalRowCount();
     for (size_t row = 0; row < rowCount; ++row) {
         values.clear();
-        values.reserve(df->cols().size());
+        values.reserve(df->size());
 
-        for (auto* col : df->cols()) {
-            values.push_back(columnValueToString(col->getColumn(), row));
+        for (const db::NamedColumn& column : df->cols()) {
+            values.push_back(columnValueToString(column.getColumn(), row));
         }
 
         rows.push_back(values);

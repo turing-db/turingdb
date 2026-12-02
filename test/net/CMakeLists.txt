@@ -38,6 +38,9 @@ target_sources(test_net_turing_client_caller_store PRIVATE ProtoServerTest.cpp)
 add_turing_test(test_net_turing_async_client_queries TuringAsyncClientQueriesTest.cpp)
 target_sources(test_net_turing_async_client_queries PRIVATE ProtoServerTest.cpp)
 
+add_turing_test(test_net_turing_async_client_column_names TuringAsyncClientColumnNamesTest.cpp)
+target_sources(test_net_turing_async_client_column_names PRIVATE ProtoServerTest.cpp)
+
 add_turing_test(test_net_turing_proto_endtoend TuringProtoEndToEndTest.cpp)
 
 add_turing_test(test_net_turing_proto_empty_result TuringProtoEmptyResultTest.cpp)
@@ -87,6 +90,8 @@ target_sources(test_net_schema_id_cells_over_the_wire PRIVATE ProtoServerTest.cp
 add_turing_test(test_net_turing_proto_nullable_window TuringProtoNullableWindowTest.cpp)
 
 add_turing_test(test_net_turing_proto_nullable_buffer TuringProtoNullableBufferTest.cpp)
+
+add_turing_test(test_net_decoded_names_outlive_decoder DecodedNamesOutliveDecoderTest.cpp)
 
 add_turing_test(test_net_turing_proto_id_column_mask TuringProtoIDColumnMaskTest.cpp)
 
@@ -142,6 +147,13 @@ if (Python_Development.Embed_FOUND)
     target_include_directories(test_net_py_embedded_empty_constant PRIVATE
         ${CMAKE_SOURCE_DIR}/python/turingdb/_embedded)
     target_link_libraries(test_net_py_embedded_empty_constant PRIVATE
+        turing_py_nanobind_utils
+        nanobind-static
+        turing_test_embedded_python_s)
+
+    add_turing_test(test_net_py_chunk_column_names PyChunkColumnNamesTest.cpp)
+    nanobind_set_visibility(test_net_py_chunk_column_names)
+    target_link_libraries(test_net_py_chunk_column_names PRIVATE
         turing_py_nanobind_utils
         nanobind-static
         turing_test_embedded_python_s)

@@ -1,147 +1,120 @@
 #include <gtest/gtest.h>
 
+#include <stdint.h>
+#include <span>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "columns/ColumnIDs.h"
-#include "dataframe/DataframeManager.h"
+#include "columns/ColumnVector.h"
 #include "dataframe/Dataframe.h"
 #include "dataframe/NamedColumn.h"
 
-#include "TuringException.h"
-
 using namespace db;
 
-class DataframeTest : public ::testing::Test {
-protected:
-    void SetUp() override {
+namespace {
+
+constexpr std::string_view LONG_NAME = "a_column_name_longer_than_any_small_string_buffer";
+
+void addColumnNamedByTemporary(Dataframe* dataframe, Column* column, std::string_view name) {
+    const std::string temporary(name);
+    dataframe->addColumn(column, temporary);
+}
+
+}
+
+TEST(DataframeTest, isEmptyWhenCreated) {
+    const Dataframe dataframe;
+
+    EXPECT_EQ(dataframe.size(), 0u);
+    EXPECT_TRUE(dataframe.cols().empty());
+    EXPECT_EQ(dataframe.getLogicalRowCount(), 0u);
+}
+
+TEST(DataframeTest, keepsTheColumnsInTheOrderTheyWereAdded) {
+    Dataframe dataframe;
+
+    ColumnNodeIDs nodes;
+    ColumnVector<int64_t> ages;
+    ColumnVector<int64_t> anonymous;
+
+    dataframe.addColumn(&nodes, "n");
+    dataframe.addColumn(&ages, "n.age");
+    dataframe.addColumn(&anonymous, "");
+
+    const std::span<const NamedColumn> columns = dataframe.cols();
+    ASSERT_EQ(dataframe.size(), 3u);
+    ASSERT_EQ(columns.size(), 3u);
+
+    EXPECT_EQ(dataframe[0], &nodes);
+    EXPECT_EQ(dataframe[1], &ages);
+    EXPECT_EQ(dataframe[2], &anonymous);
+
+    EXPECT_EQ(columns[0].getName(), "n");
+    EXPECT_EQ(columns[1].getName(), "n.age");
+    EXPECT_EQ(columns[2].getName(), "");
+
+    EXPECT_EQ(columns[1].as<ColumnVector<int64_t>>(), &ages);
+    EXPECT_EQ(columns[1].as<ColumnNodeIDs>(), nullptr);
+}
+
+TEST(DataframeTest, ownsTheNamesItIsGiven) {
+    Dataframe dataframe;
+
+    ColumnVector<int64_t> first;
+    ColumnVector<int64_t> second;
+
+    addColumnNamedByTemporary(&dataframe, &first, LONG_NAME);
+    addColumnNamedByTemporary(&dataframe, &second, "short");
+
+    std::vector<std::string> fillers;
+    for (size_t index = 0; index < 256; index++) {
+        fillers.emplace_back(LONG_NAME.size(), 'Z');
     }
 
-    void TearDown() override {
-    }
-};
-
-TEST_F(DataframeTest, testEmpty) {
-    Dataframe df;
-    ASSERT_TRUE(df.cols().empty());
+    const std::span<const NamedColumn> columns = dataframe.cols();
+    ASSERT_EQ(columns.size(), 2u);
+    EXPECT_EQ(columns[0].getName(), LONG_NAME);
+    EXPECT_EQ(columns[1].getName(), "short");
 }
 
-TEST_F(DataframeTest, testOneCol) {
-    DataframeManager dfMan;
-    Dataframe df;
+TEST(DataframeTest, clearEmptiesTheColumnsAndKeepsTheirNames) {
+    Dataframe dataframe;
 
-    ColumnNodeIDs colNodes1;
+    ColumnVector<int64_t> ages;
+    ages.push_back(31);
+    ages.push_back(-7);
+    dataframe.addColumn(&ages, LONG_NAME);
 
-    const auto aTag = dfMan.allocTag();
-    NamedColumn* col1 = NamedColumn::create(&dfMan, &colNodes1, aTag);
-    df.addColumn(col1);
-    ASSERT_TRUE(col1 != nullptr);
+    dataframe.setRowCount(5);
+    EXPECT_EQ(dataframe.getLogicalRowCount(), 5u);
 
-    ASSERT_EQ(df.cols().size(), 1);
+    dataframe.clear();
 
-    for (const NamedColumn* namedCol : df.cols()) {
-        ASSERT_EQ(namedCol->getTag(), aTag);
-    }
+    ASSERT_EQ(dataframe.size(), 1u);
+    EXPECT_EQ(dataframe[0], &ages);
+    EXPECT_EQ(dataframe.cols()[0].getName(), LONG_NAME);
+    EXPECT_EQ(ages.size(), 0u);
+    EXPECT_EQ(dataframe.getLogicalRowCount(), 0u);
+
+    ages.push_back(65);
+    EXPECT_EQ(dataframe.getLogicalRowCount(), 1u);
 }
 
-TEST_F(DataframeTest, anonymous) {
-    DataframeManager dfMan;
+TEST(DataframeTest, dumpNamesEachColumnByItsPosition) {
+    Dataframe dataframe;
 
-    const auto v0Tag = dfMan.allocTag();
-    const auto v1Tag = dfMan.allocTag();
-    const auto v2Tag = dfMan.allocTag();
-    const auto v3Tag = dfMan.allocTag();
+    ColumnVector<int64_t> ages;
+    ColumnVector<int64_t> anonymous;
+    dataframe.addColumn(&ages, "age");
+    dataframe.addColumn(&anonymous, "");
 
-    ASSERT_EQ(v0Tag, ColumnTag(0));
-    ASSERT_EQ(v1Tag, ColumnTag(1));
-    ASSERT_EQ(v2Tag, ColumnTag(2));
-    ASSERT_EQ(v3Tag, ColumnTag(3));
+    std::ostringstream out;
+    dataframe.dump(out);
 
-    Dataframe df;
-
-    ColumnNodeIDs nodes0;
-    ColumnNodeIDs nodes1;
-
-    NamedColumn* col0 = NamedColumn::create(&dfMan, &nodes0, v0Tag);
-    df.addColumn(col0);
-    ASSERT_TRUE(col0 != nullptr);
-    ASSERT_EQ(col0->getColumn(), &nodes0);
-
-    NamedColumn* col1 = NamedColumn::create(&dfMan, &nodes1, v1Tag);
-    df.addColumn(col1);
-    ASSERT_TRUE(col1 != nullptr);
-    ASSERT_EQ(col1->getColumn(), &nodes1);
-
-    ASSERT_EQ(df.getColumn(v0Tag), col0);
-
-    // Compare columns of dataframe
-    const std::vector<NamedColumn*> goldVec = {col0, col1};
-    ASSERT_EQ(df.cols(), goldVec);
-}
-
-TEST_F(DataframeTest, testColNames) {
-    DataframeManager dfMan;
-    Dataframe df;
-
-    ColumnNodeIDs col0;
-    ColumnNodeIDs col1;
-    ColumnNodeIDs col2;
-
-    auto colA = NamedColumn::create(&dfMan, &col0, dfMan.allocTag());
-    auto colB = NamedColumn::create(&dfMan, &col1, dfMan.allocTag());
-    auto colC = NamedColumn::create(&dfMan, &col2, dfMan.allocTag());
-    df.addColumn(colA);
-    df.addColumn(colB);
-    df.addColumn(colC);
-    ASSERT_TRUE(colA != nullptr);
-    ASSERT_TRUE(colB != nullptr);
-    ASSERT_TRUE(colC != nullptr);
-
-    // Change name of middle column
-    colB->rename("middle1");
-    ASSERT_EQ(colB->getName(), "middle1");
-
-    // Check that the dataframe still has 3 columns
-    ASSERT_EQ(df.cols().size(), 3);
-
-    // Check that we retrieve colB using the tag
-    ASSERT_EQ(df.getColumn(ColumnTag(1)), colB);
-}
-
-TEST_F(DataframeTest, dataframes2) {
-    DataframeManager dfMan;
-    Dataframe df1;
-    Dataframe df2;
-
-    ColumnNodeIDs colNodes1;
-    ColumnNodeIDs colNodes2;
-
-    NamedColumn* col1 = NamedColumn::create(&dfMan, &colNodes1, dfMan.allocTag());
-    df1.addColumn(col1);
-    NamedColumn* col2 = NamedColumn::create(&dfMan, &colNodes2, dfMan.allocTag());
-    df2.addColumn(col2);
-
-    df2.addColumn(col1);
-
-    ASSERT_EQ(df1.cols().size(), 1);
-    ASSERT_EQ(df2.cols().size(), 2);
-    ASSERT_EQ(df1.cols(), std::vector<NamedColumn*>({col1}));
-    ASSERT_EQ(df2.cols(), std::vector<NamedColumn*>({col2, col1}));
-}
-
-TEST_F(DataframeTest, nonMonoticTags) {
-    DataframeManager dfMan;
-    Dataframe df;
-
-    NamedColumn* col1 = NamedColumn::create(&dfMan, nullptr, ColumnTag(42));
-    df.addColumn(col1);
-    NamedColumn* col2 = NamedColumn::create(&dfMan, nullptr, ColumnTag(24));
-    df.addColumn(col2);
-    NamedColumn* col3 = NamedColumn::create(&dfMan, nullptr, ColumnTag(0));
-    df.addColumn(col3);
-
-    ASSERT_EQ(df.cols().size(), 3);
-    ASSERT_EQ(df.cols(), std::vector<NamedColumn*>({col1, col2, col3}));
-
-    ASSERT_EQ(df.getColumn(ColumnTag(0)), col3);
-    ASSERT_EQ(df.getColumn(ColumnTag(24)), col2);
-    ASSERT_EQ(df.getColumn(ColumnTag(42)), col1);
-    ASSERT_EQ(df.getColumn(ColumnTag(17)), nullptr);
+    const std::string dumped = out.str();
+    const std::string header = dumped.substr(0, dumped.find('\n'));
+    EXPECT_EQ(header, "Column $0[age]\tColumn $1[]\t");
 }

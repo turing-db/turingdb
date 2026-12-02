@@ -16,12 +16,10 @@
 #include "TuringProtoInBuf.h"
 #include "TuringProtoOutBuf.h"
 #include "TuringSink.h"
-#include "TuringSinkColumnContainer.h"
 #include "TuringValueStore.h"
 #include "columns/ColumnConst.h"
 #include "columns/ColumnVector.h"
 #include "dataframe/Dataframe.h"
-#include "dataframe/DataframeManager.h"
 #include "dataframe/NamedColumn.h"
 #include "metadata/PropertyType.h"
 
@@ -47,19 +45,12 @@ void loadPayload(std::string_view payload, net::proto::TuringProtoInBuf& inBuf) 
 // chunk footer that follows rejects the chunk
 class ChunkMissingBytesTest : public ::testing::Test {
 protected:
-    template <typename ColumnT>
-    void addColumn(std::string_view name, ColumnT* column) {
-        NamedColumn* namedColumn = NamedColumn::create(&_dataframeManager, column, _dataframeManager.allocTag());
-        namedColumn->rename(name);
-        _source.addColumn(namedColumn);
-    }
-
     void expectTruncatedChunkRejected() {
         std::vector<std::string_view> names;
         std::vector<const Column*> columns;
-        for (const NamedColumn* namedColumn : _source.cols()) {
-            names.push_back(namedColumn->getName());
-            columns.push_back(namedColumn->getColumn());
+        for (const NamedColumn& namedColumn : _source.cols()) {
+            names.push_back(namedColumn.getName());
+            columns.push_back(namedColumn.getColumn());
         }
 
         net::proto::TuringProtoOutBuf outBuf(BUFFER_CAPACITY);
@@ -82,34 +73,31 @@ protected:
         const std::string footer(outBuf.data(), outBuf.size());
 
         net::proto::TuringValueStore values;
-        DataframeManager decodedManager;
         Dataframe decoded;
         std::vector<net::proto::DecodedColumnSchema> schemas;
 
         net::proto::TuringProtoInBuf inBuf(BUFFER_CAPACITY);
         net::proto::TuringSink sink(&_memory, &values);
-        net::proto::TuringSinkColumnContainer container(&decoded, &decodedManager);
         net::proto::TuringProtoDecoder<net::proto::TuringSink> decoder(&inBuf, &sink, schemas);
 
         loadPayload(header, inBuf);
-        decoder.decodeIncomingChunkHeader(&container);
+        decoder.decodeIncomingChunkHeader(&decoded);
 
         loadPayload(truncatedChunk, inBuf);
-        decoder.decodeIncomingChunk(&container);
+        decoder.decodeIncomingChunk(&decoded);
 
         loadPayload(footer, inBuf);
-        EXPECT_THROW(decoder.decodeChunkFooter(&container), TuringException);
+        EXPECT_THROW(decoder.decodeChunkFooter(&decoded), TuringException);
     }
 
     LocalMemory _memory;
-    DataframeManager _dataframeManager;
     Dataframe _source;
 };
 
 TEST_F(ChunkMissingBytesTest, rejectsAConstantStringMissingBytes) {
     auto* name = _memory.alloc<ColumnConst<StringView>>();
     name->set(StringView("a constant string longer than the bytes the chunk loses"));
-    addColumn("name", name);
+    _source.addColumn(name, "name");
 
     expectTruncatedChunkRejected();
 }
@@ -119,7 +107,7 @@ TEST_F(ChunkMissingBytesTest, rejectsAConstantEmbeddingMissingBytes) {
 
     auto* embedding = _memory.alloc<ColumnConst<Embedding>>();
     embedding->set(Embedding(std::span<const float>(values)));
-    addColumn("embedding", embedding);
+    _source.addColumn(embedding, "embedding");
 
     expectTruncatedChunkRejected();
 }
@@ -132,7 +120,7 @@ TEST_F(ChunkMissingBytesTest, rejectsAConstantPathMissingBytes) {
 
     auto* path = _memory.alloc<ColumnConst<GraphPath>>();
     path->set(route);
-    addColumn("path", path);
+    _source.addColumn(path, "path");
 
     expectTruncatedChunkRejected();
 }
@@ -141,7 +129,7 @@ TEST_F(ChunkMissingBytesTest, rejectsAStringColumnMissingBytesOfItsLastRow) {
     auto* names = _memory.alloc<ColumnVector<StringView>>();
     names->push_back(StringView("first row"));
     names->push_back(StringView("the last row, longer than the bytes the chunk loses"));
-    addColumn("names", names);
+    _source.addColumn(names, "names");
 
     expectTruncatedChunkRejected();
 }
