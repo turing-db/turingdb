@@ -12,7 +12,6 @@
 #include "LocalMemory.h"
 #include "PyValueConversion.h"
 #include "dataframe/Dataframe.h"
-#include "dataframe/DataframeManager.h"
 #include "dataframe/NamedColumn.h"
 #include "columns/AllowedKinds.h"
 #include "columns/Column.h"
@@ -39,19 +38,12 @@ namespace pybindings {
 void allocChunkColumns(std::span<const std::string_view> names,
                        std::span<const db::Column* const> chunks,
                        db::Dataframe* bufferedDf,
-                       db::DataframeManager* dfMan,
-                       db::LocalMemory* localMem,
-                       std::vector<std::string>* nameStorage) {
-    nameStorage->reserve(chunks.size());
-
+                       db::LocalMemory* localMem) {
     for (size_t columnIndex = 0; columnIndex < chunks.size(); columnIndex++) {
-        db::Column* newCol = localMem->allocSame(chunks[columnIndex]);
-        db::NamedColumn* newNamedCol = db::NamedColumn::create(dfMan, newCol, dfMan->allocTag());
+        db::Column* newColumn = localMem->allocSame(chunks[columnIndex]);
+        const std::string_view name = columnIndex < names.size() ? names[columnIndex] : std::string_view {};
 
-        nameStorage->emplace_back(columnIndex < names.size() ? names[columnIndex] : std::string_view {});
-        newNamedCol->rename(nameStorage->back());
-
-        bufferedDf->addColumn(newNamedCol);
+        bufferedDf->addColumn(newColumn, name);
     }
 }
 
@@ -59,21 +51,19 @@ void appendChunkColumns(std::span<const db::Column* const> chunks,
                         size_t offset,
                         size_t rowCount,
                         db::Dataframe* dst) {
-    const auto& dstCols = dst->cols();
-
-    dst->setDeclaredRowCount(dst->getDeclaredRowCount() + rowCount);
+    dst->setRowCount(dst->getDeclaredRowCount() + rowCount);
 
     for (size_t columnIndex = 0; columnIndex < chunks.size(); columnIndex++) {
-        const db::Column* srcCol = chunks[columnIndex];
-        db::Column* dstCol = dstCols[columnIndex]->getColumn();
+        const db::Column* sourceColumn = chunks[columnIndex];
+        db::Column* destinationColumn = (*dst)[columnIndex];
 
         // A constant stands for every row, so it is copied whole rather than windowed
-        if (dstCol->getContainerKind() == db::ContainerKind::code<db::ColumnConst>()) {
-            dstCol->assign(srcCol);
+        if (destinationColumn->getContainerKind() == db::ContainerKind::code<db::ColumnConst>()) {
+            destinationColumn->assign(sourceColumn);
             continue;
         }
 
-        db::appendColumnRows(srcCol, dstCol, offset, rowCount);
+        db::appendColumnRows(sourceColumn, destinationColumn, offset, rowCount);
     }
 }
 
@@ -167,17 +157,17 @@ nb::dict dataframeToNumpy(db::Dataframe* df) {
 
     const size_t rowCount = df->getLogicalRowCount();
 
-    for (const db::NamedColumn* namedCol : df->cols()) {
-        const std::string_view name = namedCol->getName();
-        const std::string keyStr =
-            name.empty() ? "$" + std::to_string(namedCol->getTag().getValue())
-                         : std::string(name);
+    const std::span<const db::NamedColumn> columns = df->cols();
+    for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+        const db::NamedColumn& namedColumn = columns[columnIndex];
+        const std::string& name = namedColumn.getName();
+        const std::string columnKey = name.empty() ? "$" + std::to_string(columnIndex) : name;
 
-        db::Column* col = namedCol->getColumn();
+        db::Column* dataColumn = namedColumn.getColumn();
         nb::object value;
         std::string dtypeName;
 
-        const auto convert = [col, rowCount, &listVisitor, &value, &dtypeName](const auto* column) {
+        const auto convert = [dataColumn, rowCount, &listVisitor, &value, &dtypeName](const auto* column) {
             using Column = std::decay_t<decltype(*column)>;
             using Row = typename Column::ValueType;
             using Element = decltype(toPyRowElement(column, 0, listVisitor));
@@ -190,7 +180,7 @@ nb::dict dataframeToNumpy(db::Dataframe* df) {
             if constexpr (isNullableFloat && isConst) {
                 value = nullableFloatArray(column, rowCount);
             } else if constexpr (isNullableFloat) {
-                value = nullableFloatArray(static_cast<Column*>(col));
+                value = nullableFloatArray(static_cast<Column*>(dataColumn));
             } else if constexpr (isConst) {
                 if (rowCount == 0) {
                     value = repeatElement(Element {}, 0);
@@ -198,7 +188,7 @@ nb::dict dataframeToNumpy(db::Dataframe* df) {
                     value = repeatElement(toPyRowElement(column, 0, listVisitor), rowCount);
                 }
             } else if constexpr (std::is_arithmetic_v<Row>) {
-                value = wrapVectorAsNdarray(std::move(static_cast<Column*>(col)->getRaw()));
+                value = wrapVectorAsNdarray(std::move(static_cast<Column*>(dataColumn)->getRaw()));
             } else if constexpr (std::is_same_v<Element, nb::object>) {
                 nb::list rows;
                 for (size_t row = 0; row < column->size(); row++) {
@@ -216,9 +206,9 @@ nb::dict dataframeToNumpy(db::Dataframe* df) {
             value = withTemporalUnit<Row>(value);
         };
 
-        db::ColumnSingleDispatcher<db::OutputtedTypes::Allowed, decltype(convert), db::OutputtedTypes::Excluded>::dispatch(col, convert);
+        db::ColumnSingleDispatcher<db::OutputtedTypes::Allowed, decltype(convert), db::OutputtedTypes::Excluded>::dispatch(dataColumn, convert);
 
-        const nb::object key = toPyString(keyStr);
+        const nb::object key = toPyString(columnKey);
         data[key] = value;
         dtypes[key] = nb::cast(dtypeName);
     }

@@ -30,9 +30,8 @@ struct Total {
 };
 
 void addRows(const Dataframe* dataframe, Total& total) {
-    const Dataframe::NamedColumns& columns = dataframe->cols();
-    const NamedColumn* first = columns.front();
-    const ColumnOptVector<int64_t>* values = first->as<ColumnOptVector<int64_t>>();
+    const NamedColumn& first = dataframe->cols().front();
+    const ColumnOptVector<int64_t>* values = first.as<ColumnOptVector<int64_t>>();
     ASSERT_NE(values, nullptr);
 
     for (size_t row = 0; row < values->size(); row++) {
