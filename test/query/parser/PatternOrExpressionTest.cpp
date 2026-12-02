@@ -36,7 +36,7 @@ TEST_F(PatternOrExpressionTest, readsAMapInBracketsBetweenDashesAsARelationship)
                  "a",
                  "b",
                  pathPredicate({node({._symbol = "a"}),
-                                edge({._properties = properties({{"since", integer(2020)}})}),
+                                edge({._properties = map({{"since", integer(2020)}})}),
                                 node({._symbol = "b"})}));
 }
 
@@ -63,14 +63,14 @@ TEST_F(PatternOrExpressionTest, readsAParenthesizedVariableWithAMapAsANodeOnlyBe
     expectFilter("MATCH (n), (m) WHERE (n {name: 'Ann'})-->(m) RETURN n",
                  "n",
                  "m",
-                 pathPredicate({node({._symbol = "n", ._properties = properties({{"name", string("Ann")}})}),
+                 pathPredicate({node({._symbol = "n", ._properties = map({{"name", string("Ann")}})}),
                                 edge({._direction = EdgePattern::Direction::Forward}),
                                 node({._symbol = "m"})}));
 
     expectFilter("MATCH (n), (m) WHERE (n {name: 'Ann'})--(m) RETURN n",
                  "n",
                  "m",
-                 pathPredicate({node({._symbol = "n", ._properties = properties({{"name", string("Ann")}})}),
+                 pathPredicate({node({._symbol = "n", ._properties = map({{"name", string("Ann")}})}),
                                 edge({}),
                                 node({._symbol = "m"})}));
 
