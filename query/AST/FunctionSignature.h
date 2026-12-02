@@ -44,17 +44,22 @@ public:
 
     bool rejectsNull() const { return _rejectsNull; }
 
+    bool readsAsAStringPredicateOperand() const { return _readsAsAStringPredicateOperand; }
+
     void setName(std::string_view name) { _name = name; }
 
     void setConstant(bool constant) { _constant = constant; }
 
     void setRejectsNull(bool rejects) { _rejectsNull = rejects; }
 
+    void setReadsAsAStringPredicateOperand(bool reads) { _readsAsAStringPredicateOperand = reads; }
+
 private:
     EvaluatedType _type {EvaluatedType::Invalid};
     std::string_view _name;
     bool _constant {false};
     bool _rejectsNull {false};
+    bool _readsAsAStringPredicateOperand {false};
 };
 
 class FunctionSignature {

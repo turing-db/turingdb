@@ -21,6 +21,8 @@ struct BinaryTyping {
 class BinaryOperatorTyping {
 public:
     static void type(BinaryOperator op, const ExprType& lhs, const ExprType& rhs, BinaryTyping& out);
+
+    static void typeStringPredicate(const ExprType& lhs, const ExprType& rhs, BinaryTyping& out);
 };
 
 }
