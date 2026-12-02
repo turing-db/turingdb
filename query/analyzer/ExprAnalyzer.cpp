@@ -561,26 +561,14 @@ void ExprAnalyzer::analyzeStringExpr(StringExpr* expr) {
     analyzeExpr(lhs);
     analyzeExpr(rhs);
 
-    const EvaluatedType lhsType = lhs->getType();
-    const EvaluatedType rhsType = rhs->getType();
+    BinaryTyping typing;
+    BinaryOperatorTyping::typeStringPredicate(lhs->getExprType(), rhs->getExprType(), typing);
 
-    // A type-erased cell carries its own type, so the characters it holds are read row by
-    // row, exactly as an equality against one is.
-    const bool lhsReadsAsString = lhsType == EvaluatedType::String
-                               || lhsType == EvaluatedType::Any;
-    const bool rhsReadsAsString = rhsType == EvaluatedType::String
-                               || rhsType == EvaluatedType::Any;
-
-    if (!lhsReadsAsString || !rhsReadsAsString) {
-        const std::string error = fmt::format(
-            "String expressions operands must be strings, not '{}' and '{}'",
-            EvaluatedTypeName::value(lhsType),
-            EvaluatedTypeName::value(rhsType));
-
-        throwError(error, expr);
+    if (!typing.isValid()) {
+        throwError(typing._error, expr);
     }
 
-    expr->setType(EvaluatedType::Bool);
+    expr->setType(typing._result._type);
 
     if (lhs->isDynamic() || rhs->isDynamic()) {
         expr->setDynamic();

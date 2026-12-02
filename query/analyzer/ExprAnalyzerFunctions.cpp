@@ -37,10 +37,15 @@ bool takesArgumentCount(const FunctionSignature* signature, size_t count) {
     return !tooFewArguments && !tooManyArguments;
 }
 
-bool takesArgumentType(const FunctionSignature* signature, size_t argumentIndex, EvaluatedType argumentType) {
-    const EvaluatedType expected = signature->argumentTypes()[argumentIndex].getType();
+bool readsAsAStringPredicateNull(const FunctionArgumentType& expected, EvaluatedType argumentType) {
+    return expected.readsAsAStringPredicateOperand() && answersNullAsAStringPredicateOperand(argumentType);
+}
 
-    return argumentType == expected || (answersNullOverNull(signature) && argumentType == EvaluatedType::Null);
+bool takesArgumentType(const FunctionSignature* signature, size_t argumentIndex, EvaluatedType argumentType) {
+    const FunctionArgumentType& expected = signature->argumentTypes()[argumentIndex];
+    const bool takesANull = answersNullOverNull(signature) && argumentType == EvaluatedType::Null;
+
+    return argumentType == expected.getType() || takesANull || readsAsAStringPredicateNull(expected, argumentType);
 }
 
 bool takesArgumentTypes(const FunctionSignature* signature, const ExprChain::ExprVector& arguments) {
@@ -220,10 +225,14 @@ void ExprAnalyzer::analyzeFuncInvocExpr(FunctionInvocationExpr* expr, const Func
 
         bool readsANull = false;
         for (size_t argIndex = 0; argIndex < providedArgs.size(); argIndex++) {
-            const bool isNull = providedArgs[argIndex]->getType() == EvaluatedType::Null;
-            const bool rejectsNull = argIndex < expectedArgs.size() && expectedArgs[argIndex].rejectsNull();
+            const EvaluatedType argumentType = providedArgs[argIndex]->getType();
+            const bool isDeclared = argIndex < expectedArgs.size();
+            const bool isNull = argumentType == EvaluatedType::Null;
+            const bool rejectsNull = isDeclared && expectedArgs[argIndex].rejectsNull();
+            const bool readsAsNull = isDeclared && readsAsAStringPredicateNull(expectedArgs[argIndex], argumentType);
+            const bool takesTheNull = isNull && !rejectsNull;
 
-            if (isNull && !rejectsNull) {
+            if (takesTheNull || readsAsNull) {
                 readsANull = true;
                 break;
             }

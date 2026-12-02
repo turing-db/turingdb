@@ -466,3 +466,21 @@ void BinaryOperatorTyping::type(BinaryOperator op, const ExprType& lhs, const Ex
         writeListShape(lhs, rhs, out);
     }
 }
+
+void BinaryOperatorTyping::typeStringPredicate(const ExprType& lhs, const ExprType& rhs, BinaryTyping& out) {
+    const EvaluatedType a = lhs._type;
+    const EvaluatedType b = rhs._type;
+
+    const bool bothReadCharacters = namesAStringPredicateOperand(a) && namesAStringPredicateOperand(b);
+    const bool bothAreValues = namesAValue(a) && namesAValue(b);
+
+    if (bothReadCharacters) {
+        out._result._type = EvaluatedType::Bool;
+    } else if (bothAreValues) {
+        out._result._type = EvaluatedType::Null;
+    } else {
+        out._error = fmt::format("String expressions operands must be strings, not '{}' and '{}'",
+                                 EvaluatedTypeName::value(a),
+                                 EvaluatedTypeName::value(b));
+    }
+}
