@@ -684,3 +684,28 @@ or title.
 
 For a stack of PRs, explain the ones a reviewer has to understand on their own. A stack
 of near-identical mechanical changes does not need one comment each.
+
+### Ask the user to certify every PR
+
+**When a pull request is opened, by you or by the user, ask the user to certify it before
+anyone reviews it.** `/certify` posts a ✅ comment saying that a Claude code review of the
+PR's head commit found no correctness or efficiency finding, with the other findings
+collapsed under it. Only the user can start it: the skill sets `disable-model-invocation`.
+Do not try to invoke it, and never write a certificate comment by hand.
+
+Make it the next step in the message that reports the PR, with the commands to type:
+
+```
+/code-review xhigh origin/<base>...HEAD
+/certify
+```
+
+- Both run in this session, after the push. `/certify` reads the review from the session
+  and ties it to the head commit through the reflog. A review from another session, of the
+  working tree, or of `@{upstream}...HEAD`, which is what a bare `/code-review` reads on a
+  pushed branch, does not count.
+- When the review reports a correctness or efficiency finding, offer to fix it, push, and
+  review again, then ask for `/certify` once more.
+- A push makes the certificate stale. Ask again after every push to an open PR.
+- Ask for every PR, however small. If the user declines for a PR, do not ask again for
+  that PR until its next push.
