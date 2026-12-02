@@ -4,11 +4,11 @@
 
 #include "CellView.h"
 #include "LocalMemory.h"
-#include "TuringSinkColumnContainer.h"
 #include "TuringValueStore.h"
 #include "columns/ColumnConst.h"
 #include "columns/ColumnOptVector.h"
 #include "columns/ColumnVector.h"
+#include "dataframe/Dataframe.h"
 #include "list/ListView.h"
 #include "map/MapView.h"
 
@@ -16,7 +16,7 @@ namespace net::proto {
 
 class TuringSink {
 public:
-    using ColumnContainer = TuringSinkColumnContainer;
+    using ColumnContainer = db::Dataframe;
     using ValueStore = TuringValueStore;
 
     using Column = db::Column;

@@ -9,12 +9,12 @@ namespace {
 const db::QueryCallbacks::OnOutputData noopCallback = [](const db::Dataframe*) {};
 
 bool extractChangeID(const db::Dataframe* dataframe, db::ChangeID& outChangeID) {
-    const auto& columns = dataframe->cols();
+    const std::span<const db::NamedColumn> columns = dataframe->cols();
     if (columns.empty()) {
         return false;
     }
 
-    auto* changeIDColumn = dynamic_cast<db::ColumnVector<db::ChangeID>*>(columns.front()->getColumn());
+    db::ColumnVector<db::ChangeID>* changeIDColumn = dynamic_cast<db::ColumnVector<db::ChangeID>*>(columns.front().getColumn());
     if (!changeIDColumn || changeIDColumn->size() == 0) {
         return false;
     }

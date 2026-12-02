@@ -15,7 +15,6 @@
 #include "TuringException.h"
 #include "TuringProtoDecoder.h"
 #include "TuringSink.h"
-#include "TuringSinkColumnContainer.h"
 #include "TuringValueStore.h"
 #include "list/ListBuffer.h"
 #include "map/MapBuffer.h"
@@ -31,7 +30,6 @@
 #include "columns/ColumnOptVector.h"
 #include "columns/ColumnVector.h"
 #include "dataframe/Dataframe.h"
-#include "dataframe/DataframeManager.h"
 #include "dataframe/NamedColumn.h"
 #include "metadata/PropertyType.h"
 
@@ -61,13 +59,6 @@ void expectNullableRows(const db::ColumnOptVector<T>* column, const std::vector<
     }
 }
 
-template <typename ColumnT>
-void addColumn(db::DataframeManager* dfMan, db::Dataframe* df, std::string_view name, ColumnT* column) {
-    auto* namedColumn = db::NamedColumn::create(dfMan, column, dfMan->allocTag());
-    namedColumn->rename(name);
-    df->addColumn(namedColumn);
-}
-
 std::string framePacket(net::proto::MessageTypes type, std::string_view payload) {
     net::proto::TuringProtoOutBuf packetBuf(
         net::proto::ProtoHeader::wireSize() + payload.size());
@@ -84,9 +75,9 @@ size_t countPacketsOfType(const std::vector<FramedPacket>& packets,
 std::vector<FramedPacket> encodeDataframeWithChunkSize(const db::Dataframe& df, size_t chunkSize) {
     std::vector<std::string_view> names;
     std::vector<const db::Column*> columns;
-    for (const db::NamedColumn* namedColumn : df.cols()) {
-        names.push_back(namedColumn->getName());
-        columns.push_back(namedColumn->getColumn());
+    for (const db::NamedColumn& namedColumn : df.cols()) {
+        names.push_back(namedColumn.getName());
+        columns.push_back(namedColumn.getColumn());
     }
 
     std::vector<FramedPacket> packets;
@@ -152,16 +143,13 @@ size_t countPacketsOfType(const std::vector<FramedPacket>& packets,
 void decodeChunkPackets(const std::vector<FramedPacket>& packets,
                         db::LocalMemory* localMem,
                         net::proto::TuringValueStore* values,
-                        db::DataframeManager* dfMan,
-                        db::Dataframe* decoded,
-                        std::vector<net::proto::DecodedColumnSchema>* schemas) {
+                        db::Dataframe* decoded) {
     const size_t maxPayloadSize =
         std::transform_reduce(packets.begin(), packets.end(), size_t {0}, [](size_t lhs, size_t rhs) { return std::max(lhs, rhs); }, [](const FramedPacket& packet) { return packet._bytes.size() - net::proto::ProtoHeader::wireSize(); });
     net::proto::TuringProtoInBuf inBuf(maxPayloadSize);
     net::proto::TuringSink sink(localMem, values);
-    net::proto::TuringSinkColumnContainer decodedContainer(decoded, dfMan);
-    net::proto::TuringProtoDecoder<net::proto::TuringSink> decoder(&inBuf, &sink, *schemas);
-    schemas->clear();
+    std::vector<net::proto::DecodedColumnSchema> schemas;
+    net::proto::TuringProtoDecoder<net::proto::TuringSink> decoder(&inBuf, &sink, schemas);
 
     for (const auto& packet : packets) {
         const auto protoHeader = net::proto::ProtoHeader::decode(packet._bytes.data(), packet._bytes.size());
@@ -175,13 +163,13 @@ void decodeChunkPackets(const std::vector<FramedPacket>& packets,
 
         switch (packet._type) {
             case net::proto::MessageTypes::CHUNK_HEADER:
-                decoder.decodeIncomingChunkHeader(&decodedContainer);
+                decoder.decodeIncomingChunkHeader(decoded);
                 break;
             case net::proto::MessageTypes::CHUNK:
-                decoder.decodeIncomingChunk(&decodedContainer);
+                decoder.decodeIncomingChunk(decoded);
                 break;
             case net::proto::MessageTypes::END_CHUNK:
-                decoder.decodeChunkFooter(&decodedContainer);
+                decoder.decodeChunkFooter(decoded);
                 break;
             default:
                 FAIL() << "Unexpected packet type in round-trip decode";
@@ -261,7 +249,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsNumericColumnsAcrossChunkSizes) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         auto* ids = localMem.alloc<db::ColumnVector<UInt64>>();
@@ -271,7 +258,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsNumericColumnsAcrossChunkSizes) {
         ids->push_back(4);
         ids->push_back(5);
         ids->push_back(6);
-        addColumn(&dfMan, &source, "id", ids);
+        source.addColumn(ids, "id");
 
         auto* scores = localMem.alloc<db::ColumnVector<Int64>>();
         scores->push_back(-10);
@@ -280,23 +267,22 @@ TEST(TuringProtoRoundTripTest, RoundTripsNumericColumnsAcrossChunkSizes) {
         scores->push_back(-42);
         scores->push_back(0);
         scores->push_back(7);
-        addColumn(&dfMan, &source, "score", scores);
+        source.addColumn(scores, "score");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 2u);
         EXPECT_EQ(decoded.getLogicalRowCount(), 6u);
-        EXPECT_EQ(decoded.cols().at(0)->getName(), "id");
-        EXPECT_EQ(decoded.cols().at(1)->getName(), "score");
+        EXPECT_EQ(decoded.cols()[0].getName(), "id");
+        EXPECT_EQ(decoded.cols()[1].getName(), "score");
 
-        const auto* decodedIds = decoded.cols().at(0)->as<db::ColumnVector<UInt64>>();
-        const auto* decodedScores = decoded.cols().at(1)->as<db::ColumnVector<Int64>>();
+        const auto* decodedIds = decoded.cols()[0].as<db::ColumnVector<UInt64>>();
+        const auto* decodedScores = decoded.cols()[1].as<db::ColumnVector<Int64>>();
         ASSERT_NE(decodedIds, nullptr);
         ASSERT_NE(decodedScores, nullptr);
 
@@ -318,7 +304,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsDateTimeColumnsAcrossChunkSizes) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         // One instant before the epoch, so the negative count crosses the wire too
@@ -327,28 +312,27 @@ TEST(TuringProtoRoundTripTest, RoundTripsDateTimeColumnsAcrossChunkSizes) {
         created->push_back(DateTime {microsecondsPerHour});
         created->push_back(DateTime {-microsecondsPerHour});
         created->push_back(DateTime {1790172300LL * 1000000});
-        addColumn(&dfMan, &source, "created", created);
+        source.addColumn(created, "created");
 
         auto* joined = localMem.alloc<db::ColumnOptVector<DateTime>>();
         joined->push_back(DateTime {microsecondsPerHour});
         joined->pushNull();
         joined->push_back(DateTime {2 * microsecondsPerHour});
         joined->pushNull();
-        addColumn(&dfMan, &source, "joined", joined);
+        source.addColumn(joined, "joined");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 2u);
         EXPECT_EQ(decoded.getLogicalRowCount(), 4u);
 
-        const auto* decodedCreated = decoded.cols().at(0)->as<db::ColumnVector<DateTime>>();
-        const auto* decodedJoined = decoded.cols().at(1)->as<db::ColumnOptVector<DateTime>>();
+        const auto* decodedCreated = decoded.cols()[0].as<db::ColumnVector<DateTime>>();
+        const auto* decodedJoined = decoded.cols()[1].as<db::ColumnOptVector<DateTime>>();
         ASSERT_NE(decodedCreated, nullptr);
         ASSERT_NE(decodedJoined, nullptr);
 
@@ -373,7 +357,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsEntityIDColumnsAsOptionalVectors) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         auto* nodes = localMem.alloc<db::ColumnVector<db::NodeID>>();
@@ -381,28 +364,27 @@ TEST(TuringProtoRoundTripTest, RoundTripsEntityIDColumnsAsOptionalVectors) {
         nodes->push_back(db::NodeID {});
         nodes->push_back(db::NodeID {0});
         nodes->push_back(db::NodeID {});
-        addColumn(&dfMan, &source, "c", nodes);
+        source.addColumn(nodes, "c");
 
         auto* edges = localMem.alloc<db::ColumnVector<db::EdgeID>>();
         edges->push_back(db::EdgeID {});
         edges->push_back(db::EdgeID {5});
         edges->push_back(db::EdgeID {0});
         edges->push_back(db::EdgeID {});
-        addColumn(&dfMan, &source, "e", edges);
+        source.addColumn(edges, "e");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 2u);
         EXPECT_EQ(decoded.getLogicalRowCount(), 4u);
 
-        const auto* decodedNodes = decoded.cols().at(0)->as<db::ColumnOptVector<db::NodeID>>();
-        const auto* decodedEdges = decoded.cols().at(1)->as<db::ColumnOptVector<db::EdgeID>>();
+        const auto* decodedNodes = decoded.cols()[0].as<db::ColumnOptVector<db::NodeID>>();
+        const auto* decodedEdges = decoded.cols()[1].as<db::ColumnOptVector<db::EdgeID>>();
         ASSERT_NE(decodedNodes, nullptr);
         ASSERT_NE(decodedEdges, nullptr);
 
@@ -429,7 +411,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsDurationColumnsAcrossChunkSizes) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         auto* took = localMem.alloc<db::ColumnVector<Duration>>();
@@ -437,28 +418,27 @@ TEST(TuringProtoRoundTripTest, RoundTripsDurationColumnsAcrossChunkSizes) {
         took->push_back(Duration {microsecondsPerMinute});
         took->push_back(Duration {-microsecondsPerMinute});
         took->push_back(Duration {std::numeric_limits<int64_t>::max()});
-        addColumn(&dfMan, &source, "took", took);
+        source.addColumn(took, "took");
 
         auto* waited = localMem.alloc<db::ColumnOptVector<Duration>>();
         waited->push_back(Duration {microsecondsPerMinute});
         waited->pushNull();
         waited->push_back(Duration {2 * microsecondsPerMinute});
         waited->pushNull();
-        addColumn(&dfMan, &source, "waited", waited);
+        source.addColumn(waited, "waited");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 2u);
         EXPECT_EQ(decoded.getLogicalRowCount(), 4u);
 
-        const auto* decodedTook = decoded.cols().at(0)->as<db::ColumnVector<Duration>>();
-        const auto* decodedWaited = decoded.cols().at(1)->as<db::ColumnOptVector<Duration>>();
+        const auto* decodedTook = decoded.cols()[0].as<db::ColumnVector<Duration>>();
+        const auto* decodedWaited = decoded.cols()[1].as<db::ColumnOptVector<Duration>>();
         ASSERT_NE(decodedTook, nullptr);
         ASSERT_NE(decodedWaited, nullptr);
 
@@ -486,7 +466,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsPointColumnsAcrossChunkSizes) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         auto* at = localMem.alloc<db::ColumnVector<Point>>();
@@ -494,14 +473,14 @@ TEST(TuringProtoRoundTripTest, RoundTripsPointColumnsAcrossChunkSizes) {
         at->push_back(cartesian3D);
         at->push_back(wgs84);
         at->push_back(wgs84With3D);
-        addColumn(&dfMan, &source, "at", at);
+        source.addColumn(at, "at");
 
         auto* home = localMem.alloc<db::ColumnOptVector<Point>>();
         home->push_back(wgs84);
         home->pushNull();
         home->push_back(cartesian3D);
         home->pushNull();
-        addColumn(&dfMan, &source, "home", home);
+        source.addColumn(home, "home");
 
         std::vector<db::ListBuffer<>::ListItemVariant> items;
         items.emplace_back(cartesian);
@@ -509,22 +488,21 @@ TEST(TuringProtoRoundTripTest, RoundTripsPointColumnsAcrossChunkSizes) {
 
         auto* route = localMem.alloc<db::ColumnConst<db::ListView>>();
         route->set(localMem.listBuffer().insert(items));
-        addColumn(&dfMan, &source, "route", route);
+        source.addColumn(route, "route");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 3u);
         EXPECT_EQ(decoded.getLogicalRowCount(), 4u);
 
-        const auto* decodedAt = decoded.cols().at(0)->as<db::ColumnVector<Point>>();
-        const auto* decodedHome = decoded.cols().at(1)->as<db::ColumnOptVector<Point>>();
-        const auto* decodedRoute = decoded.cols().at(2)->as<db::ColumnConst<db::ListView>>();
+        const auto* decodedAt = decoded.cols()[0].as<db::ColumnVector<Point>>();
+        const auto* decodedHome = decoded.cols()[1].as<db::ColumnOptVector<Point>>();
+        const auto* decodedRoute = decoded.cols()[2].as<db::ColumnConst<db::ListView>>();
         ASSERT_NE(decodedAt, nullptr);
         ASSERT_NE(decodedHome, nullptr);
         ASSERT_NE(decodedRoute, nullptr);
@@ -545,7 +523,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsPointColumnsAcrossChunkSizes) {
 // own, so it goes on the wire as a plain BOOL vector.
 TEST(TuringProtoRoundTripTest, RoundTripsMaskColumns) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     auto* isPerson = localMem.alloc<db::ColumnVector<db::CustomBool>>();
@@ -553,21 +530,20 @@ TEST(TuringProtoRoundTripTest, RoundTripsMaskColumns) {
     isPerson->push_back(false);
     isPerson->push_back(false);
     isPerson->push_back(true);
-    addColumn(&dfMan, &source, "n:Person", isPerson);
+    source.addColumn(isPerson, "n:Person");
 
     const auto packets = encodeDataframeWithChunkSize(source, 64);
     expectPacketSequence(packets, true);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
     EXPECT_EQ(decoded.getLogicalRowCount(), 4u);
-    EXPECT_EQ(decoded.cols().at(0)->getName(), "n:Person");
+    EXPECT_EQ(decoded.cols()[0].getName(), "n:Person");
 
-    const auto* decodedFlags = decoded.cols().at(0)->as<db::ColumnVector<Bool>>();
+    const auto* decodedFlags = decoded.cols()[0].as<db::ColumnVector<Bool>>();
     ASSERT_NE(decodedFlags, nullptr);
 
     EXPECT_EQ(decodedFlags->getRaw(), (std::vector<Bool> {true, false, false, true}));
@@ -586,7 +562,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalStringColumnsAcrossChunkSizes) 
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         auto* ids = localMem.alloc<db::ColumnVector<UInt64>>();
@@ -594,28 +569,27 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalStringColumnsAcrossChunkSizes) 
         ids->push_back(102);
         ids->push_back(103);
         ids->push_back(104);
-        addColumn(&dfMan, &source, "id", ids);
+        source.addColumn(ids, "id");
 
         auto* labels = localMem.alloc<db::ColumnOptVector<StringView>>();
         labels->push_back("alpha"sv);
         labels->pushNull();
         labels->push_back("this string is deliberately long enough to cross chunk boundaries"sv);
         labels->push_back("omega"sv);
-        addColumn(&dfMan, &source, "label", labels);
+        source.addColumn(labels, "label");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 2u);
         EXPECT_EQ(decoded.getLogicalRowCount(), 4u);
 
-        const auto* decodedIds = decoded.cols().at(0)->as<db::ColumnVector<UInt64>>();
-        const auto* decodedLabels = decoded.cols().at(1)->as<db::ColumnOptVector<StringView>>();
+        const auto* decodedIds = decoded.cols()[0].as<db::ColumnVector<UInt64>>();
+        const auto* decodedLabels = decoded.cols()[1].as<db::ColumnOptVector<StringView>>();
         ASSERT_NE(decodedIds, nullptr);
         ASSERT_NE(decodedLabels, nullptr);
 
@@ -644,7 +618,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalListColumnsAcrossChunkSizes) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         std::vector<db::ListBuffer<>::ListItemVariant> firstItems;
@@ -665,20 +638,19 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalListColumnsAcrossChunkSizes) {
         tags->pushNull();
         tags->push_back(empty);
         tags->push_back(last);
-        addColumn(&dfMan, &source, "tags", tags);
+        source.addColumn(tags, "tags");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 1u);
         EXPECT_EQ(decoded.getLogicalRowCount(), 4u);
 
-        const auto* decodedTags = decoded.cols().at(0)->as<db::ColumnOptVector<db::ListView>>();
+        const auto* decodedTags = decoded.cols()[0].as<db::ColumnOptVector<db::ListView>>();
         ASSERT_NE(decodedTags, nullptr);
 
         ASSERT_EQ(decodedTags->size(), 4u);
@@ -711,7 +683,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalMapColumnsAcrossChunkSizes) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         const std::vector<MapEntry> firstEntries = {
@@ -731,20 +702,19 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalMapColumnsAcrossChunkSizes) {
         attrs->pushNull();
         attrs->push_back(empty);
         attrs->push_back(last);
-        addColumn(&dfMan, &source, "attrs", attrs);
+        source.addColumn(attrs, "attrs");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 1u);
         EXPECT_EQ(decoded.getLogicalRowCount(), 4u);
 
-        const auto* decodedAttrs = decoded.cols().at(0)->as<db::ColumnOptVector<db::MapView>>();
+        const auto* decodedAttrs = decoded.cols()[0].as<db::ColumnOptVector<db::MapView>>();
         ASSERT_NE(decodedAttrs, nullptr);
 
         ASSERT_EQ(decodedAttrs->size(), 4u);
@@ -776,17 +746,16 @@ TEST(TuringProtoRoundTripTest, RoundTripsHugeStringsAcrossMultipleBuffers) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         auto* ids = localMem.alloc<db::ColumnVector<UInt64>>();
         ids->push_back(1);
-        addColumn(&dfMan, &source, "id", ids);
+        source.addColumn(ids, "id");
 
         const std::string hugeLabel(chunkSize * 5 + 37, 'x');
         auto* labels = localMem.alloc<db::ColumnVector<StringView>>();
         labels->push_back(hugeLabel);
-        addColumn(&dfMan, &source, "label", labels);
+        source.addColumn(labels, "label");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
@@ -794,12 +763,11 @@ TEST(TuringProtoRoundTripTest, RoundTripsHugeStringsAcrossMultipleBuffers) {
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 2u);
-        const auto* decodedIds = decoded.cols().at(0)->as<db::ColumnVector<UInt64>>();
-        const auto* decodedLabels = decoded.cols().at(1)->as<db::ColumnVector<StringView>>();
+        const auto* decodedIds = decoded.cols()[0].as<db::ColumnVector<UInt64>>();
+        const auto* decodedLabels = decoded.cols()[1].as<db::ColumnVector<StringView>>();
         ASSERT_NE(decodedIds, nullptr);
         ASSERT_NE(decodedLabels, nullptr);
 
@@ -819,17 +787,16 @@ TEST(TuringProtoRoundTripTest, RoundTripsHugeEmbeddingsAcrossMultipleBuffers) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         auto* ids = localMem.alloc<db::ColumnVector<UInt64>>();
         ids->push_back(99);
-        addColumn(&dfMan, &source, "id", ids);
+        source.addColumn(ids, "id");
 
         const auto hugeEmbedding = makeHugeEmbedding(chunkSize * 6 / sizeof(float) + 17);
         auto* embeddings = localMem.alloc<db::ColumnVector<Embedding>>();
         embeddings->push_back(std::span<const float>(hugeEmbedding));
-        addColumn(&dfMan, &source, "vec", embeddings);
+        source.addColumn(embeddings, "vec");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
@@ -837,12 +804,11 @@ TEST(TuringProtoRoundTripTest, RoundTripsHugeEmbeddingsAcrossMultipleBuffers) {
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 2u);
-        const auto* decodedIds = decoded.cols().at(0)->as<db::ColumnVector<UInt64>>();
-        const auto* decodedEmbeddings = decoded.cols().at(1)->as<db::ColumnVector<Embedding>>();
+        const auto* decodedIds = decoded.cols()[0].as<db::ColumnVector<UInt64>>();
+        const auto* decodedEmbeddings = decoded.cols()[1].as<db::ColumnVector<Embedding>>();
         ASSERT_NE(decodedIds, nullptr);
         ASSERT_NE(decodedEmbeddings, nullptr);
 
@@ -861,21 +827,20 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalConstantColumns) {
     using OptionalString = std::optional<StringView>;
 
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     auto* maybeId = localMem.alloc<db::ColumnConst<std::optional<UInt64>>>();
     maybeId->setOptional(std::optional<UInt64> {42});
-    addColumn(&dfMan, &source, "maybe_id", maybeId);
+    source.addColumn(maybeId, "maybe_id");
 
     const std::string hugeLabel(512, 'q');
     auto* maybeLabel = localMem.alloc<db::ColumnConst<OptionalString>>();
     maybeLabel->setOptional(OptionalString {std::string_view(hugeLabel)});
-    addColumn(&dfMan, &source, "maybe_label", maybeLabel);
+    source.addColumn(maybeLabel, "maybe_label");
 
     auto* emptyLabel = localMem.alloc<db::ColumnConst<OptionalString>>();
     emptyLabel->setOptional(std::nullopt);
-    addColumn(&dfMan, &source, "empty_label", emptyLabel);
+    source.addColumn(emptyLabel, "empty_label");
 
     const auto packets = encodeDataframeWithChunkSize(source, 96);
     expectPacketSequence(packets, true);
@@ -883,13 +848,12 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalConstantColumns) {
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 3u);
-    const auto* decodedIds = decoded.cols().at(0)->as<db::ColumnConst<std::optional<UInt64>>>();
-    const auto* decodedLabel = decoded.cols().at(1)->as<db::ColumnConst<OptionalString>>();
-    const auto* decodedEmptyLabel = decoded.cols().at(2)->as<db::ColumnConst<OptionalString>>();
+    const auto* decodedIds = decoded.cols()[0].as<db::ColumnConst<std::optional<UInt64>>>();
+    const auto* decodedLabel = decoded.cols()[1].as<db::ColumnConst<OptionalString>>();
+    const auto* decodedEmptyLabel = decoded.cols()[2].as<db::ColumnConst<OptionalString>>();
     ASSERT_NE(decodedIds, nullptr);
     ASSERT_NE(decodedLabel, nullptr);
     ASSERT_NE(decodedEmptyLabel, nullptr);
@@ -905,7 +869,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalConstantColumns) {
 // and the String/Embedding side-buffer + _bufferState resume.
 TEST(TuringProtoRoundTripTest, RoundTripsConstantListColumns) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     // Longer than the chunk size below, so its payload spans packets.
@@ -920,7 +883,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantListColumns) {
 
     auto* listCol = localMem.alloc<db::ColumnConst<db::ListView>>();
     listCol->set(localMem.listBuffer().insert(items));
-    addColumn(&dfMan, &source, "my_list", listCol);
+    source.addColumn(listCol, "my_list");
 
     const auto packets = encodeDataframeWithChunkSize(source, 48);
     expectPacketSequence(packets, true);
@@ -928,11 +891,10 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantListColumns) {
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedList = decoded.cols().at(0)->as<db::ColumnConst<db::ListView>>();
+    const auto* decodedList = decoded.cols()[0].as<db::ColumnConst<db::ListView>>();
     ASSERT_NE(decodedList, nullptr);
 
     const db::ListView view = decodedList->at(0);
@@ -957,7 +919,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantListColumns) {
 // element's payload across packets.
 TEST(TuringProtoRoundTripTest, RoundTripsCellViewColumns) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     const std::string text(64, 'q');
@@ -976,7 +937,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsCellViewColumns) {
     for (const auto& element : list) {
         col->push_back(element);
     }
-    addColumn(&dfMan, &source, "elements", col);
+    source.addColumn(col, "elements");
 
     const auto packets = encodeDataframeWithChunkSize(source, 48);
     expectPacketSequence(packets, true);
@@ -984,11 +945,10 @@ TEST(TuringProtoRoundTripTest, RoundTripsCellViewColumns) {
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedCol = decoded.cols().at(0)->as<db::ColumnVector<db::CellView>>();
+    const auto* decodedCol = decoded.cols()[0].as<db::ColumnVector<db::CellView>>();
     ASSERT_NE(decodedCol, nullptr);
     ASSERT_EQ(decodedCol->size(), 5u);
 
@@ -1007,7 +967,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsCellViewColumns) {
 // are; the small chunk size splits the longer path's IDs across packets
 TEST(TuringProtoRoundTripTest, RoundTripsThePathsListsAndMapsHold) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     std::vector<uint64_t> longPath(41);
@@ -1025,7 +984,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsThePathsListsAndMapsHold) {
 
     auto* listCol = localMem.alloc<db::ColumnConst<db::ListView>>();
     listCol->set(localMem.listBuffer().insert(items));
-    addColumn(&dfMan, &source, "paths", listCol);
+    source.addColumn(listCol, "paths");
 
     const auto packets = encodeDataframeWithChunkSize(source, 48);
     expectPacketSequence(packets, true);
@@ -1033,11 +992,10 @@ TEST(TuringProtoRoundTripTest, RoundTripsThePathsListsAndMapsHold) {
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedList = decoded.cols().at(0)->as<db::ColumnConst<db::ListView>>();
+    const auto* decodedList = decoded.cols()[0].as<db::ColumnConst<db::ListView>>();
     ASSERT_NE(decodedList, nullptr);
 
     const db::ListView view = decodedList->at(0);
@@ -1065,7 +1023,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsTheSchemaIDsListsAndMapsHold) {
     constexpr std::array<db::ValueType, 3> VALUE_TYPES {db::ValueType::String, db::ValueType::Int64, db::ValueType::Bool};
 
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     std::vector<db::MapBuffer<>::MapKeyValuePair> pairs;
@@ -1086,7 +1043,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsTheSchemaIDsListsAndMapsHold) {
 
     auto* listCol = localMem.alloc<db::ColumnConst<db::ListView>>();
     listCol->set(localMem.listBuffer().insert(items));
-    addColumn(&dfMan, &source, "schema", listCol);
+    source.addColumn(listCol, "schema");
 
     const auto packets = encodeDataframeWithChunkSize(source, 48);
     expectPacketSequence(packets, true);
@@ -1094,11 +1051,10 @@ TEST(TuringProtoRoundTripTest, RoundTripsTheSchemaIDsListsAndMapsHold) {
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedList = decoded.cols().at(0)->as<db::ColumnConst<db::ListView>>();
+    const auto* decodedList = decoded.cols()[0].as<db::ColumnConst<db::ListView>>();
     ASSERT_NE(decodedList, nullptr);
 
     const std::span<const db::CellView> elements = decodedList->at(0).elements();
@@ -1132,7 +1088,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsTheSchemaIDsListsAndMapsHold) {
 // A column of cells viewing the values a map holds - one per row, what m.key reads
 TEST(TuringProtoRoundTripTest, RoundTripsCellsViewingMapValues) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     const std::string text(64, 'q');
@@ -1154,18 +1109,17 @@ TEST(TuringProtoRoundTripTest, RoundTripsCellsViewingMapValues) {
         col->push_back(entry.getValue());
     }
 
-    addColumn(&dfMan, &source, "values", col);
+    source.addColumn(col, "values");
 
     const auto packets = encodeDataframeWithChunkSize(source, 48);
     expectPacketSequence(packets, true);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedCol = decoded.cols().at(0)->as<db::ColumnVector<db::CellView>>();
+    const auto* decodedCol = decoded.cols()[0].as<db::ColumnVector<db::CellView>>();
     ASSERT_NE(decodedCol, nullptr);
     ASSERT_EQ(decodedCol->size(), 4u);
 
@@ -1187,7 +1141,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsCellsViewingMapValues) {
 // produces: one cell standing for every row.
 TEST(TuringProtoRoundTripTest, RoundTripsConstantCellColumn) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     std::vector<db::MapBuffer<>::MapKeyValuePair> pairs;
@@ -1196,18 +1149,17 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantCellColumn) {
 
     auto* col = localMem.alloc<db::ColumnConst<db::CellView>>();
     col->set(entries.front().getValue());
-    addColumn(&dfMan, &source, "value", col);
+    source.addColumn(col, "value");
 
     const auto packets = encodeDataframeWithChunkSize(source, 4096);
     expectPacketSequence(packets, true);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedCol = decoded.cols().at(0)->as<db::ColumnConst<db::CellView>>();
+    const auto* decodedCol = decoded.cols()[0].as<db::ColumnConst<db::CellView>>();
     ASSERT_NE(decodedCol, nullptr);
 
     EXPECT_EQ(decodedCol->at(0).getTag(), db::CellTag::String);
@@ -1220,7 +1172,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantCellColumn) {
 // the deep string's payload across packets, so the nested element resumes mid-decode.
 TEST(TuringProtoRoundTripTest, RoundTripsNestedListColumns) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     // Longer than the chunk size below, so its payload spans packets.
@@ -1248,7 +1199,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsNestedListColumns) {
 
     auto* listCol = localMem.alloc<db::ColumnConst<db::ListView>>();
     listCol->set(outer);
-    addColumn(&dfMan, &source, "nested", listCol);
+    source.addColumn(listCol, "nested");
 
     const auto packets = encodeDataframeWithChunkSize(source, 48);
     expectPacketSequence(packets, true);
@@ -1256,11 +1207,10 @@ TEST(TuringProtoRoundTripTest, RoundTripsNestedListColumns) {
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedList = decoded.cols().at(0)->as<db::ColumnConst<db::ListView>>();
+    const auto* decodedList = decoded.cols()[0].as<db::ColumnConst<db::ListView>>();
     ASSERT_NE(decodedList, nullptr);
 
     const db::ListView outerView = decodedList->at(0);
@@ -1306,7 +1256,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsNestedListColumns) {
 // that stores the top-level element's view (and not a nested child's) into each row.
 TEST(TuringProtoRoundTripTest, RoundTripsCellViewColumnOfNestedLists) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     // row 0 = [1, 2]
@@ -1335,18 +1284,17 @@ TEST(TuringProtoRoundTripTest, RoundTripsCellViewColumnOfNestedLists) {
     for (const auto& element : rows) {
         col->push_back(element);
     }
-    addColumn(&dfMan, &source, "rows", col);
+    source.addColumn(col, "rows");
 
     const auto packets = encodeDataframeWithChunkSize(source, 64);
     expectPacketSequence(packets, true);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedCol = decoded.cols().at(0)->as<db::ColumnVector<db::CellView>>();
+    const auto* decodedCol = decoded.cols()[0].as<db::ColumnVector<db::CellView>>();
     ASSERT_NE(decodedCol, nullptr);
     ASSERT_EQ(decodedCol->size(), 3u);
 
@@ -1371,16 +1319,15 @@ TEST(TuringProtoRoundTripTest, RoundTripsCellViewColumnOfNestedLists) {
 // size known to be smaller than the schema for the two named columns.
 TEST(TuringProtoRoundTripTest, RejectsSchemaLargerThanChunkSize) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     auto* ids = localMem.alloc<db::ColumnVector<UInt64>>();
     ids->push_back(1);
-    addColumn(&dfMan, &source, "identifier", ids);
+    source.addColumn(ids, "identifier");
 
     auto* labels = localMem.alloc<db::ColumnOptVector<StringView>>();
     labels->push_back(std::string_view("value"));
-    addColumn(&dfMan, &source, "longer_column_name", labels);
+    source.addColumn(labels, "longer_column_name");
 
     EXPECT_THROW(encodeDataframeWithChunkSize(source, 24), TuringException);
 }
@@ -1392,7 +1339,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantOnlyChunkRowCount) {
     constexpr size_t ROW_COUNT = 3;
 
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
 
     auto* answer = localMem.alloc<db::ColumnConst<Int64>>();
     answer->set(5);
@@ -1428,13 +1374,12 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantOnlyChunkRowCount) {
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
     EXPECT_EQ(decoded.getLogicalRowCount(), ROW_COUNT);
 
-    const auto* decodedAnswer = decoded.cols().at(0)->as<db::ColumnConst<Int64>>();
+    const auto* decodedAnswer = decoded.cols()[0].as<db::ColumnConst<Int64>>();
     ASSERT_NE(decodedAnswer, nullptr);
     EXPECT_EQ(decodedAnswer->at(0), 5);
 }
@@ -1446,7 +1391,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantOnlyChunkRowCount) {
 // trailing and never read.
 TEST(TuringProtoRoundTripTest, RoundTripsAListColumnFollowedByAnotherColumn) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     std::vector<db::ListBuffer<>::ListItemVariant> items;
@@ -1455,28 +1399,27 @@ TEST(TuringProtoRoundTripTest, RoundTripsAListColumnFollowedByAnotherColumn) {
 
     auto* listCol = localMem.alloc<db::ColumnConst<db::ListView>>();
     listCol->set(localMem.listBuffer().insert(items));
-    addColumn(&dfMan, &source, "my_list", listCol);
+    source.addColumn(listCol, "my_list");
 
     auto* tailCol = localMem.alloc<db::ColumnVector<UInt64>>();
     tailCol->push_back(7u);
     tailCol->push_back(8u);
-    addColumn(&dfMan, &source, "tail", tailCol);
+    source.addColumn(tailCol, "tail");
 
     const auto packets = encodeDataframeWithChunkSize(source, 4096);
     expectPacketSequence(packets, true);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 2u);
 
-    const auto* decodedList = decoded.cols().at(0)->as<db::ColumnConst<db::ListView>>();
+    const auto* decodedList = decoded.cols()[0].as<db::ColumnConst<db::ListView>>();
     ASSERT_NE(decodedList, nullptr);
     EXPECT_EQ(decodedList->at(0).size(), 2u);
 
-    const auto* decodedTail = decoded.cols().at(1)->as<db::ColumnVector<UInt64>>();
+    const auto* decodedTail = decoded.cols()[1].as<db::ColumnVector<UInt64>>();
     ASSERT_NE(decodedTail, nullptr);
     ASSERT_EQ(decodedTail->size(), 2u);
     EXPECT_EQ(decodedTail->at(0), 7u);
@@ -1487,7 +1430,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsAListColumnFollowedByAnotherColumn) {
 // [keyLen][keyBytes][tag][value] — with a nested map carrying its own header inline.
 TEST(TuringProtoRoundTripTest, RoundTripsConstantMapColumn) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     std::vector<db::MapBuffer<>::MapKeyValuePair> inner;
@@ -1500,18 +1442,17 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantMapColumn) {
 
     auto* mapCol = localMem.alloc<db::ColumnConst<db::MapView>>();
     mapCol->set(localMem.mapBuffer().insert(outer));
-    addColumn(&dfMan, &source, "my_map", mapCol);
+    source.addColumn(mapCol, "my_map");
 
     const auto packets = encodeDataframeWithChunkSize(source, 4096);
     expectPacketSequence(packets, true);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedMap = decoded.cols().at(0)->as<db::ColumnConst<db::MapView>>();
+    const auto* decodedMap = decoded.cols()[0].as<db::ColumnConst<db::MapView>>();
     ASSERT_NE(decodedMap, nullptr);
 
     const db::MapView view = decodedMap->at(0);
@@ -1540,7 +1481,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantMapColumn) {
 // reads one [entryCount][mapByteSize] header per row rather than a single one per column.
 TEST(TuringProtoRoundTripTest, RoundTripsMapVectorColumn) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     auto* mapCol = localMem.alloc<db::ColumnVector<db::MapView>>();
@@ -1554,18 +1494,17 @@ TEST(TuringProtoRoundTripTest, RoundTripsMapVectorColumn) {
         mapCol->push_back(localMem.mapBuffer().insert(entries));
     }
 
-    addColumn(&dfMan, &source, "my_maps", mapCol);
+    source.addColumn(mapCol, "my_maps");
 
     const auto packets = encodeDataframeWithChunkSize(source, 4096);
     expectPacketSequence(packets, true);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedMaps = decoded.cols().at(0)->as<db::ColumnVector<db::MapView>>();
+    const auto* decodedMaps = decoded.cols()[0].as<db::ColumnVector<db::MapView>>();
     ASSERT_NE(decodedMaps, nullptr);
     ASSERT_EQ(decodedMaps->size(), rowCount);
 
@@ -1589,7 +1528,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsMapVectorColumn) {
 // does not read the key length again.
 TEST(TuringProtoRoundTripTest, RoundTripsMapKeysAndValuesAcrossMultipleBuffers) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     const std::string longKey(96, 'k');
@@ -1601,7 +1539,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsMapKeysAndValuesAcrossMultipleBuffers) 
 
     auto* mapCol = localMem.alloc<db::ColumnConst<db::MapView>>();
     mapCol->set(localMem.mapBuffer().insert(entries));
-    addColumn(&dfMan, &source, "my_map", mapCol);
+    source.addColumn(mapCol, "my_map");
 
     const auto packets = encodeDataframeWithChunkSize(source, 32);
     expectPacketSequence(packets, true);
@@ -1609,11 +1547,10 @@ TEST(TuringProtoRoundTripTest, RoundTripsMapKeysAndValuesAcrossMultipleBuffers) 
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedMap = decoded.cols().at(0)->as<db::ColumnConst<db::MapView>>();
+    const auto* decodedMap = decoded.cols()[0].as<db::ColumnConst<db::MapView>>();
     ASSERT_NE(decodedMap, nullptr);
 
     const db::MapView view = decodedMap->at(0);
@@ -1631,7 +1568,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsMapKeysAndValuesAcrossMultipleBuffers) 
 // them mid-entry: the vector decoder must resume the open row rather than start a new one.
 TEST(TuringProtoRoundTripTest, RoundTripsMapVectorColumnAcrossMultipleBuffers) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     constexpr size_t rowCount = 20;
@@ -1653,7 +1589,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsMapVectorColumnAcrossMultipleBuffers) {
         mapCol->push_back(localMem.mapBuffer().insert(entries));
     }
 
-    addColumn(&dfMan, &source, "my_maps", mapCol);
+    source.addColumn(mapCol, "my_maps");
 
     const auto packets = encodeDataframeWithChunkSize(source, 32);
     expectPacketSequence(packets, true);
@@ -1661,11 +1597,10 @@ TEST(TuringProtoRoundTripTest, RoundTripsMapVectorColumnAcrossMultipleBuffers) {
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 1u);
-    const auto* decodedMaps = decoded.cols().at(0)->as<db::ColumnVector<db::MapView>>();
+    const auto* decodedMaps = decoded.cols()[0].as<db::ColumnVector<db::MapView>>();
     ASSERT_NE(decodedMaps, nullptr);
     ASSERT_EQ(decodedMaps->size(), rowCount);
 
@@ -1695,7 +1630,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsMapVectorColumnAcrossMultipleBuffers) {
 // one stack, so each level has to resume on the right one.
 TEST(TuringProtoRoundTripTest, RoundTripsAMapHoldingNestedLists) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     std::vector<db::ListBuffer<>::ListItemVariant> innerItems;
@@ -1713,16 +1647,15 @@ TEST(TuringProtoRoundTripTest, RoundTripsAMapHoldingNestedLists) {
 
     auto* mapCol = localMem.alloc<db::ColumnConst<db::MapView>>();
     mapCol->set(localMem.mapBuffer().insert(entries));
-    addColumn(&dfMan, &source, "my_map", mapCol);
+    source.addColumn(mapCol, "my_map");
 
     const auto packets = encodeDataframeWithChunkSize(source, 4096);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
-    const auto* decodedMap = decoded.cols().at(0)->as<db::ColumnConst<db::MapView>>();
+    const auto* decodedMap = decoded.cols()[0].as<db::ColumnConst<db::MapView>>();
     ASSERT_NE(decodedMap, nullptr);
 
     const db::MapView view = decodedMap->at(0);
@@ -1748,23 +1681,21 @@ TEST(TuringProtoRoundTripTest, RoundTripsAMapHoldingNestedLists) {
 // An empty map: [entryCount] of 0 and nothing after it.
 TEST(TuringProtoRoundTripTest, RoundTripsAnEmptyMapColumn) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     const std::vector<db::MapBuffer<>::MapKeyValuePair> entries;
 
     auto* mapCol = localMem.alloc<db::ColumnConst<db::MapView>>();
     mapCol->set(localMem.mapBuffer().insert(entries));
-    addColumn(&dfMan, &source, "my_map", mapCol);
+    source.addColumn(mapCol, "my_map");
 
     const auto packets = encodeDataframeWithChunkSize(source, 4096);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
-    const auto* decodedMap = decoded.cols().at(0)->as<db::ColumnConst<db::MapView>>();
+    const auto* decodedMap = decoded.cols()[0].as<db::ColumnConst<db::MapView>>();
     ASSERT_NE(decodedMap, nullptr);
     EXPECT_TRUE(decodedMap->at(0).empty());
 }
@@ -1774,7 +1705,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsAnEmptyMapColumn) {
 // instead of failing where it is read.
 TEST(TuringProtoRoundTripTest, RoundTripsAMapHoldingEveryValueTag) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     const std::vector<float> embedding {1.5F, -2.5F, 3.5F};
@@ -1801,16 +1731,15 @@ TEST(TuringProtoRoundTripTest, RoundTripsAMapHoldingEveryValueTag) {
 
     auto* mapCol = localMem.alloc<db::ColumnConst<db::MapView>>();
     mapCol->set(localMem.mapBuffer().insert(entries));
-    addColumn(&dfMan, &source, "my_map", mapCol);
+    source.addColumn(mapCol, "my_map");
 
     const auto packets = encodeDataframeWithChunkSize(source, 4096);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
-    const auto* decodedMap = decoded.cols().at(0)->as<db::ColumnConst<db::MapView>>();
+    const auto* decodedMap = decoded.cols()[0].as<db::ColumnConst<db::MapView>>();
     ASSERT_NE(decodedMap, nullptr);
 
     const db::MapView view = decodedMap->at(0);
@@ -1862,7 +1791,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsAMapHoldingEveryValueTag) {
 // payload and the decoder rebuilds it as the MapView element the list stored.
 TEST(TuringProtoRoundTripTest, RoundTripsAListHoldingAMap) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     std::vector<db::MapBuffer<>::MapKeyValuePair> entries;
@@ -1877,16 +1805,15 @@ TEST(TuringProtoRoundTripTest, RoundTripsAListHoldingAMap) {
 
     auto* listCol = localMem.alloc<db::ColumnConst<db::ListView>>();
     listCol->set(localMem.listBuffer().insert(outerItems));
-    addColumn(&dfMan, &source, "with_map", listCol);
+    source.addColumn(listCol, "with_map");
 
     const auto packets = encodeDataframeWithChunkSize(source, 4096);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
-    const auto* decodedList = decoded.cols().at(0)->as<db::ColumnConst<db::ListView>>();
+    const auto* decodedList = decoded.cols()[0].as<db::ColumnConst<db::ListView>>();
     ASSERT_NE(decodedList, nullptr);
 
     const db::ListView view = decodedList->at(0);
@@ -1923,7 +1850,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsAListHoldingAMap) {
 // one list - so this is where a dropped view shows up.
 TEST(TuringProtoRoundTripTest, RoundTripsCellViewColumnOfMaps) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     std::vector<db::MapBuffer<>::MapKeyValuePair> firstEntries;
@@ -1943,16 +1869,15 @@ TEST(TuringProtoRoundTripTest, RoundTripsCellViewColumnOfMaps) {
     for (const auto& element : list) {
         col->push_back(element);
     }
-    addColumn(&dfMan, &source, "elements", col);
+    source.addColumn(col, "elements");
 
     const auto packets = encodeDataframeWithChunkSize(source, 4096);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
-    const auto* decodedCol = decoded.cols().at(0)->as<db::ColumnVector<db::CellView>>();
+    const auto* decodedCol = decoded.cols()[0].as<db::ColumnVector<db::CellView>>();
     ASSERT_NE(decodedCol, nullptr);
     ASSERT_EQ(decodedCol->size(), 3u);
 
@@ -1980,7 +1905,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsGraphPathColumnsAcrossChunkSizes) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         db::GraphPath longPath;
@@ -2003,18 +1927,17 @@ TEST(TuringProtoRoundTripTest, RoundTripsGraphPathColumnsAcrossChunkSizes) {
         for (const db::GraphPath& path : paths) {
             column->push_back(path);
         }
-        addColumn(&dfMan, &source, "p", column);
+        source.addColumn(column, "p");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
         expectPacketSequence(packets, true);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 1u);
-        const auto* decodedPaths = decoded.cols().at(0)->as<db::ColumnVector<db::GraphPath>>();
+        const auto* decodedPaths = decoded.cols()[0].as<db::ColumnVector<db::GraphPath>>();
         ASSERT_NE(decodedPaths, nullptr);
         EXPECT_EQ(decodedPaths->getRaw(), paths);
     }
@@ -2024,7 +1947,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsGraphPathColumnsAcrossChunkSizes) {
 // any of its IDs are allocated: 0xFFFFFFFF nodes would otherwise ask for 64 GiB.
 TEST(TuringProtoRoundTripTest, RejectsAGraphPathNodeCountOverTheWireSize) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     db::GraphPath path;
@@ -2032,7 +1954,7 @@ TEST(TuringProtoRoundTripTest, RejectsAGraphPathNodeCountOverTheWireSize) {
 
     auto* column = localMem.alloc<db::ColumnVector<db::GraphPath>>();
     column->push_back(path);
-    addColumn(&dfMan, &source, "p", column);
+    source.addColumn(column, "p");
 
     std::vector<FramedPacket> packets = encodeDataframeWithChunkSize(source, 256);
 
@@ -2056,9 +1978,8 @@ TEST(TuringProtoRoundTripTest, RejectsAGraphPathNodeCountOverTheWireSize) {
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
     const auto decode = [&]() {
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
     };
     EXPECT_THROW(decode(), TuringException);
 }
@@ -2086,16 +2007,14 @@ TEST(TuringProtoRoundTripTest, DecodesTheSchemaOfEveryColumnTheServerCanSend) {
         inBuf.increaseWriteOffset(schemaBuf.size());
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
         std::vector<net::proto::DecodedColumnSchema> schemas;
 
         net::proto::TuringSink sink(&localMem, &values);
-        net::proto::TuringSinkColumnContainer container(&decoded, &dfMan);
         net::proto::TuringProtoDecoder<net::proto::TuringSink> decoder(&inBuf, &sink, schemas);
 
-        EXPECT_NO_THROW(decoder.decodeIncomingChunkHeader(&container));
+        EXPECT_NO_THROW(decoder.decodeIncomingChunkHeader(&decoded));
     }
 }
 
@@ -2103,12 +2022,11 @@ TEST(TuringProtoRoundTripTest, DecodesTheSchemaOfEveryColumnTheServerCanSend) {
 // carries it: each END_CHUNK has to complete it, after the client cleared the last chunk.
 TEST(TuringProtoRoundTripTest, KeepsAConstantNullInEveryChunk) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     auto* nulls = localMem.alloc<db::ColumnConst<db::PropertyNull>>();
     nulls->set(db::PropertyNull {});
-    addColumn(&dfMan, &source, "absent", nulls);
+    source.addColumn(nulls, "absent");
 
     const auto packets = encodeDataframeWithChunkSize(source, 64);
     expectPacketSequence(packets, false);
@@ -2119,7 +2037,6 @@ TEST(TuringProtoRoundTripTest, KeepsAConstantNullInEveryChunk) {
 
     net::proto::TuringProtoInBuf inBuf(64);
     net::proto::TuringSink sink(&localMem, &values);
-    net::proto::TuringSinkColumnContainer container(&decoded, &dfMan);
     net::proto::TuringProtoDecoder<net::proto::TuringSink> decoder(&inBuf, &sink, schemas);
 
     const auto load = [&inBuf](const FramedPacket& packet) {
@@ -2130,16 +2047,16 @@ TEST(TuringProtoRoundTripTest, KeepsAConstantNullInEveryChunk) {
     };
 
     load(packets.front());
-    decoder.decodeIncomingChunkHeader(&container);
+    decoder.decodeIncomingChunkHeader(&decoded);
 
     for (size_t chunk = 0; chunk < 2; chunk++) {
         SCOPED_TRACE(::testing::Message() << "chunk=" << chunk);
 
         load(packets.back());
-        decoder.decodeChunkFooter(&container);
+        decoder.decodeChunkFooter(&decoded);
 
         ASSERT_EQ(decoded.cols().size(), 1u);
-        const auto* decodedNulls = decoded.cols().at(0)->as<db::ColumnConst<db::PropertyNull>>();
+        const auto* decodedNulls = decoded.cols()[0].as<db::ColumnConst<db::PropertyNull>>();
         ASSERT_NE(decodedNulls, nullptr);
         EXPECT_EQ(decodedNulls->size(), 1u);
 
@@ -2154,7 +2071,6 @@ TEST(TuringProtoRoundTripTest, KeepsAConstantNullInEveryChunk) {
 // What a slice of a constant list and a key read out of a constant map come out as
 TEST(TuringProtoRoundTripTest, RoundTripsOptionalConstantListsAndMaps) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     std::vector<db::ListBuffer<>::ListItemVariant> items;
@@ -2163,35 +2079,34 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalConstantListsAndMaps) {
 
     auto* list = localMem.alloc<db::ColumnConst<std::optional<db::ListView>>>();
     list->setOptional(std::optional<db::ListView> {localMem.listBuffer().insert(items)});
-    addColumn(&dfMan, &source, "list", list);
+    source.addColumn(list, "list");
 
     auto* noList = localMem.alloc<db::ColumnConst<std::optional<db::ListView>>>();
     noList->setOptional(std::nullopt);
-    addColumn(&dfMan, &source, "no_list", noList);
+    source.addColumn(noList, "no_list");
 
     const std::vector<db::MapBuffer<>::MapKeyValuePair> entries = {{"crs", StringView {"OXF"}}, {"minutes", Int64 {5}}};
 
     auto* map = localMem.alloc<db::ColumnConst<std::optional<db::MapView>>>();
     map->setOptional(std::optional<db::MapView> {localMem.mapBuffer().insert(entries)});
-    addColumn(&dfMan, &source, "map", map);
+    source.addColumn(map, "map");
 
     auto* noMap = localMem.alloc<db::ColumnConst<std::optional<db::MapView>>>();
     noMap->setOptional(std::nullopt);
-    addColumn(&dfMan, &source, "no_map", noMap);
+    source.addColumn(noMap, "no_map");
 
     const auto packets = encodeDataframeWithChunkSize(source, 128);
     expectPacketSequence(packets, true);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 4u);
-    const auto* decodedList = decoded.cols().at(0)->as<db::ColumnConst<std::optional<db::ListView>>>();
-    const auto* decodedNoList = decoded.cols().at(1)->as<db::ColumnConst<std::optional<db::ListView>>>();
-    const auto* decodedMap = decoded.cols().at(2)->as<db::ColumnConst<std::optional<db::MapView>>>();
-    const auto* decodedNoMap = decoded.cols().at(3)->as<db::ColumnConst<std::optional<db::MapView>>>();
+    const auto* decodedList = decoded.cols()[0].as<db::ColumnConst<std::optional<db::ListView>>>();
+    const auto* decodedNoList = decoded.cols()[1].as<db::ColumnConst<std::optional<db::ListView>>>();
+    const auto* decodedMap = decoded.cols()[2].as<db::ColumnConst<std::optional<db::MapView>>>();
+    const auto* decodedNoMap = decoded.cols()[3].as<db::ColumnConst<std::optional<db::MapView>>>();
     ASSERT_NE(decodedList, nullptr);
     ASSERT_NE(decodedNoList, nullptr);
     ASSERT_NE(decodedMap, nullptr);
@@ -2216,37 +2131,35 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalConstantListsAndMaps) {
 
 TEST(TuringProtoRoundTripTest, RoundTripsConstantEntityIDs) {
     db::LocalMemory localMem;
-    db::DataframeManager dfMan;
     db::Dataframe source;
 
     auto* node = localMem.alloc<db::ColumnConst<db::NodeID>>();
     node->set(db::NodeID(12));
-    addColumn(&dfMan, &source, "node", node);
+    source.addColumn(node, "node");
 
     auto* edge = localMem.alloc<db::ColumnConst<db::EdgeID>>();
     edge->set(db::EdgeID(34));
-    addColumn(&dfMan, &source, "edge", edge);
+    source.addColumn(edge, "edge");
 
     auto* labelSet = localMem.alloc<db::ColumnConst<db::LabelSetID>>();
     labelSet->set(db::LabelSetID(5));
-    addColumn(&dfMan, &source, "label_set", labelSet);
+    source.addColumn(labelSet, "label_set");
 
     auto* edgeType = localMem.alloc<db::ColumnConst<db::EdgeTypeID>>();
     edgeType->set(db::EdgeTypeID(6));
-    addColumn(&dfMan, &source, "edge_type", edgeType);
+    source.addColumn(edgeType, "edge_type");
 
     const auto packets = encodeDataframeWithChunkSize(source, 128);
 
     net::proto::TuringValueStore values;
     db::Dataframe decoded;
-    std::vector<net::proto::DecodedColumnSchema> schemas;
-    decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+    decodeChunkPackets(packets, &localMem, &values, &decoded);
 
     ASSERT_EQ(decoded.cols().size(), 4u);
-    const auto* decodedNode = decoded.cols().at(0)->as<db::ColumnConst<db::NodeID>>();
-    const auto* decodedEdge = decoded.cols().at(1)->as<db::ColumnConst<db::EdgeID>>();
-    const auto* decodedLabelSet = decoded.cols().at(2)->as<db::ColumnConst<db::LabelSetID>>();
-    const auto* decodedEdgeType = decoded.cols().at(3)->as<db::ColumnConst<db::EdgeTypeID>>();
+    const auto* decodedNode = decoded.cols()[0].as<db::ColumnConst<db::NodeID>>();
+    const auto* decodedEdge = decoded.cols()[1].as<db::ColumnConst<db::EdgeID>>();
+    const auto* decodedLabelSet = decoded.cols()[2].as<db::ColumnConst<db::LabelSetID>>();
+    const auto* decodedEdgeType = decoded.cols()[3].as<db::ColumnConst<db::EdgeTypeID>>();
     ASSERT_NE(decodedNode, nullptr);
     ASSERT_NE(decodedEdge, nullptr);
     ASSERT_NE(decodedLabelSet, nullptr);
@@ -2264,7 +2177,6 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantGraphPathsAcrossChunkSizes) {
         SCOPED_TRACE(::testing::Message() << "chunkSize=" << chunkSize);
 
         db::LocalMemory localMem;
-        db::DataframeManager dfMan;
         db::Dataframe source;
 
         db::GraphPath longPath;
@@ -2275,22 +2187,21 @@ TEST(TuringProtoRoundTripTest, RoundTripsConstantGraphPathsAcrossChunkSizes) {
 
         auto* path = localMem.alloc<db::ColumnConst<db::GraphPath>>();
         path->set(longPath);
-        addColumn(&dfMan, &source, "path", path);
+        source.addColumn(path, "path");
 
         auto* nullPath = localMem.alloc<db::ColumnConst<db::GraphPath>>();
         nullPath->set(db::GraphPath {});
-        addColumn(&dfMan, &source, "null_path", nullPath);
+        source.addColumn(nullPath, "null_path");
 
         const auto packets = encodeDataframeWithChunkSize(source, chunkSize);
 
         net::proto::TuringValueStore values;
         db::Dataframe decoded;
-        std::vector<net::proto::DecodedColumnSchema> schemas;
-        decodeChunkPackets(packets, &localMem, &values, &dfMan, &decoded, &schemas);
+        decodeChunkPackets(packets, &localMem, &values, &decoded);
 
         ASSERT_EQ(decoded.cols().size(), 2u);
-        const auto* decodedPath = decoded.cols().at(0)->as<db::ColumnConst<db::GraphPath>>();
-        const auto* decodedNullPath = decoded.cols().at(1)->as<db::ColumnConst<db::GraphPath>>();
+        const auto* decodedPath = decoded.cols()[0].as<db::ColumnConst<db::GraphPath>>();
+        const auto* decodedNullPath = decoded.cols()[1].as<db::ColumnConst<db::GraphPath>>();
         ASSERT_NE(decodedPath, nullptr);
         ASSERT_NE(decodedNullPath, nullptr);
 

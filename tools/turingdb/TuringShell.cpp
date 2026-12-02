@@ -824,15 +824,15 @@ void writeColumnCell(ShellTable& table, const Column* column, size_t row) {
 
 void queryCallback(size_t execCount, const Dataframe* df, ShellTable& table) {
     const size_t rowCount = df->getLogicalRowCount();
+    const std::span<const NamedColumn> columns = df->cols();
 
     if (execCount == 0) {
         // Write header row
         table.startRow();
-        for (const NamedColumn* namedCol : df->cols()) {
-            const std::string_view name = namedCol->getName();
+        for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+            const std::string& name = columns[columnIndex].getName();
             if (name.empty()) {
-                const ColumnTag tag = namedCol->getTag();
-                table.addCell("$" + std::to_string(tag.getValue()));
+                table.addCell("$" + std::to_string(columnIndex));
             } else {
                 table.addCell(name);
             }
@@ -842,8 +842,8 @@ void queryCallback(size_t execCount, const Dataframe* df, ShellTable& table) {
     // Write data rows
     for (size_t i = 0; i < rowCount; ++i) {
         table.startRow();
-        for (const NamedColumn* namedCol : df->cols()) {
-            writeColumnCell(table, namedCol->getColumn(), i);
+        for (const NamedColumn& namedColumn : columns) {
+            writeColumnCell(table, namedColumn.getColumn(), i);
         }
     }
 }
@@ -1138,8 +1138,8 @@ bool TuringShell::evaluateParameter(const std::string& query, ParameterValue& va
     if (_remoteConnected) {
         const auto takeDataframe = [&evaluation](const Dataframe* dataframe) {
             std::vector<const Column*> columns;
-            for (const NamedColumn* namedColumn : dataframe->cols()) {
-                columns.push_back(namedColumn->getColumn());
+            for (const NamedColumn& namedColumn : dataframe->cols()) {
+                columns.push_back(namedColumn.getColumn());
             }
 
             evaluation.take(columns, 0, dataframe->getLogicalRowCount());

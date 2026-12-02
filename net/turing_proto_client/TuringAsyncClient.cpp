@@ -22,9 +22,7 @@
 #include "TuringResponseHead.h"
 #include "TuringException.h"
 #include "TuringSink.h"
-#include "TuringSinkColumnContainer.h"
 #include "dataframe/Dataframe.h"
-#include "dataframe/DataframeManager.h"
 
 #include "TuringAsyncClient.h"
 
@@ -655,16 +653,12 @@ void TuringAsyncClient::reset() {
     _incomingHTTPChunkSize = 0;
     _protoHeaderRecvIovecIndex = 0;
 
-    // Proto payload and decoded-response state. _df/_dfMan are rebuilt from scratch so each
-    // query starts with an empty dataframe; recreating _dfMan frees the columns it owned for
-    // the previous query. Destroying the previous response decoder closes the containers a
-    // response cut short left open, so the values can be cleared.
+    // Destroying the previous response decoder closes the containers a response cut short
+    // left open, so the values can be cleared.
     _inBuf.reset();
     _responseDecoder.reset();
     _values.clearValues();
-    _dfMan = std::make_unique<db::DataframeManager>();
     _df = std::make_unique<db::Dataframe>();
-    _dataframeContainer = std::make_unique<TuringSinkColumnContainer>(_df.get(), _dfMan.get());
 
     const auto onChunkDecoded = [this]() {
         _callback(_df.get());
@@ -672,7 +666,7 @@ void TuringAsyncClient::reset() {
     };
     _responseDecoder = std::make_unique<TuringResponseDecoder<TuringSink>>(&_inBuf,
                                                                            &_sink,
-                                                                           _dataframeContainer.get(),
+                                                                           _df.get(),
                                                                            onChunkDecoded);
 
     // Per-query callback and accumulated result.

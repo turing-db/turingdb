@@ -18,14 +18,12 @@
 #include "TuringSink.h"
 #include "TuringValueStore.h"
 #include "dataframe/Dataframe.h"
-#include "dataframe/DataframeManager.h"
 #include "versioning/ChangeID.h"
 #include "versioning/CommitHash.h"
 
 namespace db {
 
 class LocalMemory;
-class DataframeManager;
 class ParameterMap;
 
 }
@@ -142,13 +140,8 @@ private:
     net::proto::TuringSink _sink;
 
     // Decoded-response state, persisted across recv() resumptions for the in-flight query
-    // and rebuilt fresh per query in reset(). _df/_dfMan are owned so a new query starts
-    // with an empty dataframe; recreating _dfMan also frees the columns it owned from the
-    // previous query (it deletes them in its destructor), instead of accumulating one set
-    // of columns per query for the client's lifetime.
-    std::unique_ptr<db::DataframeManager> _dfMan;
+    // and rebuilt fresh per query in reset(), so a new query starts with an empty dataframe.
     std::unique_ptr<db::Dataframe> _df;
-    std::unique_ptr<TuringSinkColumnContainer> _dataframeContainer;
     std::unique_ptr<TuringResponseDecoder<TuringSink>> _responseDecoder;
 
     // Per-query output callback and accumulated result.

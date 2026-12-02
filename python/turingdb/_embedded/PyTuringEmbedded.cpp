@@ -19,7 +19,6 @@
 #include "QueryStatus.h"
 #include "TuringDB.h"
 #include "dataframe/Dataframe.h"
-#include "dataframe/DataframeManager.h"
 
 #include "TuringException.h"
 
@@ -29,43 +28,37 @@ namespace {
 
 class PyEmbeddedNLSink : public db::NLOutputSink {
 public:
-    PyEmbeddedNLSink(db::Dataframe* bufferedDf,
-                     db::DataframeManager* dfMan,
-                     db::LocalMemory* localMem)
+    PyEmbeddedNLSink(db::Dataframe* bufferedDf, db::LocalMemory* localMem)
         : _bufferedDf(bufferedDf),
-        _dfMan(dfMan),
         _localMem(localMem)
     {
     }
 
     void declareOutput(std::span<const std::string_view> names,
                        std::span<const db::Column* const> chunks) override {
-        allocChunkColumns(names, chunks, _bufferedDf, _dfMan, _localMem, &_nameStorage);
+        allocChunkColumns(names, chunks, _bufferedDf, _localMem);
     }
 
     // The views a chunk carries point into buffers the query empties as it runs, and the
     // result is read once the query is gone, so the rows appended are copied in
     void appendChunks(std::span<const db::Column* const> chunks, size_t offset, size_t rowCount) override {
-        const auto& columns = _bufferedDf->cols();
+        const std::span<const db::NamedColumn> columns = _bufferedDf->cols();
 
         _firstRows.clear();
-        for (const auto* column : columns) {
-            _firstRows.push_back(column->getColumn()->size());
+        for (const db::NamedColumn& column : columns) {
+            _firstRows.push_back(column.getColumn()->size());
         }
 
         appendChunkColumns(chunks, offset, rowCount, _bufferedDf);
 
         for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
-            _values.ownColumnRows(columns[columnIndex]->getColumn(), _firstRows[columnIndex]);
+            _values.ownColumnRows(columns[columnIndex].getColumn(), _firstRows[columnIndex]);
         }
     }
 
 private:
     db::Dataframe* _bufferedDf {nullptr};
-    db::DataframeManager* _dfMan {nullptr};
     db::LocalMemory* _localMem {nullptr};
-    // Owning storage for column names - see allocChunkColumns docs.
-    std::vector<std::string> _nameStorage;
     db::NLValueStore _values;
     std::vector<size_t> _firstRows;
 };
@@ -107,9 +100,8 @@ nb::dict PyTuringEmbedded::query(const std::string& cypher, nb::handle parameter
         readParameters(parameters, parameterMap);
     }
 
-    db::DataframeManager dfMan;
     db::Dataframe bufferedDf;
-    PyEmbeddedNLSink sink(&bufferedDf, &dfMan, _localMem.get());
+    PyEmbeddedNLSink sink(&bufferedDf, _localMem.get());
 
     const db::QueryState state(_graphName,
                                _localMem.get(),
