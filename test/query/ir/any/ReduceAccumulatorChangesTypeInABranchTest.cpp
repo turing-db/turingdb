@@ -93,7 +93,7 @@ TEST_F(ReduceAccumulatorChangesTypeInABranchTest, keepsTheAccumulatorsThatAlread
 
 TEST_F(ReduceAccumulatorChangesTypeInABranchTest, raisesWhereTheAccumulatorCannotTakeTheOperator) {
     expectError("RETURN reduce(acc = 'a', x IN [1, 2] | CASE WHEN x = 2 THEN 18 ELSE acc - 1 END)",
-                "Operands are not valid and compatible numeric types: 'String' and 'Integer'");
+                "Operands are not valid and compatible types for '-': 'String' and 'Integer'");
     expectError("RETURN reduce(acc = 'a', x IN [1, 2] | CASE WHEN x = 1 THEN true ELSE acc + 1 END)",
                 "Operands are not valid and compatible types for '+': 'Bool' and 'Integer'");
 }
