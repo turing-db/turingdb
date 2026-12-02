@@ -283,17 +283,14 @@ TEST_F(ExistenceComparisonTest, unaryMinusIsRejected) {
     expectExpressionError("-((a)-->(b))", "Operand must be an integer, a double or a duration, not 'Bool'");
 }
 
-TEST_F(ExistenceComparisonTest, startsWithIsRejected) {
-    expectExpressionError("(a)-->(b) STARTS WITH (b)-->(a)",
-                          "String expressions operands must be strings, not 'Bool' and 'Bool'");
+TEST_F(ExistenceComparisonTest, startsWithIsNull) {
+    expectPairs("(a)-->(b) STARTS WITH (b)-->(a)", {"null", "null", "null", "null", "null", "null", "null", "null", "null"});
 }
 
-TEST_F(ExistenceComparisonTest, endsWithIsRejected) {
-    expectExpressionError("(a)-->(b) ENDS WITH (b)-->(a)",
-                          "String expressions operands must be strings, not 'Bool' and 'Bool'");
+TEST_F(ExistenceComparisonTest, endsWithIsNull) {
+    expectPairs("(a)-->(b) ENDS WITH (b)-->(a)", {"null", "null", "null", "null", "null", "null", "null", "null", "null"});
 }
 
-TEST_F(ExistenceComparisonTest, containsIsRejected) {
-    expectExpressionError("(a)-->(b) CONTAINS (b)-->(a)",
-                          "String expressions operands must be strings, not 'Bool' and 'Bool'");
+TEST_F(ExistenceComparisonTest, containsIsNull) {
+    expectPairs("(a)-->(b) CONTAINS (b)-->(a)", {"null", "null", "null", "null", "null", "null", "null", "null", "null"});
 }
