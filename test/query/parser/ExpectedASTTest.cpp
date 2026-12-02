@@ -104,16 +104,12 @@ LiteralExpr* ExpectedASTTest::list(std::initializer_list<Expr*> items) {
 }
 
 LiteralExpr* ExpectedASTTest::map(std::initializer_list<std::pair<std::string_view, Expr*>> entries) {
-    return literal(properties(entries));
-}
-
-MapLiteral* ExpectedASTTest::properties(std::initializer_list<std::pair<std::string_view, Expr*>> entries) {
     MapLiteral* values = MapLiteral::create(_expected.get());
     for (const auto& [key, value] : entries) {
         values->addEntry(name(key), value);
     }
 
-    return values;
+    return literal(values);
 }
 
 EmbeddingLiteral* ExpectedASTTest::embedding(std::initializer_list<float> values) {

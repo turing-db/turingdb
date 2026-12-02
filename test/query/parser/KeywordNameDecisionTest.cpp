@@ -93,7 +93,7 @@ TEST_F(KeywordNameDecisionTest, countBeforeABraceHoldingAMapProjectionIsAVariabl
     expectParse("RETURN (count {a: 1})-->(b)",
                 {query({},
                        returning({patternPredicate(pattern({path({node({._symbol = "count",
-                                                                        ._properties = properties({{"a", integer(1)}})}),
+                                                                        ._properties = map({{"a", integer(1)}})}),
                                                                   edge({._direction = EdgePattern::Direction::Forward}),
                                                                   node({._symbol = "b"})})}))}))});
 }
@@ -345,7 +345,7 @@ TEST_F(KeywordNameDecisionTest, whereFirstInANodeBeforeAnOperandOpensAPredicate)
 TEST_F(KeywordNameDecisionTest, whereFirstInANodeBeforeABraceNamesTheNode) {
     expectParse("MATCH (where {a: 1}) RETURN where",
                 {query({match({._pattern = pattern({path({node({._symbol = "where",
-                                                                ._properties = properties({{"a", integer(1)}})})})})})},
+                                                                ._properties = map({{"a", integer(1)}})})})})})},
                        returning({symbol("where")}))});
 }
 

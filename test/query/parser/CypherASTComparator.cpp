@@ -1632,7 +1632,7 @@ bool CypherASTComparator::compareEntityContents(const EntityPattern* expected, c
 bool CypherASTComparator::compareNodePattern(const NodePattern* expected, const NodePattern* actual) {
     return compareSymbol("symbol", expected->getSymbol(), actual->getSymbol())
            && compareLabelExpr("labelExpr", expected->getLabelExpr(), actual->getLabelExpr())
-           && compareLiteral("properties", expected->getProperties(), actual->getProperties())
+           && compareExpr("properties", expected->getProperties(), actual->getProperties())
            && compareWhereClause("where", expected->getWhere(), actual->getWhere());
 }
 
@@ -1641,7 +1641,7 @@ bool CypherASTComparator::compareEdgePattern(const EdgePattern* expected, const 
            && compareSymbol("symbol", expected->getSymbol(), actual->getSymbol())
            && compareLabelExpr("labelExpr", expected->getLabelExpr(), actual->getLabelExpr())
            && compareQuantifiedPath("quantifiedPath", expected->getQuantifiedPath(), actual->getQuantifiedPath())
-           && compareLiteral("properties", expected->getProperties(), actual->getProperties())
+           && compareExpr("properties", expected->getProperties(), actual->getProperties())
            && compareWhereClause("where", expected->getWhere(), actual->getWhere())
            && compareHops(expected, actual)
            && compareWhereClause("hopWhere", expected->getHopWhere(), actual->getHopWhere());

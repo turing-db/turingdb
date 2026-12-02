@@ -60,7 +60,7 @@ protected:
     struct NodeFields {
         std::string_view _symbol;
         db::LabelExpr* _labels {nullptr};
-        db::MapLiteral* _properties {nullptr};
+        db::Expr* _properties {nullptr};
         db::WhereClause* _where {nullptr};
     };
 
@@ -68,7 +68,7 @@ protected:
         db::EdgePattern::Direction _direction {db::EdgePattern::Direction::Undirected};
         std::string_view _symbol;
         db::LabelExpr* _labels {nullptr};
-        db::MapLiteral* _properties {nullptr};
+        db::Expr* _properties {nullptr};
         db::WhereClause* _where {nullptr};
         db::QuantifiedPath* _range {nullptr};
     };
@@ -153,7 +153,6 @@ protected:
     db::LiteralExpr* normalForm(db::UnicodeNormalForm form);
     db::LiteralExpr* list(std::initializer_list<db::Expr*> items);
     db::LiteralExpr* map(std::initializer_list<std::pair<std::string_view, db::Expr*>> entries);
-    db::MapLiteral* properties(std::initializer_list<std::pair<std::string_view, db::Expr*>> entries);
     db::EmbeddingLiteral* embedding(std::initializer_list<float> values);
 
     db::SymbolExpr* symbol(std::string_view spelling);

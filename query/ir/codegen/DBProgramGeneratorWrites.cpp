@@ -36,6 +36,7 @@
 #include "decl/PatternData.h"
 #include "decl/VarDecl.h"
 #include "expr/Expr.h"
+#include "expr/ParameterExpr.h"
 #include "expr/PropertyExpr.h"
 #include "expr/SymbolExpr.h"
 #include "stmt/CreateStmt.h"
@@ -489,6 +490,8 @@ void DBProgramGenerator::generateCreateStmt(const CreateStmt* createStmt) {
             publishCreatedEntity(decl, nodeValue, labels, EdgeTypeRef {}, constraints, propValues);
         }
 
+        generateCreatedPropertiesWrite(node, data, nodeValue);
+
         return nodeValue;
     };
 
@@ -556,6 +559,8 @@ void DBProgramGenerator::generateCreateStmt(const CreateStmt* createStmt) {
                                      propValues);
             }
 
+            generateCreatedPropertiesWrite(edge, edgeData, createEdge.getResult());
+
             pathEntities.push_back(createEdge.getResult());
             pathEntities.push_back(rhsValue);
 
@@ -620,8 +625,6 @@ void DBProgramGenerator::generatePropertyWrite(const PropertyExpr* propertyExpr,
 void DBProgramGenerator::generatePropertiesWrite(const SetItem::EntityPropertiesAssign& assign,
                                                  mlir::Value mapColumn,
                                                  mlir::Value rows) {
-    const mlir::Location loc = _opBuilder.getUnknownLoc();
-
     const VarDecl* entityDecl = assign._entity->getDecl();
     const std::string_view varName = entityDecl->getName();
 
@@ -633,23 +636,63 @@ void DBProgramGenerator::generatePropertiesWrite(const SetItem::EntityProperties
         createdIt->second._properties.clear();
     }
 
-    const mlir::Value pending = findPendingMask(entityDecl);
-    const bool allPending = isPendingThroughout(entityDecl);
-    const bool replaces = assign._replaces;
+    const EvaluatedType entityType = entityDecl->getType();
+    const bool isNode = entityType == EvaluatedType::NodePattern;
+    const bool isEdge = entityType == EvaluatedType::EdgePattern;
+    bioassert(isNode || isEdge, "Properties write on non-entity variable: {}", varName);
+
+    generateMapWrite(isNode,
+                     entityColumn,
+                     mapColumn,
+                     findPendingMask(entityDecl),
+                     rows,
+                     isPendingThroughout(entityDecl),
+                     assign._replaces,
+                     assign._createdProperties);
+}
+
+void DBProgramGenerator::generateCreatedPropertiesWrite(const EntityPattern* entity,
+                                                        const PatternData* data,
+                                                        mlir::Value entityColumn) {
+    const ParameterExpr* parameter = entity->getPropertiesParameter();
+    if (!parameter) {
+        return;
+    }
+
+    bioassert(data, "A created entity with a properties parameter must have pattern data");
+
+    translateExprOverRows(parameter);
+
+    const bool isNode = dynamic_cast<const NodePattern*>(entity) != nullptr;
+
+    generateMapWrite(isNode,
+                     entityColumn,
+                     _part._exprMap.at(parameter),
+                     mlir::Value {},
+                     mlir::Value {},
+                     true,
+                     false,
+                     data->getCreatedProperties());
+}
+
+void DBProgramGenerator::generateMapWrite(bool isNode,
+                                          mlir::Value entityColumn,
+                                          mlir::Value mapColumn,
+                                          mlir::Value pending,
+                                          mlir::Value rows,
+                                          bool allPending,
+                                          bool replaces,
+                                          std::span<const EntityPropertyConstraint> createdProperties) {
+    const mlir::Location loc = _opBuilder.getUnknownLoc();
 
     llvm::SmallVector<mlir::NamedAttribute> createdTypes;
-    for (const EntityPropertyConstraint& created : assign._createdProperties) {
+    for (const EntityPropertyConstraint& created : createdProperties) {
         const mlir::Type elementType = valueTypeToElementType(_opBuilder, created._valueType);
         createdTypes.push_back(_opBuilder.getNamedAttr(created._propTypeName, mlir::TypeAttr::get(elementType)));
     }
 
     const mlir::DictionaryAttr createdTypesAttr = createdTypes.empty() ? mlir::DictionaryAttr {}
                                                                        : _opBuilder.getDictionaryAttr(createdTypes);
-
-    const EvaluatedType entityType = entityDecl->getType();
-    const bool isNode = entityType == EvaluatedType::NodePattern;
-    const bool isEdge = entityType == EvaluatedType::EdgePattern;
-    bioassert(isNode || isEdge, "Properties write on non-entity variable: {}", varName);
 
     const auto createWrite = [&]<typename SetProperties>() {
         _opBuilder.create<SetProperties>(loc,
@@ -664,7 +707,7 @@ void DBProgramGenerator::generatePropertiesWrite(const SetItem::EntityProperties
 
     if (isNode) {
         createWrite.template operator()<mlir::db::SetNodeProperties>();
-    } else /* (isEdge) */ {
+    } else {
         createWrite.template operator()<mlir::db::SetEdgeProperties>();
     }
 }

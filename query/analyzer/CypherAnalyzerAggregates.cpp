@@ -312,7 +312,7 @@ bool CypherAnalyzer::joinsGroupWiseVariables(const Pattern* pattern,
                                              DeclSet& elements) const {
     for (const PatternElement* element : pattern->elements()) {
         for (const EntityPattern* entity : element->getEntities()) {
-            const MapLiteral* const properties = entity->getProperties();
+            const MapLiteral* const properties = entity->getPropertiesMap();
 
             if (properties) {
                 for (const auto& [key, value] : *properties) {

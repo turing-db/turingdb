@@ -75,6 +75,7 @@ class ParameterDecl;
 class ParameterExpr;
 class MatchStmt;
 class MergeStmt;
+class EntityPattern;
 class NodePattern;
 class PatternComprehensionExpr;
 class PatternData;
@@ -844,6 +845,20 @@ private:
     void generatePropertiesWrite(const SetItem::EntityPropertiesAssign& assign,
                                  mlir::Value mapColumn,
                                  mlir::Value rows);
+
+    // `CREATE (n $props)` is `CREATE (n) SET n += $props` on entities that are all pending
+    void generateCreatedPropertiesWrite(const EntityPattern* entity,
+                                        const PatternData* data,
+                                        mlir::Value entityColumn);
+
+    void generateMapWrite(bool isNode,
+                          mlir::Value entityColumn,
+                          mlir::Value mapColumn,
+                          mlir::Value pending,
+                          mlir::Value rows,
+                          bool allPending,
+                          bool replaces,
+                          std::span<const EntityPropertyConstraint> createdProperties);
 
     mlir::Value assignedColumn(const Expr* value, ValueType propertyType);
 

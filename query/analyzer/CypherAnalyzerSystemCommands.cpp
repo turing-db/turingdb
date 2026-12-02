@@ -240,9 +240,9 @@ void CypherAnalyzer::analyze(const CreateNodePropertyIndexQuery* query) {
     const NodePattern* node = query->nodePattern();
     bioassert(node, "Failed to get node pattern.");
 
-    const MapLiteral* properties = node->getProperties();
+    const MapLiteral* properties = node->getPropertiesMap();
     const bool haveLabelConstraints = node->getLabelExpr() != nullptr;
-    const bool havePropertyConstraints = properties && !properties->empty();
+    const bool havePropertyConstraints = (properties && !properties->empty()) || node->getPropertiesParameter() != nullptr;
     const bool havePredicate = node->getWhere() != nullptr;
     if (haveLabelConstraints || havePropertyConstraints || havePredicate) {
         throwError("Constrained node indexes are not yet supported.", node);
@@ -277,9 +277,9 @@ void CypherAnalyzer::analyze(const CreateEdgePropertyIndexQuery* query) {
     const EdgePattern* edge = query->edgePattern();
     bioassert(edge, "Failed to get edge pattern.");
 
-    const MapLiteral* properties = edge->getProperties();
+    const MapLiteral* properties = edge->getPropertiesMap();
     const bool haveTypeConstraints = edge->getLabelExpr() != nullptr;
-    const bool havePropertyConstraints = properties && !properties->empty();
+    const bool havePropertyConstraints = (properties && !properties->empty()) || edge->getPropertiesParameter() != nullptr;
     const bool havePredicate = edge->getWhere() != nullptr;
     if (haveTypeConstraints || havePropertyConstraints || havePredicate) {
         throwError("Constrained edge indexes are not yet supported.", edge);

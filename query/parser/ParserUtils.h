@@ -20,7 +20,6 @@ class ExprChain;
 class FunctionInvocation;
 class LabelExpr;
 class ListLiteral;
-class MapLiteral;
 class NodePattern;
 class Pattern;
 class Parameter;
@@ -81,7 +80,7 @@ public:
     static NodePattern* createNodePattern(CypherAST* ast,
                                           Symbol* symbol,
                                           LabelExpr* labelExpr,
-                                          MapLiteral* properties,
+                                          Expr* properties,
                                           WhereClause* where);
 
     // The relationship inside `-[...]-`, undirected until the arrows around it set its direction
@@ -89,7 +88,7 @@ public:
                                           Symbol* symbol,
                                           LabelExpr* labelExpr,
                                           QuantifiedPath* range,
-                                          MapLiteral* properties,
+                                          Expr* properties,
                                           WhereClause* where);
 
     // Whether an item of a segment's RETURN has neither an alias nor a variable to name the

@@ -164,7 +164,7 @@ CypherGrammar::ParenthesizedAtom CypherGrammar::classifyParenthesis() {
     if (CypherToken::isSymbol(first) && !opensAnExpression) {
         const CypherTokenKind second = peek(2)._kind;
 
-        if (second == CypherTokenKind::WHERE) {
+        if (second == CypherTokenKind::WHERE || second == CypherTokenKind::DOLLAR) {
             return ParenthesizedAtom::PREDICATE_ROOT;
         } else if (second == CypherTokenKind::OBRACE) {
             const size_t afterBody = skipBalanced(2);
@@ -174,7 +174,9 @@ CypherGrammar::ParenthesizedAtom CypherGrammar::classifyParenthesis() {
         } else if (second == CypherTokenKind::COLON || second == CypherTokenKind::IS) {
             const size_t afterLabels = skipLabelExpression(2);
             const CypherTokenKind following = afterLabels > 0 ? peek(afterLabels)._kind : CypherTokenKind::PROG_END;
-            const bool rootFollows = following == CypherTokenKind::WHERE || following == CypherTokenKind::OBRACE;
+            const bool rootFollows = following == CypherTokenKind::WHERE
+                                     || following == CypherTokenKind::OBRACE
+                                     || following == CypherTokenKind::DOLLAR;
 
             return rootFollows ? ParenthesizedAtom::PREDICATE_ROOT : ParenthesizedAtom::EXPRESSION;
         }
@@ -233,15 +235,19 @@ size_t CypherGrammar::skipLabelAtom(size_t offset) {
     if (CypherToken::isName(atom)) {
         return position + 1;
     } else if (atom == CypherTokenKind::DOLLAR) {
-        const CypherTokenKind parameter = peek(position + 1)._kind;
-        const bool namesAParameter = CypherToken::isName(parameter) || parameter == CypherTokenKind::DIGIT;
-
-        return namesAParameter ? position + 2 : 0;
+        return skipParameter(position);
     } else if (atom == CypherTokenKind::OPAREN) {
         return skipBalanced(position);
     }
 
     return 0;
+}
+
+size_t CypherGrammar::skipParameter(size_t offset) {
+    const CypherTokenKind parameter = peek(offset + 1)._kind;
+    const bool namesAParameter = CypherToken::isName(parameter) || parameter == CypherTokenKind::DIGIT;
+
+    return namesAParameter ? offset + 2 : 0;
 }
 
 bool CypherGrammar::startsExpr(CypherTokenKind kind) {

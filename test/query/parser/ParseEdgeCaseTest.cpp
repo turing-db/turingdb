@@ -735,7 +735,7 @@ TEST_F(ParseEdgeCaseTest, parsesMatchSegmentsChainedByNext) {
                         with({._projection = projection({._items = {named(property({"a", "name"}), "name")}}),
                               ._segmentReturn = true}),
                         match({._pattern = pattern({path({node({._symbol = "b",
-                                                                ._properties = properties({{"name", symbol("name")}})})})})})},
+                                                                ._properties = map({{"name", symbol("name")}})})})})})},
                        returning({symbol("b")}))});
 
     expectParse("MATCH (a) RETURN a NEXT OPTIONAL MATCH (a)-->(b) RETURN a, b",
@@ -822,10 +822,10 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "inter = d AS arrived , length(leg1)",
                 {query({match({._pattern = pattern({path({node({._symbol = "o",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("OXF")}})})}),
+                                                                ._properties = map({{"crs", string("OXF")}})})}),
                                                     path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         with({._projection = projection({._items = {symbol("o"),
                                                                     symbol("d"),
                                                                     named(list({string("DID"),
@@ -928,10 +928,10 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "RETURN o.crs, d.crs, prevCalling.crs, [n IN nodes(path) | coalesce(n.crs, n.service)], departure",
                 {query({match({._pattern = pattern({path({node({._symbol = "o",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("OXF")}})})}),
+                                                                ._properties = map({{"crs", string("OXF")}})})}),
                                                     path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         with({._projection = projection({._items = {symbol("o"),
                                                                     symbol("d"),
                                                                     named(list({string("DID"),
@@ -1001,7 +1001,7 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "RETURN count(l)",
                 {query({match({._pattern = pattern({path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         match({._pattern = pattern({path({node({._symbol = "l", ._labels = labels({"MODE"})})})},
                                                    where(unary(UnaryOperator::Not,
                                                                exists(query({match({._pattern = pattern({path({node({._symbol = "l"}),
@@ -1019,7 +1019,7 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "RETURN count(l)",
                 {query({match({._pattern = pattern({path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         match({._pattern = pattern({path({node({._symbol = "l", ._labels = labels({"MODE"})})})},
                                                    where(unary(UnaryOperator::Not,
                                                                exists(query({match({._pattern = pattern({path({node({._symbol = "l"}),
@@ -1139,10 +1139,10 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "RETURN [leg IN OTTlist | leg.service]",
                 {query({match({._pattern = pattern({path({node({._symbol = "o",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("OXF")}})})}),
+                                                                ._properties = map({{"crs", string("OXF")}})})}),
                                                     path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         with({._projection = projection({._items = {symbol("o"),
                                                                     symbol("d"),
                                                                     named(list({string("DID"),
@@ -1356,7 +1356,7 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "WITH f ORDER BY f.depart DESC, f.service "
                 "RETURN collect(f.service)",
                 {query({match({._pattern = pattern({path({node({._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("OXF")}})}),
+                                                                ._properties = map({{"crs", string("OXF")}})}),
                                                           edge({._direction = EdgePattern::Direction::Forward,
                                                                 ._labels = labels({"WED"})}),
                                                           node({._symbol = "f", ._labels = labels({"MODE"})})})})}),
@@ -1372,7 +1372,7 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "WITH collect(f) AS fs "
                 "RETURN [x IN fs WHERE x.depart IS NOT NULL | {service: x.service, departure: x.depart}][0..2]",
                 {query({match({._pattern = pattern({path({node({._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("OXF")}})}),
+                                                                ._properties = map({{"crs", string("OXF")}})}),
                                                           edge({._direction = EdgePattern::Direction::Forward,
                                                                 ._labels = labels({"WED"})}),
                                                           node({._symbol = "f", ._labels = labels({"MODE"})})})})}),
@@ -1416,10 +1416,10 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "RETURN leg.service, length(leg.path)",
                 {query({match({._pattern = pattern({path({node({._symbol = "o",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("OXF")}})})}),
+                                                                ._properties = map({{"crs", string("OXF")}})})}),
                                                     path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         with({._projection = projection({._items = {symbol("o"),
                                                                     symbol("d"),
                                                                     named(list({string("DID"),
@@ -1508,10 +1508,10 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "ORDER BY arrival, first, second",
                 {query({match({._pattern = pattern({path({node({._symbol = "o",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("OXF")}})})}),
+                                                                ._properties = map({{"crs", string("OXF")}})})}),
                                                     path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         with({._projection = projection({._items = {symbol("o"),
                                                                     symbol("d"),
                                                                     named(list({string("DID"),
@@ -1724,10 +1724,10 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                               ._where = where(unary(UnaryOperator::Not, property({"leg", "arrived"})))}),
                         match({._pattern = pattern({path({node({._symbol = "o",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", property({"leg", "stop"})}})})}),
+                                                                ._properties = map({{"crs", property({"leg", "stop"})}})})}),
                                                     path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         with({._projection = projection({._items = {symbol("leg"),
                                                                     symbol("o"),
                                                                     symbol("d"),
@@ -1798,10 +1798,10 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "RETURN nodes(l)[1].service, nodes(l)[-2].arrive, length(l)",
                 {query({match({._pattern = pattern({path({node({._symbol = "o",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("OXF")}})})}),
+                                                                ._properties = map({{"crs", string("OXF")}})})}),
                                                     path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         with({._projection = projection({._items = {symbol("o"),
                                                                     symbol("d"),
                                                                     named(list({string("DID"),
@@ -1885,10 +1885,10 @@ TEST_F(ParseEdgeCaseTest, parsesTheJourneyPlannerQueries) {
                 "WHERE n:MODE]))",
                 {query({match({._pattern = pattern({path({node({._symbol = "o",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("OXF")}})})}),
+                                                                ._properties = map({{"crs", string("OXF")}})})}),
                                                     path({node({._symbol = "d",
                                                                 ._labels = labels({"STATION"}),
-                                                                ._properties = properties({{"crs", string("PAD")}})})})})}),
+                                                                ._properties = map({{"crs", string("PAD")}})})})})}),
                         with({._projection = projection({._items = {symbol("o"),
                                                                     symbol("d"),
                                                                     named(list({string("DID"),
@@ -2359,7 +2359,7 @@ TEST_F(ParseEdgeCaseTest, parsesUpdatingClauses) {
                 {query({createStmt(pattern({path({node({._symbol = "a"}),
                                                   edge({._direction = EdgePattern::Direction::Forward,
                                                         ._labels = labels({"T"}),
-                                                        ._properties = properties({{"x", integer(1)}})}),
+                                                        ._properties = map({{"x", integer(1)}})}),
                                                   node({._symbol = "b"})}),
                                             path({node({._symbol = "c"})})}))})});
 }
@@ -2397,7 +2397,7 @@ TEST_F(ParseEdgeCaseTest, parsesRelationships) {
 
     expectParse("MATCH (a {x: -[1][0]}) RETURN a",
                 {query({match({._pattern = pattern({path({node({._symbol = "a",
-                                                                ._properties = properties({{"x", unary(UnaryOperator::Minus,
+                                                                ._properties = map({{"x", unary(UnaryOperator::Minus,
                                                                                                        index(list({integer(1)}),
                                                                                                              integer(0)))}})})})})})},
                        returning({symbol("a")}))});
@@ -2670,13 +2670,13 @@ TEST_F(ParseEdgeCaseTest, parsesParenthesizedAtoms) {
     expectParse("RETURN (n {a: 1})-->(b)",
                 {query({},
                        returning({patternPredicate(pattern({path({node({._symbol = "n",
-                                                                        ._properties = properties({{"a", integer(1)}})}),
+                                                                        ._properties = map({{"a", integer(1)}})}),
                                                                   edge({._direction = EdgePattern::Direction::Forward}),
                                                                   node({._symbol = "b"})})}))}))});
 
     expectParse("RETURN ({a: 1})-->(b)",
                 {query({},
-                       returning({patternPredicate(pattern({path({node({._properties = properties({{"a", integer(1)}})}),
+                       returning({patternPredicate(pattern({path({node({._properties = map({{"a", integer(1)}})}),
                                                                   edge({._direction = EdgePattern::Direction::Forward}),
                                                                   node({._symbol = "b"})})}))}))});
 
@@ -2711,7 +2711,7 @@ TEST_F(ParseEdgeCaseTest, parsesParenthesizedAtoms) {
         expectParse("RETURN (n {a: 1} WHERE true)",
                     {query({},
                            returning({patternPredicate(pattern({path({node({._symbol = "n",
-                                                                            ._properties = properties({{"a", integer(1)}}),
+                                                                            ._properties = map({{"a", integer(1)}}),
                                                                             ._where = where(filter)})})},
                                                                where(filter)))}))});
     }
@@ -2721,7 +2721,7 @@ TEST_F(ParseEdgeCaseTest, parsesParenthesizedAtoms) {
 
         expectParse("RETURN ({a: 1} WHERE true)",
                     {query({},
-                           returning({patternPredicate(pattern({path({node({._properties = properties({{"a", integer(1)}}),
+                           returning({patternPredicate(pattern({path({node({._properties = map({{"a", integer(1)}}),
                                                                             ._where = where(filter)})})},
                                                                where(filter)))}))});
     }
@@ -2777,7 +2777,7 @@ TEST_F(ParseEdgeCaseTest, parsesParenthesizedAtoms) {
                 {query({},
                        returning({patternPredicate(pattern({path({node({._symbol = "n",
                                                                         ._labels = labelParameter("1"),
-                                                                        ._properties = properties({{"a", integer(1)}})})})}))}))});
+                                                                        ._properties = map({{"a", integer(1)}})})})}))}))});
 
     expectParse("RETURN (n:A)", {query({}, returning({parenthesized(entityType("n", labels({"A"})))}))});
 
@@ -2785,7 +2785,7 @@ TEST_F(ParseEdgeCaseTest, parsesParenthesizedAtoms) {
                 {query({},
                        returning({patternPredicate(pattern({path({node({._symbol = "n",
                                                                         ._labels = labels({"A"}),
-                                                                        ._properties = properties({{"a", integer(1)}})}),
+                                                                        ._properties = map({{"a", integer(1)}})}),
                                                                   edge({._direction = EdgePattern::Direction::Forward}),
                                                                   node({._symbol = "m"})})}))}))});
 
@@ -2889,7 +2889,7 @@ TEST_F(ParseEdgeCaseTest, parsesParenthesizedAtoms) {
 
         expectParse("RETURN ({a: (1)} WHERE x)",
                     {query({},
-                           returning({patternPredicate(pattern({path({node({._properties = properties({{"a", parenthesized(integer(1))}}),
+                           returning({patternPredicate(pattern({path({node({._properties = map({{"a", parenthesized(integer(1))}}),
                                                                             ._where = where(filter)})})},
                                                                where(filter)))}))});
     }
@@ -3091,7 +3091,7 @@ TEST_F(ParseEdgeCaseTest, parsesEntityDetailsAndReadingClauses) {
 
     expectParse("MATCH (where {a: 1}) RETURN where",
                 {query({match({._pattern = pattern({path({node({._symbol = "where",
-                                                                ._properties = properties({{"a", integer(1)}})})})})})},
+                                                                ._properties = map({{"a", integer(1)}})})})})})},
                        returning({symbol("where")}))});
 
     expectParse("MATCH (IS AND) RETURN 1",
@@ -3144,7 +3144,7 @@ TEST_F(ParseEdgeCaseTest, parsesEntityDetailsAndReadingClauses) {
     expectParse("MATCH ()-[where {a: 1}]-() RETURN 1",
                 {query({match({._pattern = pattern({path({node({}),
                                                           edge({._symbol = "where",
-                                                                ._properties = properties({{"a", integer(1)}})}),
+                                                                ._properties = map({{"a", integer(1)}})}),
                                                           node({})})})})},
                        returning({integer(1)}))});
 
