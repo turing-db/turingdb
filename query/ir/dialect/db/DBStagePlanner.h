@@ -13,6 +13,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "DBCostModelSettings.h"
 #include "DBOps.h"
 #include "DBRowCone.h"
 #include "DBWrittenOrder.h"
@@ -43,7 +44,8 @@ public:
         llvm::SmallVector<StageEnd, 2> _stageEnds;
     };
 
-    explicit DBStagePlanner(const DBWrittenOrder* writtenOrder);
+    DBStagePlanner(const DBWrittenOrder* writtenOrder, const CostModelSettings& costModel);
+    DBStagePlanner(const DBWrittenOrder* writtenOrder, const CostModelSettings&& costModel) = delete;
     ~DBStagePlanner();
 
     // @param selectivityOf gives the share of the rows it tests a predicate keeps
@@ -83,6 +85,7 @@ private:
     };
 
     const DBWrittenOrder* _writtenOrder {nullptr};
+    const CostModelSettings& _costModel;
     ::db::SegmentationSolver _solver;
     llvm::DenseMap<Value, bool> _constantColumns;
     llvm::SmallSetVector<Operation*, 8> _conjunction;

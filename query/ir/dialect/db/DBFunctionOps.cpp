@@ -3,7 +3,6 @@
 #include "llvm/ADT/STLExtras.h"
 
 #include "DBColumnChecks.h"
-#include "DBRowCosts.h"
 #include "DBSpeculation.h"
 #include "BoundEntityIDs.h"
 
@@ -139,34 +138,34 @@ Speculation::Speculatability Split::getSpeculatability() {
     return speculatableWhen(readsAString && splitsOnStrings);
 }
 
-double Labels::getRowCost() {
-    return STORAGE_READ_ROW_COST + CONTAINER_BUILD_ROW_COST;
+double Labels::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost + costModel._containerBuildRowCost;
 }
 
-double EdgeType::getRowCost() {
-    return STORAGE_READ_ROW_COST;
+double EdgeType::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
 }
 
-double Keys::getRowCost() {
-    return STORAGE_READ_ROW_COST + CONTAINER_BUILD_ROW_COST;
+double Keys::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost + costModel._containerBuildRowCost;
 }
 
-double PropertyMap::getRowCost() {
-    return STORAGE_READ_ROW_COST + CONTAINER_BUILD_ROW_COST;
+double PropertyMap::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost + costModel._containerBuildRowCost;
 }
 
-double StartNode::getRowCost() {
-    return STORAGE_READ_ROW_COST;
+double StartNode::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
 }
 
-double EndNode::getRowCost() {
-    return STORAGE_READ_ROW_COST;
+double EndNode::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
 }
 
-double CosineSimilarity::getRowCost() {
-    return VECTOR_FUNCTION_ROW_COST;
+double CosineSimilarity::getRowCost(const CostModelSettings& costModel) {
+    return costModel._vectorFunctionRowCost;
 }
 
-double EuclideanDistance::getRowCost() {
-    return VECTOR_FUNCTION_ROW_COST;
+double EuclideanDistance::getRowCost(const CostModelSettings& costModel) {
+    return costModel._vectorFunctionRowCost;
 }

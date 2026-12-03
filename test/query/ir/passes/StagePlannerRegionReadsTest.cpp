@@ -8,6 +8,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "DBCostModelSettings.h"
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBStagePlanner.h"
@@ -50,7 +51,8 @@ protected:
         };
 
         const mlir::db::DBWrittenOrder writtenOrder;
-        mlir::db::DBStagePlanner planner(&writtenOrder);
+        const mlir::db::CostModelSettings costModel;
+        mlir::db::DBStagePlanner planner(&writtenOrder, costModel);
 
         return planner.plan(filters.front(), selectivityOf, stages);
     }

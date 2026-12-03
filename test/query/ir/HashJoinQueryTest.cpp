@@ -159,7 +159,7 @@ void HashJoinQueryTest::generate(std::string_view query,
     analyzer.analyze();
 
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext passContext {._estimation = &estimation, ._hashJoinMode = mode};
+    const mlir::db::DBPassContext passContext {._estimation = &estimation, ._settings = {._hashJoinMode = mode}};
     DBProgramGenerator generator(&module, nullptr, passContext);
     generator.generate(&ast);
 }
