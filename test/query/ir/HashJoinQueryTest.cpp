@@ -14,6 +14,7 @@
 #include "views/GraphView.h"
 
 #include "CypherAST.h"
+#include "CardinalityEstimation.h"
 #include "CypherAnalyzer.h"
 #include "CypherParser.h"
 
@@ -157,7 +158,8 @@ void HashJoinQueryTest::generate(std::string_view query,
     CypherAnalyzer analyzer(&ast, view);
     analyzer.analyze();
 
-    const mlir::db::DBPassContext passContext {&view, forcesJoin, true};
+    const CardinalityEstimation estimation(view);
+    const mlir::db::DBPassContext passContext {&estimation, forcesJoin, true};
     DBProgramGenerator generator(&module, nullptr, passContext);
     generator.generate(&ast);
 }

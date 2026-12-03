@@ -25,6 +25,7 @@
 #include "writers/DataPartBuilder.h"
 #include "writers/MetadataBuilder.h"
 
+#include "CardinalityEstimation.h"
 #include "CypherAnalyzer.h"
 #include "CypherAST.h"
 #include "CypherParser.h"
@@ -83,12 +84,12 @@ protected:
         ASSERT_TRUE(submitResult);
     }
 
-    void generate(std::string_view query, const mlir::db::DBPassContext& context, std::string& program) {
+    void generate(std::string_view query, const GraphView& view, const mlir::db::DBPassContext& context, std::string& program) {
         CypherAST ast(nullptr, query);
         CypherParser parser(&ast);
         parser.parse(query);
 
-        CypherAnalyzer analyzer(&ast, *context._view);
+        CypherAnalyzer analyzer(&ast, view);
         analyzer.analyze();
 
         mlir::MLIRContext mlirContext;
@@ -113,10 +114,11 @@ protected:
         const FrozenCommitTx transaction = _graph->openTransaction();
         const GraphReader reader = transaction.readGraph();
         const GraphView view = reader.getView();
-        const mlir::db::DBPassContext context {&view, false, true};
+        const CardinalityEstimation estimation(view);
+        const mlir::db::DBPassContext context {&estimation, false, true};
 
         std::string program;
-        generate(query, context, program);
+        generate(query, view, context, program);
 
         return program.find("db.hash_join") != std::string::npos;
     }

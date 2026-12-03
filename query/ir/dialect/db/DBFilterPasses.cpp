@@ -481,7 +481,7 @@ struct StageFilterConjuncts : public impl::StageFilterConjunctsBase<StageFilterC
     }
 
     void runOnOperation() override {
-        if (!_context->_view) {
+        if (!_context->_estimation) {
             return;
         }
 
@@ -513,7 +513,7 @@ struct StageFilterConjuncts : public impl::StageFilterConjunctsBase<StageFilterC
             writtenOrder.build(root);
         }
 
-        const RowEstimator estimator(*_context->_view);
+        const RowEstimator estimator(*_context->_estimation);
         WalkKnowledge knowledge;
         root->walk([&estimator, &knowledge](Operation* op) {
             const std::optional<double> seeded = estimateSourceRows(op, estimator, knowledge);
