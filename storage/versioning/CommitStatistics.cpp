@@ -42,6 +42,15 @@ LabelSetHandle findNodeLabelSet(DataPartSpan parts, NodeID nodeID) {
     return part.nodes().getNodeLabelSet(nodeID);
 }
 
+size_t sumMatchingCounts(const LabelSetIndexer<size_t>& counts, const LabelSetHandle& labels) {
+    size_t sum = 0;
+    for (auto labelSetIt = counts.matchIterate(labels); labelSetIt.isValid(); labelSetIt.next()) {
+        sum += labelSetIt.getValue();
+    }
+
+    return sum;
+}
+
 }
 
 CommitStatistics::CommitStatistics()
@@ -51,12 +60,33 @@ CommitStatistics::CommitStatistics()
 CommitStatistics::~CommitStatistics() {
 }
 
+size_t CommitStatistics::countNodes(DataPartSpan parts, const Tombstones& tombstones, const LabelSetHandle& labels) {
+    std::scoped_lock lock(_mutex);
+    sumNodeCountsIfStale(parts, tombstones);
+
+    return sumMatchingCounts(_nodeCounts, labels);
+}
+
+size_t CommitStatistics::countOutEdges(DataPartSpan parts, const Tombstones& tombstones, const LabelSetHandle& labels) {
+    std::scoped_lock lock(_mutex);
+    sumEdgeStatisticsIfStale(parts, tombstones);
+
+    return sumMatchingCounts(_outEdgeCounts, labels);
+}
+
+size_t CommitStatistics::countInEdges(DataPartSpan parts, const Tombstones& tombstones, const LabelSetHandle& labels) {
+    std::scoped_lock lock(_mutex);
+    sumEdgeStatisticsIfStale(parts, tombstones);
+
+    return sumMatchingCounts(_inEdgeCounts, labels);
+}
+
 size_t CommitStatistics::countEdges(DataPartSpan parts,
                                    const Tombstones& tombstones,
                                    const LabelSetHandle& source,
                                    const LabelSetHandle& target) {
     std::scoped_lock lock(_mutex);
-    sumIfStale(parts, tombstones);
+    sumEdgeStatisticsIfStale(parts, tombstones);
 
     return _edgeCounts.countEdges(source, target);
 }
@@ -67,7 +97,7 @@ size_t CommitStatistics::countEdges(DataPartSpan parts,
                                    EdgeTypeID edgeType,
                                    const LabelSetHandle& target) {
     std::scoped_lock lock(_mutex);
-    sumIfStale(parts, tombstones);
+    sumEdgeStatisticsIfStale(parts, tombstones);
 
     return _edgeCounts.countEdges(source, edgeType, target);
 }
@@ -78,15 +108,44 @@ size_t CommitStatistics::sumDegreeProducts(DataPartSpan parts,
                                            const DegreeSelection& first,
                                            const DegreeSelection& second) {
     std::scoped_lock lock(_mutex);
-    sumIfStale(parts, tombstones);
+    sumEdgeStatisticsIfStale(parts, tombstones);
 
     return _degreeProducts.sumProducts(labels, first, second);
 }
 
-void CommitStatistics::sumIfStale(DataPartSpan parts, const Tombstones& tombstones) {
+void CommitStatistics::sumNodeCountsIfStale(DataPartSpan parts, const Tombstones& tombstones) {
+    const size_t deletedNodeCount = tombstones.numNodes();
+    const bool isCurrent = _areNodeCountsSummed
+                        && _nodeCountsDatapartCount == parts.size()
+                        && _deletedNodeCount == deletedNodeCount;
+    if (isCurrent) {
+        return;
+    }
+
+    _nodeCounts.clear();
+    for (const WeakArc<DataPart>& part : parts) {
+        const NodeContainer& nodes = part->nodes();
+        for (const auto& [labelSet, range] : nodes.getLabelSetIndexer()) {
+            _nodeCounts[labelSet] += range._count;
+        }
+    }
+
+    for (const NodeID nodeID : tombstones.nodeTombstones()) {
+        size_t& count = _nodeCounts[findNodeLabelSet(parts, nodeID)];
+        bioassert(count != 0, "Subtracting a node the counts do not hold");
+
+        count--;
+    }
+
+    _nodeCountsDatapartCount = parts.size();
+    _deletedNodeCount = deletedNodeCount;
+    _areNodeCountsSummed = true;
+}
+
+void CommitStatistics::sumEdgeStatisticsIfStale(DataPartSpan parts, const Tombstones& tombstones) {
     const size_t deletedEdgeCount = tombstones.numEdges();
-    const bool isCurrent = _isSummed
-                        && _datapartCount == parts.size()
+    const bool isCurrent = _areEdgeStatisticsSummed
+                        && _edgeStatisticsDatapartCount == parts.size()
                         && _deletedEdgeCount == deletedEdgeCount;
     if (isCurrent) {
         return;
@@ -120,7 +179,18 @@ void CommitStatistics::sumIfStale(DataPartSpan parts, const Tombstones& tombston
 
     _edgeCounts.subtract(deleted);
 
-    _datapartCount = parts.size();
+    sumEndpointCounts();
+
+    _edgeStatisticsDatapartCount = parts.size();
     _deletedEdgeCount = deletedEdgeCount;
-    _isSummed = true;
+    _areEdgeStatisticsSummed = true;
+}
+
+void CommitStatistics::sumEndpointCounts() {
+    _outEdgeCounts.clear();
+    _inEdgeCounts.clear();
+    for (const EdgeCount& count : _edgeCounts.getCounts()) {
+        _outEdgeCounts[count._sourceLabelSet] += count._count;
+        _inEdgeCounts[count._targetLabelSet] += count._count;
+    }
 }

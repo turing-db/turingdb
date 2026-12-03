@@ -33,17 +33,6 @@ void visitMatchingNodeRanges(DataPartSpan parts, const LabelSetHandle& labelset,
     }
 }
 
-size_t countIndexedEdges(const LabelSetIndexer<EdgeIndexer::EdgeSpans>& indexer, const LabelSetHandle& labelset) {
-    size_t count = 0;
-    for (auto labelsetIt = indexer.matchIterate(labelset); labelsetIt.isValid(); labelsetIt.next()) {
-        for (const EdgeIndexer::EdgeSpan& span : labelsetIt.getValue()) {
-            count += span.size();
-        }
-    }
-
-    return count;
-}
-
 // The matched entries of one part that stand for a live node: those whose node is neither
 // deleted nor held by an entry of a newer part. The excluded entries are found from the
 // smaller side: each matched entry checked against the exclusions, or each exclusion
@@ -204,26 +193,6 @@ size_t GraphReader::getNodeCountMatchingLabelset(const LabelSetHandle& labelset)
     }
 
     return count - deletedCount;
-}
-
-size_t GraphReader::getOutEdgeCountMatchingLabelset(const LabelSetHandle& labelset) const {
-    size_t count = 0;
-    for (const auto& part : _view.dataparts()) {
-        const EdgeIndexer& indexer = part->edgeIndexer();
-        count += countIndexedEdges(indexer.getOutsByLabelSet(), labelset);
-    }
-
-    return count;
-}
-
-size_t GraphReader::getInEdgeCountMatchingLabelset(const LabelSetHandle& labelset) const {
-    size_t count = 0;
-    for (const auto& part : _view.dataparts()) {
-        const EdgeIndexer& indexer = part->edgeIndexer();
-        count += countIndexedEdges(indexer.getInsByLabelSet(), labelset);
-    }
-
-    return count;
 }
 
 size_t GraphReader::getEdgeCount(const LabelSetHandle& source, const LabelSetHandle& target) const {
