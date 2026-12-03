@@ -27,7 +27,7 @@ protected:
         runQuery(query, joined);
 
         StringRowSink product;
-        runQuery(query, product, /*forcesJoin=*/false);
+        runQuery(query, product, mlir::db::HashJoinMode::NEVER);
 
         Rows joinedRows = joined.getRows();
         Rows productRows = product.getRows();
