@@ -229,6 +229,35 @@ TEST_F(PathTargetIndexTest, batchesSixtyFourTargetsPerWord) {
     expectMatchesTheReference(view, targets, PathExplorationDir::FORWARD, {}, 3);
 }
 
+// A walk bound to the same ends chunk after chunk reuses the index the first chunk built
+TEST_F(PathTargetIndexTest, knowsTheWalkItWasBuiltFor) {
+    const FrozenCommitTx transaction = _graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+    const GraphView& view = reader.getView();
+
+    const std::vector<NodeID> targets {NodeID(_hubGraph._target)};
+    const std::vector<NodeID> others {NodeID(0), NodeID(_hubGraph._target)};
+    const std::vector<EdgeTypeID> typeA {_hubGraph._typeA};
+
+    PathTargetIndex index;
+    EXPECT_FALSE(index.isBuiltFor(targets, PathExplorationDir::FORWARD, {}, 3));
+
+    index.build(view, targets, PathExplorationDir::FORWARD, {}, 3);
+    EXPECT_TRUE(index.isBuiltFor(targets, PathExplorationDir::FORWARD, {}, 3));
+
+    EXPECT_FALSE(index.isBuiltFor(others, PathExplorationDir::FORWARD, {}, 3));
+    EXPECT_FALSE(index.isBuiltFor(targets, PathExplorationDir::BACKWARD, {}, 3));
+    EXPECT_FALSE(index.isBuiltFor(targets, PathExplorationDir::FORWARD, typeA, 3));
+    EXPECT_FALSE(index.isBuiltFor(targets, PathExplorationDir::FORWARD, {}, 4));
+
+    index.build(view, others, PathExplorationDir::FORWARD, {}, 3);
+    EXPECT_FALSE(index.isBuiltFor(targets, PathExplorationDir::FORWARD, {}, 3));
+    EXPECT_TRUE(index.isBuiltFor(others, PathExplorationDir::FORWARD, {}, 3));
+
+    index.buildSet(view, others, PathExplorationDir::FORWARD, {}, 3);
+    EXPECT_FALSE(index.isBuiltFor(others, PathExplorationDir::FORWARD, {}, 3));
+}
+
 TEST_F(PathTargetIndexTest, unindexedTargetsPruneNothing) {
     const FrozenCommitTx transaction = _graph->openTransaction();
     const GraphReader reader = transaction.readGraph();

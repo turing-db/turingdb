@@ -243,7 +243,24 @@ void PathTargetIndex::build(const GraphView& view,
         buildBatch(parts, targets.subspan(first, count), direction, edgeTypes, edgeTombstones, maxHops, batch);
     }
 
+    _builtTargets.assign(targets.begin(), targets.end());
+    _builtEdgeTypes.assign(edgeTypes.begin(), edgeTypes.end());
+    _builtDirection = direction;
+    _builtMaxHops = maxHops;
+
     _built = true;
+}
+
+bool PathTargetIndex::isBuiltFor(std::span<const NodeID> targets,
+                                 PathExplorationDir direction,
+                                 std::span<const EdgeTypeID> edgeTypes,
+                                 uint64_t maxHops) const {
+    return _built
+        && !_builtTargets.empty()
+        && direction == _builtDirection
+        && maxHops == _builtMaxHops
+        && std::ranges::equal(edgeTypes, _builtEdgeTypes)
+        && std::ranges::equal(targets, _builtTargets);
 }
 
 // The two layouts of a set cost the same search; the smaller one is the faster to probe at
@@ -278,6 +295,7 @@ void PathTargetIndex::buildSet(const GraphView& view,
     _handles.clear();
     _batches.clear();
     _set.clear();
+    _builtTargets.clear();
 
     if (plan._sparse) {
         const Tombstones& tombstones = view.tombstones();
