@@ -1,10 +1,12 @@
 #pragma once
 
 #include <stddef.h>
+#include <string.h>
 
 #include <concepts>
 #include <memory>
 #include <optional>
+#include <type_traits>
 
 #include "buffers/StringBuffer.h"
 #include "columns/ColumnOperatorDispatcher.h"
@@ -118,22 +120,54 @@ public:
         }
     }
 
+    // A row holding the very view an earlier row of the run held shares that row's copy: a
+    // hop or a filter repeats a row's views, and nothing they point into changes meanwhile
     template <typename ColumnType>
     void ownRows(ColumnType* column, size_t firstRow) {
         const size_t rowCount = column->size();
+
         if constexpr (ColumnType::IS_NULLABLE) {
-            auto& rowValues = column->getValues();
+            auto& values = column->getValues();
+            OwnedRun<std::remove_cvref_t<decltype(values[0])>> run;
+
             for (size_t row = firstRow; row < rowCount; row++) {
                 if (column->isValid(row)) {
-                    rowValues[row] = own(rowValues[row]);
+                    values[row] = run.own(*this, values[row]);
                 }
             }
         } else {
+            auto& rowValues = column->getRaw();
+            OwnedRun<std::remove_cvref_t<decltype(rowValues[0])>> run;
+
             for (size_t row = firstRow; row < rowCount; row++) {
-                ownRow(column, row);
+                rowValues[row] = run.own(*this, rowValues[row]);
             }
         }
     }
+
+    // The copy of the last view owned, which the next row reuses when it holds the same view.
+    // Every view is a span or a pointer, so two equal in every byte are one value in one place.
+    template <typename ElementType>
+    class OwnedRun {
+    public:
+        ElementType own(NLValueStore& store, const ElementType& view) {
+            static_assert(std::is_trivially_copyable_v<ElementType>);
+
+            const bool repeats = _owned && std::memcmp(&_source, &view, sizeof(ElementType)) == 0;
+            if (!repeats) {
+                _source = view;
+                _copy = store.ownElement(view);
+                _owned = true;
+            }
+
+            return _copy;
+        }
+
+    private:
+        ElementType _source {};
+        ElementType _copy {};
+        bool _owned {false};
+    };
 
     // The values copied in since the last clear
     size_t getValueCount() const { return _valueCount; }

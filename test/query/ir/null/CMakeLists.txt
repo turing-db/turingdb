@@ -100,6 +100,9 @@ add_ir_tests(test_query_ir_nullable_unary_predicate NullableUnaryPredicateTest.c
 target_include_directories(test_query_ir_nullable_unary_predicate PRIVATE ${CMAKE_SOURCE_DIR}/test/storage)
 
 add_ir_tests(test_query_ir_owned_nullable_append OwnedNullableAppendTest.cpp)
+
+# An accumulator copies a view the rows of a chunk repeat once.
+add_ir_tests(test_query_ir_owned_repeated_view OwnedRepeatedViewTest.cpp)
 target_include_directories(test_query_ir_owned_nullable_append PRIVATE ${CMAKE_SOURCE_DIR}/test/storage)
 
 add_turing_test(test_query_ir_nullable_writer_mask NullableWriterMaskTest.cpp)
