@@ -87,6 +87,8 @@ add_ir_tests(test_query_ir_planner_change PlannerChangeTest.cpp)
 add_ir_tests(test_query_ir_planner_report PlannerReportTest.cpp)
 add_ir_tests(test_query_ir_planner_remarks PlannerRemarksTest.cpp)
 
+add_ir_tests(test_query_ir_db_pass_selection DBPassSelectionTest.cpp)
+
 add_ir_tests(test_query_ir_insertion_ordered_map InsertionOrderedMapTest.cpp)
 add_ir_tests(test_query_ir_vector_index_dimension_verifier VectorIndexDimensionVerifierTest.cpp)
 

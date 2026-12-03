@@ -2,7 +2,9 @@
 
 #include <stddef.h>
 #include <chrono>
+#include <span>
 #include <string>
+#include <vector>
 
 #include "mlir/Pass/PassInstrumentation.h"
 
@@ -18,10 +20,12 @@ namespace mlir::db {
 struct DBPassContext;
 
 // The position counts from firstPosition, so a pass that EXPLAIN runs in a pass manager of
-// its own reports its place in the full pipeline.
+// its own reports its place in the full pipeline. A pass manager running a selection of the
+// pipeline gives the positions of its passes, the i-th pass it runs being at positions[i].
 class DBPlannerInstrumentation : public PassInstrumentation {
 public:
     DBPlannerInstrumentation(const DBPassContext* context, size_t firstPosition);
+    DBPlannerInstrumentation(const DBPassContext* context, std::span<const size_t> positions);
     ~DBPlannerInstrumentation() override;
 
     void restart();
@@ -45,7 +49,9 @@ private:
     DBStructuralHash _hashAfter;
     std::chrono::steady_clock::time_point _startTime;
     std::string _moduleAfter;
+    std::vector<size_t> _positions;
 
+    size_t positionOfCurrentPass() const;
     bool isTrackingChanges() const;
     void endPass(Operation* op);
 };

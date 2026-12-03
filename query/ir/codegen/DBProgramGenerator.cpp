@@ -429,10 +429,10 @@ void DBProgramGenerator::runPasses() {
     if (explainsPasses()) {
         runExplainedPasses();
     } else if (_passPipeline) {
-        _passPipeline->run(*_module, _passContext);
+        _passPipeline->run(*_module, _passContext, _passSelection);
     } else {
         DBPassPipeline passPipeline(_mlirCtxt);
-        passPipeline.run(*_module, _passContext);
+        passPipeline.run(*_module, _passContext, _passSelection);
     }
 }
 

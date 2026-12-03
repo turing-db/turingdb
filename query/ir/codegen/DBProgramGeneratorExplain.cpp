@@ -121,6 +121,10 @@ void DBProgramGenerator::runExplainedPasses() {
     DBPassPipeline::fillPassNames(pipelinePasses);
 
     for (size_t passIndex = 0; passIndex < pipelinePasses.size(); passIndex++) {
+        if (!_passSelection.isSelected(passIndex)) {
+            continue;
+        }
+
         std::unique_ptr<mlir::Pass> pass = DBPassPipeline::createPass(passIndex, &_passContext);
         const std::string_view passName = pipelinePasses[passIndex];
         const size_t run = passRunNumber(pipelinePasses, passIndex);

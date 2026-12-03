@@ -18,6 +18,7 @@
 #include "mlir/IR/Value.h"
 
 #include "DBOps.h"
+#include "DBPassSelection.h"
 #include "DBPasses.h"
 #include "DBTypes.h"
 #include "expr/CaseExpr.h"
@@ -161,6 +162,7 @@ public:
     ~DBProgramGenerator();
 
     void setPassPipeline(DBPassPipeline* passPipeline) { _passPipeline = passPipeline; }
+    void setPassSelection(const DBPassSelection& selection) { _passSelection = selection; }
 
     void generate(const CypherAST* ast);
 
@@ -176,6 +178,7 @@ private:
     ExplainReport* _explain {nullptr};
     mlir::db::DBPassContext _passContext;
     DBPassPipeline* _passPipeline {nullptr};
+    DBPassSelection _passSelection;
 
     // How many query parts have had their dependency graph dumped, which numbers the
     // graphs a multi-part query reports

@@ -84,6 +84,12 @@ DBPlannerInstrumentation::DBPlannerInstrumentation(const DBPassContext* context,
 {
 }
 
+DBPlannerInstrumentation::DBPlannerInstrumentation(const DBPassContext* context, std::span<const size_t> positions)
+    : _context(context),
+    _positions(positions.begin(), positions.end())
+{
+}
+
 DBPlannerInstrumentation::~DBPlannerInstrumentation() {
 }
 
@@ -96,7 +102,7 @@ void DBPlannerInstrumentation::runBeforePass(Pass* pass, Operation* op) {
     if (observer) {
         const llvm::StringRef passName = pass->getArgument();
         _pass = {
-            ._position = _position,
+            ._position = positionOfCurrentPass(),
             ._name = std::string_view(passName.data(), passName.size()),
             ._module = op,
         };
@@ -118,6 +124,15 @@ void DBPlannerInstrumentation::runAfterPass(Pass* pass, Operation* op) {
 
 void DBPlannerInstrumentation::runAfterPassFailed(Pass* pass, Operation* op) {
     endPass(op);
+}
+
+size_t DBPlannerInstrumentation::positionOfCurrentPass() const {
+    if (_positions.empty()) {
+        return _position;
+    }
+
+    bioassert(_position < _positions.size(), "A selection runs more passes than it has positions");
+    return _positions[_position];
 }
 
 bool DBPlannerInstrumentation::isTrackingChanges() const {
