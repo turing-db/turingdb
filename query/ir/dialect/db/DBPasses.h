@@ -16,14 +16,19 @@ namespace mlir::db {
 #define GEN_PASS_REGISTRATION
 #include "DBPasses.h.inc"
 
+enum class HashJoinMode {
+    COST_BASED,
+    ALWAYS,
+    NEVER,
+};
+
 // What a pass reads from outside the IR. _estimation answers the graph's counts; with none,
-// fuse_hash_join fuses every match and stage_filter_conjuncts splits no filter. _forcesHashJoin
-// and clearing _usesHashJoin are the v2 planner's two overrides. _hasPendingWrites tells
-// count_from_metadata that the query sees writes the graph's counts leave out.
+// COST_BASED fuse_hash_join fuses every match and stage_filter_conjuncts splits no filter.
+// ALWAYS fuses every match whatever it estimates, and NEVER fuses none, with a graph or without.
+// _hasPendingWrites tells count_from_metadata that the query sees writes the graph's counts leave out.
 struct DBPassContext {
     const ::db::CardinalityEstimation* _estimation {nullptr};
-    bool _forcesHashJoin {false};
-    bool _usesHashJoin {true};
+    HashJoinMode _hashJoinMode {HashJoinMode::COST_BASED};
     bool _hasPendingWrites {false};
 };
 
