@@ -289,6 +289,156 @@ TEST_F(RegionOpsInRowConesTest, joinsOnACaseKey) {
     EXPECT_EQ(countOps<mlir::db::CrossProduct>(*module), 0u);
 }
 
+// MATCH (a:Person) MATCH (b) WHERE b = a AND CASE WHEN a.hasPhD THEN a.isFrench ELSE false END
+// RETURN a, b
+const char* const wholeScanBoundBesideACase = R"mlir(
+func.func @main() {
+  %p:2 = db.cross_product factor {
+    %a = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+    db.yield %a : !db.column<!storage.node_id>
+  } factor {
+    %b = db.scan_nodes() : !db.column<!storage.node_id>
+    db.yield %b : !db.column<!storage.node_id>
+  }
+  %same = db.eq %p#1, %p#0 : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
+  %no = db.constant(false)
+  %case = db.lazy_case({%p#0}) {
+  ^bb0(%aIn: !db.column<!storage.node_id>):
+    %phd = db.get_node_properties(%aIn, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+    db.case_yield %phd : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%aIn: !db.column<!storage.node_id>):
+    %french = db.get_node_properties(%aIn, "isFrench") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+    db.case_yield %french : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%aIn: !db.column<!storage.node_id>):
+    db.case_yield %no : !db.column<i1>
+  } : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %mask = db.and %same, %case : (!db.column<!storage.bool>, !db.column<!storage.nullable<i1>>) -> !db.column<!storage.bool>
+  %af, %bf = db.filter(%mask, {%p#0, %p#1}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%af, %bf) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// The fetch takes the equality and rebuilds the CASE over the fetched rows
+TEST_F(RegionOpsInRowConesTest, fetchesTheNodesAnEqualityBindsBesideACase) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(wholeScanBoundBesideACase);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createFuseFetchNodes()));
+
+    EXPECT_EQ(countOps<mlir::db::FetchNodes>(*module), 1u);
+    EXPECT_EQ(countOps<mlir::db::ScanNodes>(*module), 0u);
+    EXPECT_EQ(countOps<mlir::db::LazyCase>(*module), 1u);
+}
+
+// MATCH (a)-[:KNOWS_WELL]->(b) WHERE CASE WHEN b.hasPhD THEN b.isFrench ELSE false END RETURN a, b
+const char* const typedHopBesideACase = R"mlir(
+func.func @main() {
+  %a = db.scan_nodes() : !db.column<!storage.node_id>
+  %s, %e, %et, %t = db.get_out_edges(%a, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %knows = db.check_edge_type_constraint(%et, ["KNOWS_WELL"]) : (!db.column<!storage.edge_type_id>) -> !db.column<!storage.bool>
+  %no = db.constant(false)
+  %case = db.lazy_case({%t}) {
+  ^bb0(%tIn: !db.column<!storage.node_id>):
+    %phd = db.get_node_properties(%tIn, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+    db.case_yield %phd : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%tIn: !db.column<!storage.node_id>):
+    %french = db.get_node_properties(%tIn, "isFrench") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+    db.case_yield %french : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%tIn: !db.column<!storage.node_id>):
+    db.case_yield %no : !db.column<i1>
+  } : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %mask = db.and %knows, %case : (!db.column<!storage.bool>, !db.column<!storage.nullable<i1>>) -> !db.column<!storage.bool>
+  %sf, %ef, %etf, %tf = db.filter(%mask, {%s, %e, %et, %t}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  db.output(%sf, %tf) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(RegionOpsInRowConesTest, fusesATypedHopWhoseTargetACaseReads) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(typedHopBesideACase);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createFuseEdgesByType()));
+
+    EXPECT_EQ(countOps<mlir::db::GetOutEdgesByType>(*module), 1u);
+    EXPECT_EQ(countOps<mlir::db::GetOutEdges>(*module), 0u);
+}
+
+// MATCH (a)-[:KNOWS_WELL]->(b) WHERE any(y IN [30, 32] WHERE y = b.age) RETURN a, b, with the
+// predicate's body reading b from above it
+const char* const typedHopBesideAListPredicateReadingTheTarget = R"mlir(
+func.func @main() {
+  %a = db.scan_nodes() : !db.column<!storage.node_id>
+  %s, %e, %et, %t = db.get_out_edges(%a, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %knows = db.check_edge_type_constraint(%et, ["KNOWS_WELL"]) : (!db.column<!storage.edge_type_id>) -> !db.column<!storage.bool>
+  %ys = db.constant([30, 32])
+  %ok = db.list_predicate(%ys, {}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
+    %age = db.get_node_properties(%t, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %eq = db.eq %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %eq : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
+  %mask = db.and %knows, %ok : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>
+  %sf, %ef, %etf, %tf = db.filter(%mask, {%s, %e, %et, %t}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  db.output(%sf, %tf) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// The predicate is rebuilt over the target of the typed hop
+TEST_F(RegionOpsInRowConesTest, fusesATypedHopWhoseTargetAListPredicateReadsFromAbove) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(typedHopBesideAListPredicateReadingTheTarget);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createFuseEdgesByType()));
+
+    llvm::SmallVector<mlir::db::GetOutEdgesByType> hops = collect<mlir::db::GetOutEdgesByType>(*module);
+    ASSERT_EQ(hops.size(), 1u);
+    EXPECT_EQ(countOps<mlir::db::GetOutEdges>(*module), 0u);
+
+    llvm::SmallVector<mlir::db::GetNodeProperties> ages = collect<mlir::db::GetNodeProperties>(*module);
+    ASSERT_EQ(ages.size(), 1u);
+    EXPECT_EQ(ages.front().getInputNodes().getDefiningOp(), hops.front().getOperation());
+}
+
+// MATCH (n) WHERE n.age = 32 AND coalesce(n.isFrench, false) RETURN n
+const char* const propertyEqualityBesideACoalesce = R"mlir(
+func.func @main() {
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %age = db.get_node_properties(%n, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %k = db.constant(32 : i64)
+  %thirtyTwo = db.eq %age, %k : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
+  %french = db.get_node_properties(%n, "isFrench") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %frenchOrNot = db.coalesce({%french}) {
+  ^bb0(%frenchIn: !db.column<!storage.nullable<i1>>):
+    db.case_yield %frenchIn : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%frenchIn: !db.column<!storage.nullable<i1>>):
+    %no = db.constant(false)
+    db.case_yield %no : !db.column<i1>
+  } : (!db.column<!storage.nullable<i1>>) -> !db.column<!storage.nullable<i1>>
+  %mask = db.and %thirtyTwo, %frenchOrNot : (!db.column<!storage.bool>, !db.column<!storage.nullable<i1>>) -> !db.column<!storage.bool>
+  %nf = db.filter(%mask, {%n}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%nf) : !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(RegionOpsInRowConesTest, fusesAPropertyEqualityAndRebuildsTheCoalesceOverTheFusedScan) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(propertyEqualityBesideACoalesce);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createFuseScanByPropertyValue()));
+
+    llvm::SmallVector<mlir::db::ScanNodesByPropertyValue> scans = collect<mlir::db::ScanNodesByPropertyValue>(*module);
+    ASSERT_EQ(scans.size(), 1u);
+    EXPECT_EQ(countOps<mlir::db::ScanNodes>(*module), 0u);
+
+    llvm::SmallVector<mlir::db::Coalesce> coalesces = collect<mlir::db::Coalesce>(*module);
+    ASSERT_EQ(coalesces.size(), 1u);
+}
+
 // MATCH (a:Person), (b:Interest) UNWIND [y IN [1, 2] | a.age] AS x RETURN x, a, b, with the
 // comprehension's body reading a from above it
 const char* const unwindOfAComprehensionReadingOneFactor = R"mlir(
