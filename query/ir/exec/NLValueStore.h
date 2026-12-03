@@ -10,6 +10,8 @@
 
 #include "buffers/StringBuffer.h"
 #include "columns/ColumnOperatorDispatcher.h"
+#include "columns/ColumnOptVector.h"
+#include "columns/ColumnVector.h"
 #include "columns/InternalKind.h"
 #include "list/EncodedList.h"
 #include "list/ListContainer.h"
@@ -67,6 +69,31 @@ void dispatchViewColumn(const Column* column, Handler&& handler) {
 
     Visitor visitor(handler);
     ColumnSingleDispatcher<InternalKind::Types::Tuple, Visitor>::dispatch(column, visitor);
+}
+
+// Whether a row of a column of views holds the very view the row before it holds, or is null
+// as that row is. Every view is a span or a pointer, so two equal in every byte are one value.
+template <typename Element>
+bool repeatsRowBefore(const ColumnVector<Element>& column, size_t row) {
+    static_assert(std::is_trivially_copyable_v<Element>);
+
+    const auto& rows = column.getRaw();
+    return std::memcmp(&rows[row], &rows[row - 1], sizeof(Element)) == 0;
+}
+
+template <typename Element>
+bool repeatsRowBefore(const ColumnOptVector<Element>& column, size_t row) {
+    static_assert(std::is_trivially_copyable_v<Element>);
+
+    const bool valid = column.isValid(row);
+    if (valid != column.isValid(row - 1)) {
+        return false;
+    } else if (!valid) {
+        return true;
+    }
+
+    const auto& values = column.getValues();
+    return std::memcmp(&values[row], &values[row - 1], sizeof(Element)) == 0;
 }
 
 // Owns the copies of the values an op keeps past the step that built them. A string, list,

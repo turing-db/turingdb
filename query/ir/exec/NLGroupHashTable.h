@@ -5,15 +5,21 @@
 
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <functional>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
 #include "NLSerializedKey.h"
 #include "NLValueStore.h"
 #include "columns/ColumnVector.h"
+
+#include "StringHasher.h"
 
 namespace db {
 
@@ -258,6 +264,27 @@ private:
     size_t _nullGroup {NLGroupAssignment::NO_GROUP};
 };
 
+// The values a key column has taken, numbered in the order they first appear: a row's key holds
+// the number of its value rather than its bytes, and a row holding the very view the row before
+// it holds is not serialized again
+class NLNumberedKey {
+public:
+    explicit NLNumberedKey(NLKeyAppendFunction keyAppend);
+    ~NLNumberedKey();
+
+    void number(const Column* column, size_t rowCount);
+    uint64_t getNumber(size_t row) const { return _rowNumbers[row]; }
+    void clear();
+
+private:
+    NLKeyAppendFunction _keyAppend {nullptr};
+    std::unordered_map<std::string, uint64_t, StringHasher, std::equal_to<>> _numbers;
+    NLSerializedKey _valueBytes;
+    std::vector<uint64_t> _rowNumbers;
+
+    uint64_t numberOf(const Column* column, size_t row);
+};
+
 // The table of keys no other table holds - a list, a map, a cell, a string beside another key -
 // ClickHouse's serialized: a row's key is serialized column by column into bytes.
 class NLSerializedGroupHashTable {
@@ -267,13 +294,14 @@ public:
 
     NLGroupHashTableKind getKind() const { return NLGroupHashTableKind::Serialized; }
 
-    void addKeyAppend(NLKeyAppendFunction keyAppend) { _keyAppends.push_back(keyAppend); }
+    void addKey(const NLGroupHashKey& key);
 
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
 
 private:
     std::vector<NLKeyAppendFunction> _keyAppends;
+    std::vector<std::unique_ptr<NLNumberedKey>> _numberedKeys;
     NLByteKeyCells _cells;
     NLSerializedKey _rowKey;
 };

@@ -10,6 +10,8 @@
 
 #include "NLKeyHash.h"
 
+#include "Overloaded.h"
+
 using namespace db;
 
 namespace {
@@ -434,14 +436,91 @@ NLSerializedGroupHashTable::NLSerializedGroupHashTable() {
 NLSerializedGroupHashTable::~NLSerializedGroupHashTable() {
 }
 
+NLNumberedKey::NLNumberedKey(NLKeyAppendFunction keyAppend)
+    : _keyAppend(keyAppend)
+{
+}
+
+NLNumberedKey::~NLNumberedKey() {
+}
+
+void NLNumberedKey::number(const Column* column, size_t rowCount) {
+    _rowNumbers.resize(rowCount);
+
+    bool holdsViews = false;
+    const auto numberViews = [&]<typename ViewColumn>(const ViewColumn* viewColumn) {
+        holdsViews = true;
+
+        for (size_t row = 0; row < rowCount; row++) {
+            if (row > 0 && repeatsRowBefore(*viewColumn, row)) {
+                _rowNumbers[row] = _rowNumbers[row - 1];
+            } else {
+                _rowNumbers[row] = numberOf(column, row);
+            }
+        }
+    };
+
+    dispatchViewColumn(column, Overloaded {
+        [&]<typename Element>(const ColumnVector<Element>* viewColumn) { numberViews(viewColumn); },
+        [&]<typename Element>(const ColumnOptVector<Element>* viewColumn) { numberViews(viewColumn); },
+    });
+
+    if (!holdsViews) {
+        for (size_t row = 0; row < rowCount; row++) {
+            _rowNumbers[row] = numberOf(column, row);
+        }
+    }
+}
+
+uint64_t NLNumberedKey::numberOf(const Column* column, size_t row) {
+    _valueBytes.clear();
+    _keyAppend(column, row, _valueBytes);
+
+    const std::string_view bytes = _valueBytes.getBytes();
+    const auto numberIt = _numbers.find(bytes);
+    if (numberIt != _numbers.end()) {
+        return numberIt->second;
+    }
+
+    const uint64_t number = _numbers.size();
+    _numbers.emplace(bytes, number);
+
+    return number;
+}
+
+void NLNumberedKey::clear() {
+    _numbers.clear();
+}
+
+void NLSerializedGroupHashTable::addKey(const NLGroupHashKey& key) {
+    _keyAppends.push_back(key._keyAppend);
+
+    if (key._shape == NLGroupKeyShape::Fixed) {
+        _numberedKeys.emplace_back();
+    } else {
+        _numberedKeys.push_back(std::make_unique<NLNumberedKey>(key._keyAppend));
+    }
+}
+
 void NLSerializedGroupHashTable::assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment) {
     const size_t rowCount = assignment.getRowCount();
     const size_t keyCount = _keyAppends.size();
 
+    for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
+        if (_numberedKeys[keyIndex]) {
+            _numberedKeys[keyIndex]->number(keyColumns[keyIndex], rowCount);
+        }
+    }
+
     for (size_t row = 0; row < rowCount; row++) {
         _rowKey.clear();
         for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
-            _keyAppends[keyIndex](keyColumns[keyIndex], row, _rowKey);
+            if (const NLNumberedKey* numberedKey = _numberedKeys[keyIndex].get()) {
+                const uint64_t number = numberedKey->getNumber(row);
+                _rowKey.append(reinterpret_cast<const char*>(&number), sizeof(number));
+            } else {
+                _keyAppends[keyIndex](keyColumns[keyIndex], row, _rowKey);
+            }
         }
 
         assignment.setGroup(row, _cells.findOrCreateGroup(_rowKey.getBytes(), row, assignment));
@@ -450,6 +529,12 @@ void NLSerializedGroupHashTable::assign(std::span<const Column* const> keyColumn
 
 void NLSerializedGroupHashTable::clear() {
     _cells.clear();
+
+    for (const std::unique_ptr<NLNumberedKey>& numberedKey : _numberedKeys) {
+        if (numberedKey) {
+            numberedKey->clear();
+        }
+    }
 }
 
 NLGroupHashTable::NLGroupHashTable() {
@@ -507,7 +592,7 @@ void NLGroupHashTable::chooseTable() {
         NLSerializedGroupHashTable& table = _table.emplace<NLSerializedGroupHashTable>();
 
         for (const NLGroupHashKey& key : _keys) {
-            table.addKeyAppend(key._keyAppend);
+            table.addKey(key);
         }
     }
 }

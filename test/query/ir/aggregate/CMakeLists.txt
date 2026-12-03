@@ -221,3 +221,6 @@ add_turing_test(test_query_ir_nullable_aggregate_kernels NullableAggregateKernel
 target_include_directories(test_query_ir_nullable_aggregate_kernels PRIVATE ${IR_TEST_DIR})
 
 add_ir_tests(test_query_ir_nullable_string_group_table NullableStringGroupTableTest.cpp)
+
+# A list or map grouping key is grouped by its number among the values it took.
+add_turing_test(test_query_ir_group_by_numbered_key GroupByNumberedKeyTest.cpp)
