@@ -198,3 +198,6 @@ add_call_v3_test(test_query_ir_zero_maximum_hops ZeroMaximumHopsTest.cpp)
 add_call_v3_test(test_query_ir_quantified_hop_element_region QuantifiedHopElementRegionTest.cpp)
 
 add_call_v3_test(test_query_ir_quantified_hop_pattern_comprehension QuantifiedHopPatternComprehensionTest.cpp)
+
+# A walk whose every hop lands on an end walks no distance index.
+add_turing_test(test_query_ir_explore_every_hop_ends ExploreEveryHopEndsTest.cpp)
