@@ -7,6 +7,10 @@
 // with the default collides with list/ListBuffer.h in any TU that includes both.
 #include "list/ListBuffer.h"
 
+namespace fs {
+class Path;
+}
+
 namespace db {
 
 class CommitWriteBuffer;
@@ -29,6 +33,7 @@ public:
     StringBuffer* getStringBuffer() const { return _stringBuffer; }
     const CommitWriteBuffer* getWriteBuffer() const { return _writeBuffer; }
     size_t getFirstQueryNode() const { return _firstQueryNode; }
+    const fs::Path* getDataDir() const { return _dataDir; }
 
     void setGraph(Graph* graph) { _graph = graph; }
     void setGraphView(const GraphView* graphView) { _graphView = graphView; }
@@ -39,6 +44,7 @@ public:
     void setStringBuffer(StringBuffer* stringBuffer) { _stringBuffer = stringBuffer; }
     void setWriteBuffer(const CommitWriteBuffer* writeBuffer) { _writeBuffer = writeBuffer; }
     void setFirstQueryNode(size_t firstQueryNode) { _firstQueryNode = firstQueryNode; }
+    void setDataDir(const fs::Path* dataDir) { _dataDir = dataDir; }
 
 private:
     Graph* _graph {nullptr};
@@ -50,6 +56,7 @@ private:
     StringBuffer* _stringBuffer {nullptr};
     const CommitWriteBuffer* _writeBuffer {nullptr};
     size_t _firstQueryNode {0};
+    const fs::Path* _dataDir {nullptr};
 };
 
 }

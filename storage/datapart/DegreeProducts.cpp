@@ -395,3 +395,24 @@ size_t DegreeProductIndex::sumProducts(const LabelSetHandle& labels,
 
     return sum;
 }
+
+void DegreeProductIndex::getProducts(std::vector<DegreeProduct>& products) const {
+    products.clear();
+
+    for (const LabelSetEntries& labelSet : _labelSets) {
+        const size_t begin = products.size();
+        for (size_t index = labelSet._begin; index < labelSet._end; index++) {
+            const Entry& entry = _entries[index];
+            if (keyOf(entry._first) <= keyOf(entry._second)) {
+                products.push_back(DegreeProduct {
+                    ._labelSet = labelSet._labelSet,
+                    ._first = entry._first,
+                    ._second = entry._second,
+                    ._sum = entry._sum,
+                });
+            }
+        }
+
+        std::ranges::sort(std::span(products).subspan(begin), std::less<ProductTriple> {}, tripleOf);
+    }
+}

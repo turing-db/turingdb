@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mutex>
+#include <vector>
 
 #include "datapart/DataPartSpan.h"
 #include "datapart/DegreeProducts.h"
@@ -10,6 +11,18 @@
 namespace db {
 
 class Tombstones;
+
+struct LabelSetCount {
+    LabelSetHandle _labelSet;
+    size_t _count {0};
+};
+
+// What a commit's statistics hold, apart from what they derive from it
+struct CommitStatisticsCounts {
+    std::vector<LabelSetCount> _nodeCounts;
+    std::vector<EdgeCount> _edgeCounts;
+    std::vector<DegreeProduct> _degreeProducts;
+};
 
 // The statistics of a commit: the node counts per label set, the edge counts and the degree
 // products of its parts summed, the nodes and edges its tombstones delete taken out of the
@@ -46,6 +59,12 @@ public:
                              const LabelSetHandle& labels,
                              const DegreeSelection& first,
                              const DegreeSelection& second);
+
+    void getCounts(DataPartSpan parts, const Tombstones& tombstones, CommitStatisticsCounts& counts);
+
+    // Takes @param counts as the sums of no part and no tombstone, for statistics read off
+    // a file with no graph beside them
+    void load(const CommitStatisticsCounts& counts);
 
 private:
     std::mutex _mutex;
