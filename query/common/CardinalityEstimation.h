@@ -6,6 +6,8 @@
 #include "metadata/LabelSet.h"
 #include "datapart/DegreeProducts.h"
 
+#include "CardinalityOverrides.h"
+
 namespace db {
 
 class CardinalityEstimation {
@@ -19,6 +21,8 @@ public:
     static constexpr size_t MAX_LIMIT_FOR_VHJ_HEURISTIC = 10000;
 
     explicit CardinalityEstimation(GraphView graphView);
+    CardinalityEstimation(GraphView graphView, const CardinalityOverrides& overrides);
+    CardinalityEstimation(GraphView graphView, const CardinalityOverrides&& overrides) = delete;
 
     const GraphMetadata& getMetadata() const { return _graphView.metadata(); }
 
@@ -50,5 +54,12 @@ public:
 
 private:
     GraphView _graphView;
+    const CardinalityOverrides* _overrides {nullptr};
+
+    bool findNodeOverride(const LabelSet& labels, size_t& count) const;
+    bool findEdgeOverride(const LabelSet& source,
+                          std::optional<EdgeTypeID> edgeType,
+                          const LabelSet& target,
+                          size_t& count) const;
 };
 }
