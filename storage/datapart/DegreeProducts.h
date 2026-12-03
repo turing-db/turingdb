@@ -88,6 +88,10 @@ public:
                        const DegreeSelection& first,
                        const DegreeSelection& second) const;
 
+    // The products the index was built from, added up per triple, in the order of
+    // DegreeProducts
+    void getProducts(std::vector<DegreeProduct>& products) const;
+
 private:
     struct Entry {
         TypedDegree _first;

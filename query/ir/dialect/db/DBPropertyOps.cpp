@@ -2,8 +2,6 @@
 
 #include "llvm/ADT/STLExtras.h"
 
-#include "DBRowCosts.h"
-
 using namespace mlir;
 using namespace mlir::db;
 
@@ -45,18 +43,18 @@ LogicalResult CheckEdgeTypeConstraint::verify() {
     return verifyEdgeTypesNotEmpty(getOperation(), getEdgeTypes());
 }
 
-double GetNodeLabelSet::getRowCost() {
-    return STORAGE_READ_ROW_COST;
+double GetNodeLabelSet::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
 }
 
-double GetEdgeTypes::getRowCost() {
-    return STORAGE_READ_ROW_COST;
+double GetEdgeTypes::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
 }
 
-double GetNodeProperties::getRowCost() {
-    return STORAGE_READ_ROW_COST;
+double GetNodeProperties::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
 }
 
-double GetEdgeProperties::getRowCost() {
-    return STORAGE_READ_ROW_COST;
+double GetEdgeProperties::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
 }

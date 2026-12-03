@@ -2,6 +2,7 @@
 
 #include "mlir/Pass/Pass.h"
 
+#include "DBCostModelSettings.h"
 #include "DBDialect.h"
 
 namespace db {
@@ -17,17 +18,29 @@ namespace mlir::db {
 #define GEN_PASS_REGISTRATION
 #include "DBPasses.h.inc"
 
+enum class HashJoinMode {
+    COST_BASED,
+    ALWAYS,
+    NEVER,
+};
+
+// The choices a developer makes for a run of the planner, as opposed to the facts the engine
+// supplies. ALWAYS fuses every match whatever it estimates, and NEVER fuses none, with a graph
+// or without.
+struct PlannerSettings {
+    HashJoinMode _hashJoinMode {HashJoinMode::COST_BASED};
+    CostModelSettings _costModel;
+};
+
 // What a pass reads from outside the IR. _estimation answers the graph's counts; with none,
-// fuse_hash_join fuses every match and stage_filter_conjuncts splits no filter. _forcesHashJoin
-// and clearing _usesHashJoin are the v2 planner's two overrides. _hasPendingWrites tells
-// count_from_metadata that the query sees writes the graph's counts leave out. _observer
-// hears each pass start and end; a query run with none reports nothing.
+// COST_BASED fuse_hash_join fuses every match and stage_filter_conjuncts splits no filter.
+// _hasPendingWrites tells count_from_metadata that the query sees writes the graph's counts leave out.
+// _observer hears each pass start and end; a query run with none reports nothing.
 struct DBPassContext {
     const ::db::CardinalityEstimation* _estimation {nullptr};
-    bool _forcesHashJoin {false};
-    bool _usesHashJoin {true};
     bool _hasPendingWrites {false};
     ::db::PlannerObserver* _observer {nullptr};
+    PlannerSettings _settings;
 };
 
 std::unique_ptr<Pass> createFuseScanEdgesByEndpointLabel(const DBPassContext* context);

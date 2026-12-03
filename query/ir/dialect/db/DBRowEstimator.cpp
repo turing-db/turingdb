@@ -13,10 +13,6 @@ using namespace mlir::db;
 
 namespace {
 
-// What the db level puts on rows it cannot count - the figure the v2 planner reads a
-// yielded item at.
-constexpr size_t uncountableRows = 10;
-
 std::optional<int64_t> literalInteger(Value value) {
     ConstantOp constant = value.getDefiningOp<ConstantOp>();
     const IntegerAttr integer = constant ? dyn_cast<IntegerAttr>(constant.getValue()) : IntegerAttr();
@@ -29,11 +25,11 @@ std::optional<int64_t> literalInteger(Value value) {
 
 // A list bound when the query runs has a length no statistic of the graph measures, so it
 // reads at the figure an uncountable source does
-double estimateListedEntities(size_t literalCount, mlir::OperandRange boundIDs) {
+double estimateListedEntities(size_t literalCount, mlir::OperandRange boundIDs, const CostModelSettings& costModel) {
     double listed = static_cast<double>(literalCount);
     for (const Value bound : boundIDs) {
         const bool listsIDs = isa<storage::ListType>(::db::declaredColumnElement(bound));
-        listed += listsIDs ? static_cast<double>(uncountableRows) : 1.0;
+        listed += listsIDs ? costModel._uncountableRows : 1.0;
     }
 
     return listed;
@@ -44,8 +40,8 @@ struct RegionRows {
     bool _countedASource {false};
 };
 
-double estimateRegionRows(const RegionRows& region) {
-    return region._countedASource ? region._rows : static_cast<double>(uncountableRows);
+double estimateRegionRows(const RegionRows& region, const CostModelSettings& costModel) {
+    return region._countedASource ? region._rows : costModel._uncountableRows;
 }
 
 bool fusesIntoScanByPropertyValue(FilterOp filter, Value start, const SeedPattern& pattern) {
@@ -127,10 +123,10 @@ size_t mlir::db::estimateIndexedEdges(ArrayAttr labelNames,
     return estimation.estimateOutEdgeCount(labels);
 }
 
-double mlir::db::estimateUnwoundRows(Unwind unwind) {
+double mlir::db::estimateUnwoundRows(Unwind unwind, const CostModelSettings& costModel) {
     Range range = unwind.getSource().getDefiningOp<Range>();
     if (!range) {
-        return static_cast<double>(uncountableRows);
+        return costModel._uncountableRows;
     }
 
     const Value stepColumn = range.getStep();
@@ -140,7 +136,7 @@ double mlir::db::estimateUnwoundRows(Unwind unwind) {
 
     const bool countsLiterals = start && end && step && *step != 0;
     if (!countsLiterals) {
-        return static_cast<double>(uncountableRows);
+        return costModel._uncountableRows;
     }
 
     const double steps = (static_cast<double>(*end) - static_cast<double>(*start)) / static_cast<double>(*step);
@@ -216,9 +212,10 @@ void WalkKnowledge::handOn(Value rowSource, Value column) {
     }
 }
 
-RowEstimator::RowEstimator(const ::db::CardinalityEstimation& estimation)
+RowEstimator::RowEstimator(const ::db::CardinalityEstimation& estimation, const CostModelSettings& costModel)
     : _metadata(estimation.getMetadata()),
     _estimation(estimation),
+    _costModel(costModel),
     _nodeCount(static_cast<double>(_estimation.estimateNodeCount(::db::LabelSet {}))),
     _edgeCount(static_cast<double>(_estimation.estimateEdgeCount()))
 {
@@ -658,14 +655,14 @@ double RowEstimator::keepTyped(CheckEdgeTypeConstraint check,
     return kept;
 }
 
-double RowEstimator::getEqualityShare(double distinctValues) {
-    return distinctValues >= 1 ? 1 / distinctValues : 1 / DEFAULT_DISTINCT_VALUES;
+double RowEstimator::getEqualityShare(double distinctValues) const {
+    return distinctValues >= 1 ? 1 / distinctValues : 1 / _costModel._defaultDistinctValues;
 }
 
-double RowEstimator::getPropertyDistinctValues(Type element, double nodes) {
+double RowEstimator::getPropertyDistinctValues(Type element, double nodes) const {
     const bool isBoolean = element && (isa<storage::BoolType>(element) || element.isInteger(1));
 
-    return isBoolean ? BOOLEAN_DISTINCT_VALUES : std::min(DEFAULT_DISTINCT_VALUES, nodes);
+    return isBoolean ? _costModel._booleanDistinctValues : std::min(_costModel._defaultDistinctValues, nodes);
 }
 
 double RowEstimator::getDistinctValues(Value side, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
@@ -695,12 +692,12 @@ double RowEstimator::getMembershipSelectivity(InOp membership, llvm::function_re
     ConstantOp constant = membership.getRhs().getDefiningOp<ConstantOp>();
     const ArrayAttr elements = constant ? dyn_cast<ArrayAttr>(constant.getValue()) : ArrayAttr();
     if (!elements) {
-        return MEMBERSHIP_SELECTIVITY_CEILING;
+        return _costModel._membershipSelectivityCeiling;
     }
 
     const double elementShare = getEqualityShare(getDistinctValues(membership.getLhs(), nodeOf, knowledge));
 
-    return std::min(MEMBERSHIP_SELECTIVITY_CEILING, elementShare * static_cast<double>(elements.size()));
+    return std::min(_costModel._membershipSelectivityCeiling, elementShare * static_cast<double>(elements.size()));
 }
 
 double RowEstimator::getLeafSelectivity(Value predicate, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
@@ -711,7 +708,7 @@ double RowEstimator::getLeafSelectivity(Value predicate, llvm::function_ref<Valu
     } else if (NeqOp inequality = dyn_cast_or_null<NeqOp>(def)) {
         return 1 - getEqualitySelectivity(inequality.getLhs(), inequality.getRhs(), nodeOf, knowledge);
     } else if (isa_and_nonnull<GtOp, LtOp, GteOp, LteOp>(def)) {
-        return RANGE_SELECTIVITY;
+        return _costModel._rangeSelectivity;
     } else if (InOp membership = dyn_cast_or_null<InOp>(def)) {
         return getMembershipSelectivity(membership, nodeOf, knowledge);
     } else if (CheckEdgeTypeConstraint typeCheck = dyn_cast_or_null<CheckEdgeTypeConstraint>(def)) {
@@ -725,9 +722,9 @@ double RowEstimator::getLeafSelectivity(Value predicate, llvm::function_ref<Valu
 
 std::optional<double> mlir::db::estimateSourceRows(Operation* op, const RowEstimator& estimator, WalkKnowledge& knowledge) {
     if (ConstScanNodes constScan = dyn_cast<ConstScanNodes>(op)) {
-        return estimateListedEntities(constScan.getNodeIDs().size(), constScan.getBoundIDs());
+        return estimateListedEntities(constScan.getNodeIDs().size(), constScan.getBoundIDs(), estimator.getCostModel());
     } else if (ConstScanEdges constScan = dyn_cast<ConstScanEdges>(op)) {
-        const double listed = estimateListedEntities(constScan.getEdgeIDs().size(), constScan.getBoundIDs());
+        const double listed = estimateListedEntities(constScan.getEdgeIDs().size(), constScan.getBoundIDs(), estimator.getCostModel());
         return constScan.getUndirected() ? 2 * listed : listed;
     } else if (UnwindConst unwind = dyn_cast<UnwindConst>(op)) {
         return static_cast<double>(unwind.getElements().size());
@@ -748,7 +745,7 @@ std::optional<double> mlir::db::estimateSourceRows(Operation* op, const RowEstim
 
 std::optional<double> mlir::db::estimateRowMultiplier(Operation* op, const RowEstimator& estimator, WalkKnowledge& knowledge) {
     if (Unwind unwind = dyn_cast<Unwind>(op)) {
-        return estimateUnwoundRows(unwind);
+        return estimateUnwoundRows(unwind, estimator.getCostModel());
     } else if (!isEdgeHop(op)) {
         return std::nullopt;
     }
@@ -757,6 +754,8 @@ std::optional<double> mlir::db::estimateRowMultiplier(Operation* op, const RowEs
 }
 
 double mlir::db::estimateFactorRows(Region& factor, const RowEstimator& estimator) {
+    const CostModelSettings& costModel = estimator.getCostModel();
+
     llvm::DenseMap<Region*, RegionRows> regionRows;
     WalkKnowledge knowledge;
 
@@ -767,8 +766,8 @@ double mlir::db::estimateFactorRows(Region& factor, const RowEstimator& estimato
     const auto countRows = [&](Operation* op) {
         RegionRows nested;
         if (HashJoin join = dyn_cast<HashJoin>(op)) {
-            const double leftRows = estimateRegionRows(regionRows.lookup(&join.getLeftFactor()));
-            const double rightRows = estimateRegionRows(regionRows.lookup(&join.getRightFactor()));
+            const double leftRows = estimateRegionRows(regionRows.lookup(&join.getLeftFactor()), costModel);
+            const double rightRows = estimateRegionRows(regionRows.lookup(&join.getRightFactor()), costModel);
             nested = RegionRows {std::min(leftRows, rightRows), true};
         } else {
             for (Region& region : op->getRegions()) {
@@ -811,7 +810,7 @@ double mlir::db::estimateFactorRows(Region& factor, const RowEstimator& estimato
         knowledge.handOn(op);
     });
 
-    return estimateRegionRows(regionRows.lookup(&factor));
+    return estimateRegionRows(regionRows.lookup(&factor), costModel);
 }
 
 double mlir::db::estimateWalkCost(const SeedPattern& pattern,
@@ -883,8 +882,9 @@ double mlir::db::estimateWalkCost(const SeedPattern& pattern,
             case WalkEvent::Kind::Join: {
                 const JoinConjunct& join = *event._join;
                 if (join._equatesKeys) {
-                    const double patternKeys = std::min(DEFAULT_DISTINCT_VALUES, crossedPatternRows);
-                    const double otherKeys = std::min(DEFAULT_DISTINCT_VALUES, joins->_crossedRows);
+                    const double defaultDistinctValues = estimator.getCostModel()._defaultDistinctValues;
+                    const double patternKeys = std::min(defaultDistinctValues, crossedPatternRows);
+                    const double otherKeys = std::min(defaultDistinctValues, joins->_crossedRows);
                     rows /= std::max({patternKeys, otherKeys, 1.0});
                 } else {
                     rows *= estimator.getSelectivity(join._conjunct, nodeOf, knowledge);

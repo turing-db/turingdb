@@ -5,6 +5,7 @@
 
 #include "DBPlannerInstrumentation.h"
 
+#include "DBPassSelection.h"
 #include "FatalException.h"
 
 using namespace db;
@@ -99,13 +100,38 @@ DBPassPipeline::DBPassPipeline(mlir::MLIRContext* context)
 DBPassPipeline::~DBPassPipeline() {
 }
 
-void DBPassPipeline::run(mlir::ModuleOp module, const mlir::db::DBPassContext& passContext) {
+void DBPassPipeline::run(mlir::ModuleOp module,
+                         const mlir::db::DBPassContext& passContext,
+                         const DBPassSelection& selection) {
+    if (selection.selectsEveryPass()) {
+        _instrumentation->restart();
+        runPassManager(_passManager, module, passContext);
+    } else {
+        mlir::PassManager passManager(_passManager.getContext());
+        passManager.enableVerifier(false);
+
+        std::vector<size_t> positions;
+        for (size_t position = 0; position < DB_PASS_COUNT; position++) {
+            if (selection.isSelected(position)) {
+                passManager.addPass(dbPassPipeline[position](&_passContext));
+                positions.push_back(position);
+            }
+        }
+
+        passManager.addInstrumentation(std::make_unique<mlir::db::DBPlannerInstrumentation>(&_passContext, positions));
+
+        runPassManager(passManager, module, passContext);
+    }
+}
+
+void DBPassPipeline::runPassManager(mlir::PassManager& passManager,
+                                    mlir::ModuleOp module,
+                                    const mlir::db::DBPassContext& passContext) {
     _passContext = passContext;
-    _instrumentation->restart();
 
     mlir::LogicalResult result = mlir::failure();
     try {
-        result = _passManager.run(module);
+        result = passManager.run(module);
     } catch (...) {
         _passContext = mlir::db::DBPassContext {};
         throw;
@@ -116,6 +142,10 @@ void DBPassPipeline::run(mlir::ModuleOp module, const mlir::db::DBPassContext& p
     if (mlir::failed(result)) {
         throw FatalException("DB pass pipeline failed");
     }
+}
+
+size_t DBPassPipeline::getPassCount() {
+    return DB_PASS_COUNT;
 }
 
 void DBPassPipeline::fillPassNames(std::vector<std::string_view>& passNames) {

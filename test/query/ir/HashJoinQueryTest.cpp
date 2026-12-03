@@ -54,7 +54,7 @@ void HashJoinQueryTest::dbModule(std::string_view query, mlir::OwningOpRef<mlir:
     const GraphView view = reader.getView();
 
     module = mlir::ModuleOp::create(mlir::UnknownLoc::get(&_context));
-    generate(query, view, module.get(), true);
+    generate(query, view, module.get(), mlir::db::HashJoinMode::ALWAYS);
 }
 
 void HashJoinQueryTest::dbProgram(std::string_view query, std::string& program) {
@@ -70,7 +70,7 @@ void HashJoinQueryTest::nlProgram(std::string_view query, std::string& program) 
     const GraphView view = reader.getView();
 
     mlir::OwningOpRef<mlir::ModuleOp> module = mlir::ModuleOp::create(mlir::UnknownLoc::get(&_context));
-    generate(query, view, module.get(), true);
+    generate(query, view, module.get(), mlir::db::HashJoinMode::ALWAYS);
 
     mlir::OwningOpRef<mlir::ModuleOp> nlModule = mlir::ModuleOp::create(mlir::UnknownLoc::get(&_context));
     lower(view, module.get(), nlModule.get());
@@ -78,13 +78,13 @@ void HashJoinQueryTest::nlProgram(std::string_view query, std::string& program) 
     render(nlModule.get(), program);
 }
 
-void HashJoinQueryTest::runQuery(std::string_view query, StringRowSink& sink, bool forcesJoin) {
+void HashJoinQueryTest::runQuery(std::string_view query, StringRowSink& sink, mlir::db::HashJoinMode mode) {
     const FrozenCommitTx transaction = _graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
 
     mlir::OwningOpRef<mlir::ModuleOp> module = mlir::ModuleOp::create(mlir::UnknownLoc::get(&_context));
-    generate(query, view, module.get(), forcesJoin);
+    generate(query, view, module.get(), mode);
 
     mlir::OwningOpRef<mlir::ModuleOp> nlModule = mlir::ModuleOp::create(mlir::UnknownLoc::get(&_context));
     lower(view, module.get(), nlModule.get());
@@ -136,7 +136,7 @@ void HashJoinQueryTest::expectJoinedRows(std::string_view query, const Rows& exp
     EXPECT_EQ(joinedRows, sortedExpected) << "query: " << query;
 
     StringRowSink product;
-    runQuery(query, product, false);
+    runQuery(query, product, mlir::db::HashJoinMode::NEVER);
     Rows productRows;
     product.sortedRows(productRows);
     EXPECT_EQ(productRows, sortedExpected) << "query: " << query;
@@ -149,7 +149,7 @@ bool HashJoinQueryTest::contains(std::string_view text, std::string_view part) {
 void HashJoinQueryTest::generate(std::string_view query,
                                  const GraphView& view,
                                  mlir::ModuleOp module,
-                                 bool forcesJoin) {
+                                 mlir::db::HashJoinMode mode) {
     CypherAST ast(&_procedures, query);
 
     CypherParser parser(&ast);
@@ -159,7 +159,7 @@ void HashJoinQueryTest::generate(std::string_view query,
     analyzer.analyze();
 
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext passContext {&estimation, forcesJoin, true};
+    const mlir::db::DBPassContext passContext {._estimation = &estimation, ._settings = {._hashJoinMode = mode}};
     DBProgramGenerator generator(&module, nullptr, passContext);
     generator.generate(&ast);
 }

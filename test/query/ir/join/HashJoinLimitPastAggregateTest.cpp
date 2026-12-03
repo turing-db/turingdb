@@ -115,7 +115,7 @@ protected:
         const GraphReader reader = transaction.readGraph();
         const GraphView view = reader.getView();
         const CardinalityEstimation estimation(view);
-        const mlir::db::DBPassContext context {&estimation, false, true};
+        const mlir::db::DBPassContext context {._estimation = &estimation};
 
         std::string program;
         generate(query, view, context, program);

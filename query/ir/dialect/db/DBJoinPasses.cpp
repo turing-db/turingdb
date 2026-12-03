@@ -228,15 +228,10 @@ std::optional<uint64_t> limitOverTheCut(const EqualityCross& match) {
 // Whether the cut is better left as the product it stands as. The join reads its build
 // side whole before emitting a row and indexes every key it holds, which a small product
 // - or a small limit over a large one - never repays, so the shape alone does not settle
-// which form to run: this is the v2 planner's verdict (ReadStmtGenerator::
-// shouldPlaceValueHashJoin), answered by the same CardinalityEstimation over the node
-// counts of each side's labels.
-bool prefersTheProduct(const EqualityCross& match, const DBPassContext& context) {
-    if (context._forcesHashJoin) {
-        return false;
-    } else if (!context._usesHashJoin) {
-        return true;
-    } else if (!context._estimation) {
+// which form to run: this is the v2 planner's verdict, over the node counts of each side's
+// labels.
+bool costsLessAsTheProduct(const EqualityCross& match, const DBPassContext& context) {
+    if (!context._estimation) {
         return false;
     }
 
@@ -251,7 +246,40 @@ bool prefersTheProduct(const EqualityCross& match, const DBPassContext& context)
     keySideLabels(match._left, 0, metadata, leftLabels);
     keySideLabels(match._right, leftFactorColumns, metadata, rightLabels);
 
-    return estimation.shouldPreferCartesian(leftLabels, rightLabels, limitOverTheCut(match));
+    const CostModelSettings& costModel = context._settings._costModel;
+    const size_t leftCount = estimation.estimateNodeCount(leftLabels);
+    const size_t rightCount = estimation.estimateNodeCount(rightLabels);
+
+    // leftCount * rightCount < T iff leftCount < ceil(T / rightCount), which cannot overflow
+    const size_t threshold = costModel._smallCartesianThreshold;
+    if (rightCount == 0 || leftCount < (threshold + rightCount - 1) / rightCount) {
+        return true;
+    }
+
+    const std::optional<uint64_t> limit = limitOverTheCut(match);
+    const bool hasSmallLimit = limit.has_value() && *limit <= costModel._maxLimitForValueHashJoinHeuristic;
+    if (hasSmallLimit) {
+        const size_t largerSide = std::max(leftCount, rightCount);
+        return largerSide > *limit * costModel._valueHashJoinLimitRatio;
+    }
+
+    return false;
+}
+
+bool prefersTheProduct(const EqualityCross& match, const DBPassContext& context) {
+    switch (context._settings._hashJoinMode) {
+        case HashJoinMode::ALWAYS:
+            return false;
+        break;
+        case HashJoinMode::NEVER:
+            return true;
+        break;
+        case HashJoinMode::COST_BASED:
+            return costsLessAsTheProduct(match, context);
+        break;
+    }
+
+    return false;
 }
 
 // Which way round the two sides go into the join, whose right factor is the built one. The
@@ -273,7 +301,7 @@ bool buildsTheLeftFactor(const EqualityCross& match, const DBPassContext& contex
         return rightHoldsAProduct && !leftHoldsAProduct;
     }
 
-    const RowEstimator estimator(*context._estimation);
+    const RowEstimator estimator(*context._estimation, context._settings._costModel);
 
     return estimateFactorRows(leftFactor, estimator) < estimateFactorRows(rightFactor, estimator);
 }

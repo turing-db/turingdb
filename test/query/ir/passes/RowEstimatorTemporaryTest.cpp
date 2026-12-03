@@ -4,13 +4,17 @@
 
 #include "CardinalityEstimation.h"
 
+#include "DBCostModelSettings.h"
 #include "DBRowEstimator.h"
 
 using namespace db;
 
-static_assert(std::is_constructible_v<mlir::db::RowEstimator, const CardinalityEstimation&>);
-static_assert(!std::is_constructible_v<mlir::db::RowEstimator, CardinalityEstimation&&>);
+using mlir::db::CostModelSettings;
 
-TEST(RowEstimatorTemporaryTest, BindsOnlyAnEstimationThatOutlivesIt) {
+static_assert(std::is_constructible_v<mlir::db::RowEstimator, const CardinalityEstimation&, const CostModelSettings&>);
+static_assert(!std::is_constructible_v<mlir::db::RowEstimator, CardinalityEstimation&&, const CostModelSettings&>);
+static_assert(!std::is_constructible_v<mlir::db::RowEstimator, const CardinalityEstimation&, CostModelSettings&&>);
+
+TEST(RowEstimatorTemporaryTest, BindsOnlyAnEstimationAndSettingsThatOutliveIt) {
     SUCCEED();
 }

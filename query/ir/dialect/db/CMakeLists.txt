@@ -87,6 +87,7 @@ add_mlir_library(turing_db_ir_dbdialect_s
   DBPassUtils.cpp
   DBPathPasses.cpp
   DBPlannerInstrumentation.cpp
+  DBPlannerSettingNames.cpp
   DBPatternWalk.cpp
   DBReadReusePasses.cpp
   DBRerootPasses.cpp
