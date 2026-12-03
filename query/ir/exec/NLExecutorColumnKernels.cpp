@@ -238,8 +238,13 @@ void appendOwnedColumn(const Column* input, Column* buffer, NLValueStore& values
     const size_t firstRow = bufferRaw.size();
     bufferRaw.resize(firstRow + inputRaw.size());
 
+    NLValueStore::OwnedRun<ElementType> run;
+    if (firstRow > 0) {
+        run.continueFrom(bufferRaw[firstRow - 1]);
+    }
+
     for (size_t row = 0; row < inputRaw.size(); row++) {
-        bufferRaw[firstRow + row] = values.ownElement(inputRaw[row]);
+        bufferRaw[firstRow + row] = run.own(values, inputRaw[row]);
     }
 }
 
