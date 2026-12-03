@@ -500,22 +500,45 @@ private:
     // rows into one nl.row_buffer, drained by the loop the rest of the body lowers into
     void lowerUnionResults(mlir::db::Union unionOp);
 
-    // Lowers a WHEN as db.lazy_case is lowered: each condition over the row no earlier
-    // branch was taken for, and each branch in a loop over that row when it is taken
+    // Lowers a WHEN as db.lazy_case is lowered: each condition over the rows no earlier
+    // branch was taken for, and each branch over the rows it is taken for
     void lowerConditional(mlir::db::Conditional conditional);
 
-    // Lowers one branch of a WHEN in a loop over @param taken, the cut mask then the
-    // chunks of @param readColumns
+    // The values @param region reads the rows it is handed through: its arguments where
+    // the WHEN hands it its rows, the columns then the row tag of a branch that takes one,
+    // and @param readColumns themselves where it reads them where they are bound
+    static void collectRegionColumns(mlir::Region& region,
+                                     llvm::ArrayRef<mlir::Value> readColumns,
+                                     llvm::SmallVectorImpl<mlir::Value>& regionColumns);
+
+    // Lowers one branch of a WHEN in a loop over @param taken, the cut mask then the chunks
+    // of @param readColumns: one step over all of its rows when the branch carries its
+    // scope, a step per row otherwise, and no step when no row takes the branch
+    // A WHEN that keeps its input rows hands each result on as the merge of what its
+    // branches computed over the rows they took, as a lazy CASE does: no row is buffered
+    void lowerRowAlignedConditional(mlir::db::Conditional conditional);
+
+    // Lowers a branch of such a WHEN over @param rows, where it stands, and fills
+    // @param values with the chunks it yields behind its row tag
+    void lowerRowAlignedBranch(mlir::Region& branch,
+                               mlir::Value rows,
+                               llvm::ArrayRef<mlir::Value> columns,
+                               llvm::SmallVectorImpl<mlir::Value>& values);
+
     void lowerConditionalBranch(mlir::Region& branch,
+                                bool carriesScope,
                                 llvm::ArrayRef<mlir::Value> readColumns,
                                 llvm::ArrayRef<mlir::Value> taken,
                                 mlir::Value state,
                                 llvm::SmallVectorImpl<mlir::nl::RowCollect>& collects);
 
     // Lowers one branch of a union or a WHEN rooted in @param root, collecting what it
-    // yields into @param state when it yields anything
+    // yields into @param state when it yields anything. @param rows is a chunk of the rows
+    // the branch takes where it runs over all of them at once, and null where the loop
+    // @param root is the body of binds them one at a time
     void lowerCollectedBranch(mlir::Region& branch,
                               mlir::Block* root,
+                              mlir::Value rows,
                               mlir::Value state,
                               llvm::SmallVectorImpl<mlir::nl::RowCollect>& collects);
 

@@ -521,10 +521,32 @@ NLFillNullRowsFn NLTranslator::selectFillNullRowsForChunkType(mlir::Type chunkTy
     return NLExecutor::selectFillNullRows(getNullableChunkKind(chunkType));
 }
 
+bool NLTranslator::isTypedNullableChunk(mlir::Type chunkType) {
+    const mlir::Type element = mlir::cast<nl::ChunkType>(chunkType).getElementType();
+
+    return !isAnyChunk(chunkType) && !holdsItsOwnNull(element);
+}
+
+void NLTranslator::selectCaseRowScatter(mlir::Type resultChunkType, NLCaseData* data) {
+    if (!isTypedNullableChunk(resultChunkType)) {
+        return;
+    }
+
+    const NLChunkKind resultKind = getNullableChunkKind(resultChunkType);
+    data->setRowScatter(NLExecutor::selectCaseResetValid(resultKind), NLExecutor::selectCaseScatterNulls(resultKind));
+}
+
 NLCellWrite NLTranslator::selectCellWriteForChunkType(mlir::Type resultChunkType,
                                                       const Column* value,
                                                       mlir::Type valueChunkType) {
-    if (!isAnyChunk(resultChunkType)) {
+    if (isTypedNullableChunk(resultChunkType)) {
+        return NLCellWrite {
+            ._write = selectCaseWriteForChunkType(resultChunkType, value, valueChunkType),
+            ._scatter = NLExecutor::selectCaseScatter(getNullableChunkKind(resultChunkType),
+                                                      isNullableChunkType(valueChunkType),
+                                                      isUntypedNullChunkType(valueChunkType)),
+        };
+    } else if (!isAnyChunk(resultChunkType)) {
         return NLCellWrite {._write = selectCaseWriteForChunkType(resultChunkType, value, valueChunkType)};
     } else if (isUntypedNullChunkType(valueChunkType)) {
         return NLCellWrite {._write = NLExecutor::selectNullCellWrite()};

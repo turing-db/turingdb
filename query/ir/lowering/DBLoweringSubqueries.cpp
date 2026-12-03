@@ -294,11 +294,12 @@ void DBLowering::lowerSubqueryBody(mlir::db::CallSubquery call,
 
     // A dataflow of its own, rooted in the step so its loops nest inside it - and so its
     // accumulators, hoisted to the root, reset once per step. The caller's root comes back
-    // once the body is lowered; the innermost loop is left as the body set it.
+    // once the body is lowered; the innermost loop is left as the body set it. The rows it
+    // is handed are the rows in flight until it opens a loop of its own.
     mlir::Block* const previousRoot = _rootBlock;
     _rootBlock = stepBlock;
     _innermostLoopBody = nullptr;
-    _innermostCardinality = mlir::Value();
+    _innermostCardinality = inputChunks.empty() ? mlir::Value() : inputChunks.front();
 
     for (mlir::Operation& operation : bodyBlock) {
         mlir::db::SubqueryYield yield = mlir::dyn_cast<mlir::db::SubqueryYield>(operation);

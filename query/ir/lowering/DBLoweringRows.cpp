@@ -113,7 +113,7 @@ void DBLowering::lowerMaterialize(mlir::db::Materialize materialize) {
     const mlir::Value state = _builder.create<nl::RowBuffer>(loc).getState();
 
     setInsertionInto(deepestOwnerBlock(chunks, _rootBlock));
-    _builder.create<nl::RowCollect>(loc, state, chunks);
+    _builder.create<nl::RowCollect>(loc, state, mlir::Value(), chunks);
 
     _valueMap[materialize.getRows()] = state;
 }

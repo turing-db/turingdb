@@ -27,6 +27,11 @@ uint64_t untaggedRow(const ColumnVector<uint64_t>* row) {
 
 }
 
+void NLExecutor::runRowTags(NLExecutionContext* context, NLFunctionData* data) {
+    const NLRowTagsData* rowTags = static_cast<const NLRowTagsData*>(data);
+    extendRowTag(rowTags->getTag(), rowTags->getRows()->size());
+}
+
 void NLExecutor::runRowListsReset(NLExecutionContext* context, NLFunctionData* data) {
     NLRowListsResetData* reset = static_cast<NLRowListsResetData*>(data);
 

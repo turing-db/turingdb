@@ -443,6 +443,8 @@ private:
     // unless a clause of it aggregates, sorts, cuts or dedups the rows, which is when the
     // body has to run one input row at a time instead
     static bool subqueryCarriesRows(const SinglePartQuery* body);
+    // Whether every branch of the body keeps each row paired with the input row it came from
+    static bool bodyCarriesRows(const RegularQuery* body);
 
     // Emits the source op of every LOAD CSV of this part. A load reads no column, so it
     // is generated ahead of the predicates - a pattern constraint reading a field
@@ -618,6 +620,18 @@ private:
     // query, and each WHEN, whose predicates read it
     using BodyScopes = InsertionOrderedMap<const RegularQuery*, BranchScope>;
 
+    // The rows a WHEN carrying its scope runs over: the inputs with the columns holding
+    // them where the WHEN stands, the row tag of an optional CALL around it, the constants,
+    // which a region reads where they are bound, and whether a region holds every input
+    // under a hidden name too
+    struct CarriedRows {
+        llvm::ArrayRef<PublishedColumn> _inputs;
+        llvm::ArrayRef<mlir::Value> _inputColumns;
+        mlir::Value _tag;
+        llvm::ArrayRef<PublishedColumn> _constants;
+        bool _bindsHidden {false};
+    };
+
     static const BranchScope& findBranchScope(const BodyScopes& scopes, const RegularQuery* query);
 
     // The scope a query of a CALL body opens with: the imports it names, read through
@@ -647,6 +661,7 @@ private:
     void generateSubqueryBody(const RegularQuery* body,
                               const BodyScopes& scopes,
                               bool answersRows,
+                              const CarriedRows* carriedRows,
                               llvm::SmallVectorImpl<PublishedColumn>& yielded,
                               CarriedEntities& returnedEntities);
 
@@ -659,8 +674,19 @@ private:
     void generateSubqueryConditional(const ConditionalQuery* conditional,
                                      const BodyScopes& scopes,
                                      bool answersRows,
+                                     const CarriedRows* carriedRows,
                                      llvm::SmallVectorImpl<PublishedColumn>& yielded,
                                      CarriedEntities& returnedEntities);
+
+    // Gives @param block, a region of a WHEN carrying its scope, one argument per column
+    // of @param carriedRows, and fills @param scope with what @param query reads through
+    // them. With @param tagsRows the region is a branch whose rows are handed on: it takes
+    // the row tag as its last argument, bound under a hidden name
+    void bindCarriedRows(const RegularQuery* query,
+                         const CarriedRows& carriedRows,
+                         bool tagsRows,
+                         mlir::Block* block,
+                         BranchScope& scope);
 
     // What the branches build before the db.union or db.conditional holding them exists
     struct SubqueryBranchResults {
@@ -669,6 +695,10 @@ private:
         llvm::SmallVector<mlir::Type> _resultTypes;
         std::vector<std::vector<std::optional<PartScope::WrittenEntity>>> _writtenColumns;
     };
+
+    // Moves the row tag each branch carried to the front of its db.yield, and out of the
+    // columns the branch returns
+    void leadBranchYieldsWithRowTag(SubqueryBranchResults& branchResults);
 
     void rebindSubqueryBranchScope(const BranchScope& scope);
 
@@ -684,9 +714,9 @@ private:
     void appendRedeclaredImports(std::span<const VarDecl* const> redeclared,
                                  llvm::SmallVectorImpl<PublishedColumn>& published) const;
 
-    void generateConditionRegion(const Expr* predicate,
-                                 mlir::Block* bodyBlock,
-                                 std::vector<std::unique_ptr<mlir::Region>>& regions);
+    // Generates @param predicate into @param block, ending it in a db.yield of the
+    // condition, over the rows in flight in @param rowBlock
+    void generateConditionRegion(const Expr* predicate, mlir::Block* block, mlir::Block* rowBlock);
 
     mlir::Block* openSubqueryBranch(SubqueryBranchResults& branchResults);
 

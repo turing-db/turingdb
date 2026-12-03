@@ -409,7 +409,7 @@ def Union : TuringOp<"union", [NoTerminator, DeclareOpInterfaceMethods<ColumnCar
 /**
 * Conditional
 */
-def Conditional : TuringOp<"conditional", []> {
+def Conditional : TuringOp<"conditional", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet"]>]> {
   let summary = "Run the first branch whose condition is true, or the default one";
   let description = [{
     The declarative counterpart of Cypher's WHEN ... THEN ... ELSE. The regions alternate
@@ -419,33 +419,61 @@ def Conditional : TuringOp<"conditional", []> {
     branch before it is taken, and a branch that does not run computes nothing, an
     aggregate in it included.
 
-    It sits in the body of a db.call_subquery, which runs it once per input row, or at
-    the top of a standalone WHEN, where nothing is in flight. Either way a condition holds
-    one row. The regions read the scope around the op the way the branches of a db.union
-    in a CALL body do. A condition ends in a db.yield of one boolean column, and each
-    branch in a db.yield of the same number of columns, which are the op's results;
-    branches that only write yield none:
+    A condition ends in a db.yield of one boolean column, and each branch in a db.yield of
+    the same number of columns, which are the op's results; branches that only write yield
+    none.
 
-      %z = db.conditional ({
-        %c = db.get_node_properties(%pIn, "isFrench") : ...
+    Without `carries_scope` a branch runs once per row, so an aggregate in it covers one
+    input row. The op is then in a body run once per input row, or at the top of a query,
+    it takes no input column, and its regions read the one row they run for where it is
+    bound, as the branches of a db.union in a CALL body do:
+
+      %z = db.conditional()({
+        %c = db.get_node_properties(%pRow, "isFrench") : ...
         db.yield %c : !db.column<none>
       }, {
-        %n = db.get_node_properties(%pIn, "name") : ...
+        %n = db.get_node_properties(%pRow, "name") : ...
         db.yield %n : !db.column<none>
       }, {
         %c = db.constant("other") : !db.column<!storage.string>
         db.yield %c : !db.column<!storage.string>
-      }) : !db.column<none>
+      }) : () -> !db.column<none>
+
+    `carries_scope` says every branch keeps each row it makes paired with the input row
+    it came from, as the body of a db.call_subquery carrying its scope does: each branch
+    then runs once over all the rows its condition picks. `input_columns` are the rows in
+    flight, and every region takes one argument per input column: a condition reads the
+    rows no branch before it took, and a branch the rows its condition picked. A region
+    reads no other column that holds rows.
+
+    A branch whose rows are handed on takes a trailing `!db.column<ui64>` row tag too, as
+    the pattern of a db.optional_match does: the position of each input row, carried
+    through the branch the way any other column is. Its db.yield names the tag as the
+    branch left it, then the columns it returns, so the rows of every branch come out in
+    the order of the input rows they came from, whichever branch each one took.
+
+      %z = db.conditional(%p) carries_scope({
+      ^bb0(%pIn: !db.column<!storage.node_id>):
+        %c = db.get_node_properties(%pIn, "isFrench") : ...
+        db.yield %c : !db.column<none>
+      }, {
+      ^bb0(%pIn: !db.column<!storage.node_id>, %tag: !db.column<ui64>):
+        %s, %e, %et, %k, %tag2 = db.get_out_edges(%pIn, {%tag}) : ...
+        db.yield %tag2, %k : !db.column<ui64>, !db.column<!storage.node_id>
+      }) : (!db.column<!storage.node_id>) -> !db.column<!storage.node_id>
 
     Not Pure: its branches may write to the graph.
   }];
+
+  let arguments = (ins Variadic<Column>:$input_columns, UnitAttr:$carries_scope);
 
   let results = (outs Variadic<Column>:$results);
 
   let regions = (region VariadicRegion<SizedRegion<1>>:$branches);
 
   let assemblyFormat = [{
-    `(` $branches `)` attr-dict (`:` type($results)^)?
+    `(` $input_columns `)` (`carries_scope` $carries_scope^)? `(` $branches `)` attr-dict
+    `:` functional-type($input_columns, results)
   }];
 
   let hasVerifier = 1;
@@ -453,8 +481,29 @@ def Conditional : TuringOp<"conditional", []> {
   // Creates one empty block per region; the caller fills each and ends it with a db.yield
   let skipDefaultBuilders = 1;
   let builders = [
-      OpBuilder<(ins "::mlir::TypeRange":$resultTypes, "size_t":$regionCount)>
+      OpBuilder<(ins "::mlir::TypeRange":$resultTypes, "::mlir::ValueRange":$inputColumns, "size_t":$regionCount, "bool":$carriesScope)>
   ];
+
+  let extraClassDeclaration = [{
+    // Whether each branch takes the row tag of the rows it is handed and yields it back
+    // ahead of its columns: it has input rows, and rows to hand on
+    bool tagsRows() { return !getInputColumns().empty() && getNumResults() > 0; }
+
+    // Whether the op hands on one row per input row, in their order: every row takes a
+    // branch, and every branch yields the row tag it was handed, which an op that drops,
+    // multiplies or reorders rows would have carried into another column
+    bool keepsItsInputRows();
+
+    // The input column every branch yields as result @param resultIndex, as it was handed
+    // it, or a null value when a branch yields anything else there
+    ::mlir::Value getInputHandedBackAs(size_t resultIndex);
+
+    bool isBranch(::mlir::Region& region) {
+        const unsigned regionNumber = region.getRegionNumber();
+
+        return regionNumber % 2 == 1 || regionNumber + 1 == getBranches().size();
+    }
+  }];
 }
 
 def FilterOp : TuringOp<"filter", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>]> {

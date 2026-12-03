@@ -45,6 +45,17 @@ LogicalResult EachRow::inferReturnTypes(MLIRContext* context,
     return success();
 }
 
+LogicalResult AllRows::inferReturnTypes(MLIRContext* context,
+                                        std::optional<Location> location,
+                                        AllRows::Adaptor adaptor,
+                                        SmallVectorImpl<Type>& inferredReturnTypes) {
+    const SmallVector<Type, 8> chunkTypes(adaptor.getColumns().getTypes());
+
+    inferredReturnTypes.push_back(IteratorType::get(context, chunkTypes));
+
+    return success();
+}
+
 // A truncate passes its columns through unchanged - only the row count is cut -
 // so each result keeps its input column's chunk type.
 LogicalResult LimitTruncate::inferReturnTypes(MLIRContext* context,

@@ -98,6 +98,7 @@ private:
         CrossProduct,
         HashJoinProbe,
         EachRow,
+        AllRows,
     };
 
     // Settings of the iterators passed to each for loop
@@ -135,9 +136,9 @@ private:
         llvm::SmallVector<mlir::Value, 4> _crossOuterColumns;
         llvm::SmallVector<mlir::Value, 4> _crossInnerColumns;
 
-        // The step's chunks an EachRow iterator walks one row at a time; empty for the
-        // other kinds.
-        llvm::SmallVector<mlir::Value, 4> _eachRowColumns;
+        // The step's chunks an EachRow iterator walks one row at a time and an AllRows
+        // iterator binds in one step; empty for the other kinds.
+        llvm::SmallVector<mlir::Value, 4> _stepColumns;
 
         // The build side a HashJoinProbe iterator matches against and the probe columns it
         // walks, in db.yield order; null and empty for the other kinds.
@@ -816,6 +817,10 @@ private:
     // per-step statement appending its columns to them
     void translateRowCollect(mlir::nl::RowCollect collect, NLStmtContainer* body);
 
+    // Translate an nl.row_tags: allocate the tag chunk and record the statement numbering
+    // the rows of the step
+    void translateRowTags(mlir::nl::RowTags rowTags, NLStmtContainer* body);
+
     // Translate the nl.for over an nl.row_drain iterator: one loop variable per buffer,
     // gathered from it chunk by chunk
     void translateRowLoop(const IteratorConfig& config,
@@ -988,6 +993,11 @@ private:
     // Used by nl.case.
     static NLCaseResetFn selectCaseResetForChunkType(mlir::Type chunkType);
     static NLCaseFinishFn selectCaseFinishForChunkType(mlir::Type chunkType);
+    // A chunk whose rows are absent through a validity mask: neither tagged cells nor a
+    // column holding its own null. A CASE writes such a result a branch at a time.
+    static bool isTypedNullableChunk(mlir::Type chunkType);
+    static void selectCaseRowScatter(mlir::Type resultChunkType, NLCaseData* data);
+
     static NLCaseWriteFn selectCaseWriteForChunkType(mlir::Type resultChunkType,
                                                      const Column* value,
                                                      mlir::Type valueChunkType);
@@ -1204,6 +1214,13 @@ private:
 
     // One step per row of the config's columns, each a one-row gather out of them
     void translateEachRowLoop(const IteratorConfig& config,
+                              mlir::Block& loopBody,
+                              NLLimitState* limit,
+                              NLStmtContainer* body);
+
+    // One step over the config's columns as they are: each loop variable is the column
+    // it is bound to
+    void translateAllRowsLoop(const IteratorConfig& config,
                               mlir::Block& loopBody,
                               NLLimitState* limit,
                               NLStmtContainer* body);

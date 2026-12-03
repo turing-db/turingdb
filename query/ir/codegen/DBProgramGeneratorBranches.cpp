@@ -79,7 +79,7 @@ void DBProgramGenerator::generateBodyOutput(const RegularQuery* body, const Unio
 
     llvm::SmallVector<PublishedColumn> yielded;
     CarriedEntities returnedEntities;
-    generateSubqueryBody(body, scopes, /*answersRows=*/false, yielded, returnedEntities);
+    generateSubqueryBody(body, scopes, /*answersRows=*/false, /*carriedRows=*/nullptr, yielded, returnedEntities);
 
     const ReturnStmt* returnStmt = body->getFirstSingleQuery()->getReturnStmt();
     if (!returnStmt) {
@@ -146,14 +146,17 @@ void DBProgramGenerator::dedupUnionBranch(mlir::Value distinctSet,
 void DBProgramGenerator::generateSubqueryBody(const RegularQuery* body,
                                               const BodyScopes& scopes,
                                               bool answersRows,
+                                              const CarriedRows* carriedRows,
                                               llvm::SmallVectorImpl<PublishedColumn>& yielded,
                                               CarriedEntities& returnedEntities) {
     if (body->getKind() == QueryCommand::Kind::UNION_QUERY) {
+        bioassert(!carriedRows, "A UNION body runs one input row at a time");
         generateSubqueryUnion(static_cast<const UnionQuery*>(body), scopes, answersRows, yielded, returnedEntities);
     } else {
         generateSubqueryConditional(static_cast<const ConditionalQuery*>(body),
                                     scopes,
                                     answersRows,
+                                    carriedRows,
                                     yielded,
                                     returnedEntities);
     }
@@ -225,6 +228,7 @@ void DBProgramGenerator::generateUnionOverBranches(mlir::Value distinctSet,
 void DBProgramGenerator::generateSubqueryConditional(const ConditionalQuery* conditional,
                                                      const BodyScopes& scopes,
                                                      bool answersRows,
+                                                     const CarriedRows* carriedRows,
                                                      llvm::SmallVectorImpl<PublishedColumn>& yielded,
                                                      CarriedEntities& returnedEntities) {
     const mlir::Location loc = _opBuilder.getUnknownLoc();
@@ -235,31 +239,66 @@ void DBProgramGenerator::generateSubqueryConditional(const ConditionalQuery* con
     std::vector<std::unique_ptr<mlir::Region>> conditionRegions;
     SubqueryBranchResults branchResults;
 
+    const bool tagsRows = carriedRows && !carriedRows->_inputColumns.empty() && conditional->isReturning();
+
     // A condition's region does not dominate its branch's, so the branch rebinds the scope
-    // rather than read a value the condition bound
+    // rather than read a value the condition bound. A WHEN carrying its scope hands each
+    // region the rows in flight as arguments, and the others read the row where it is bound
     for (const ConditionalQuery::Branch& branch : branches) {
         if (const Expr* predicate = branch._condition) {
-            rebindSubqueryBranchScope(predicateScope);
-            generateConditionRegion(predicate, bodyBlock, conditionRegions);
+            std::unique_ptr<mlir::Region>& region = conditionRegions.emplace_back(std::make_unique<mlir::Region>());
+            mlir::Block* const block = new mlir::Block(); // Region destructor frees it
+            region->push_back(block);
+
+            if (carriedRows) {
+                BranchScope carriedScope;
+                bindCarriedRows(conditional, *carriedRows, /*tagsRows=*/false, block, carriedScope);
+
+                rebindSubqueryBranchScope(carriedScope);
+                generateConditionRegion(predicate, block, block);
+            } else {
+                rebindSubqueryBranchScope(predicateScope);
+                generateConditionRegion(predicate, block, bodyBlock);
+            }
         }
 
-        generateSubqueryBranch(branch._query,
-                               scopes,
-                               answersRows,
-                               openSubqueryBranch(branchResults),
-                               bodyBlock,
-                               branchResults);
+        mlir::Block* const block = openSubqueryBranch(branchResults);
+
+        if (carriedRows) {
+            BodyScopes carriedScopes;
+            bindCarriedRows(branch._query, *carriedRows, tagsRows, block, carriedScopes[branch._query]);
+
+            generateSubqueryBranch(branch._query, carriedScopes, answersRows, block, block, branchResults);
+        } else {
+            generateSubqueryBranch(branch._query, scopes, answersRows, block, bodyBlock, branchResults);
+        }
     }
 
     yieldEveryPendingMask(branchResults);
+
+    if (tagsRows) {
+        leadBranchYieldsWithRowTag(branchResults);
+    }
+
     typeSubqueryBranchResults(branchResults);
 
     _opBuilder.setInsertionPointToEnd(bodyBlock);
 
+    llvm::SmallVector<mlir::Value> inputColumns;
+    if (carriedRows) {
+        inputColumns.assign(carriedRows->_inputColumns.begin(), carriedRows->_inputColumns.end());
+
+        if (carriedRows->_tag) {
+            inputColumns.push_back(carriedRows->_tag);
+        }
+    }
+
     const size_t regionCount = conditionRegions.size() + branches.size();
     mlir::db::Conditional conditionalOp = _opBuilder.create<mlir::db::Conditional>(loc,
                                                                                    branchResults._resultTypes,
-                                                                                   regionCount);
+                                                                                   inputColumns,
+                                                                                   regionCount,
+                                                                                   carriedRows != nullptr);
     const mlir::MutableArrayRef<mlir::Region> regions = conditionalOp.getBranches();
 
     size_t regionIndex = 0;
@@ -276,14 +315,61 @@ void DBProgramGenerator::generateSubqueryConditional(const ConditionalQuery* con
     publishSubqueryBranchResults(conditionalOp.getResults(), branchResults, yielded, returnedEntities);
 }
 
-void DBProgramGenerator::generateConditionRegion(const Expr* predicate,
-                                                 mlir::Block* bodyBlock,
-                                                 std::vector<std::unique_ptr<mlir::Region>>& regions) {
-    std::unique_ptr<mlir::Region>& region = regions.emplace_back(std::make_unique<mlir::Region>());
-    mlir::Block* const block = new mlir::Block(); // Region destructor frees it
-    region->push_back(block);
+void DBProgramGenerator::bindCarriedRows(const RegularQuery* query,
+                                         const CarriedRows& carriedRows,
+                                         bool tagsRows,
+                                         mlir::Block* block,
+                                         BranchScope& scope) {
+    const mlir::Location loc = _opBuilder.getUnknownLoc();
 
-    _unionBranchRowBlocks[block] = findRowBlock(bodyBlock);
+    llvm::SmallVector<mlir::Value> arguments;
+    for (const mlir::Value column : carriedRows._inputColumns) {
+        arguments.push_back(block->addArgument(column.getType(), loc));
+    }
+
+    const mlir::Value tag = carriedRows._tag;
+    const mlir::Value tagArgument = tag ? mlir::Value(block->addArgument(tag.getType(), loc)) : mlir::Value();
+
+    collectSubqueryBranchScope(query,
+                               carriedRows._inputs,
+                               arguments,
+                               tagArgument,
+                               carriedRows._constants,
+                               carriedRows._bindsHidden,
+                               scope);
+
+    if (tagsRows) {
+        const mlir::db::ColumnType tagType = allocColumnType(_opBuilder.getIntegerType(64, /*isSigned=*/false));
+        const mlir::Value branchTag = block->addArgument(tagType, loc);
+
+        scope._columns.push_back({nullptr, std::string(branchTagName), branchTag});
+    }
+}
+
+void DBProgramGenerator::leadBranchYieldsWithRowTag(SubqueryBranchResults& branchResults) {
+    for (size_t branchIndex = 0; branchIndex < branchResults._regions.size(); branchIndex++) {
+        llvm::SmallVector<PublishedColumn>& branchColumns = branchResults._branchColumns[branchIndex];
+        std::vector<std::optional<PartScope::WrittenEntity>>& writtenColumns = branchResults._writtenColumns[branchIndex];
+
+        const auto tagIt = std::ranges::find(branchColumns, branchTagName, &PublishedColumn::_name);
+        bioassert(tagIt != branchColumns.end(), "Row tag lost by a branch of a WHEN");
+
+        llvm::SmallVector<mlir::Value> yielded {tagIt->_column};
+
+        writtenColumns.erase(writtenColumns.begin() + (tagIt - branchColumns.begin()));
+        branchColumns.erase(tagIt);
+
+        for (const PublishedColumn& column : branchColumns) {
+            yielded.push_back(column._column);
+        }
+
+        mlir::db::Yield yield = mlir::cast<mlir::db::Yield>(branchResults._regions[branchIndex]->front().back());
+        yield->setOperands(yielded);
+    }
+}
+
+void DBProgramGenerator::generateConditionRegion(const Expr* predicate, mlir::Block* block, mlir::Block* rowBlock) {
+    _unionBranchRowBlocks[block] = findRowBlock(rowBlock);
 
     _opBuilder.setInsertionPointToStart(block);
     translateExpr(predicate);
@@ -343,7 +429,7 @@ void DBProgramGenerator::generateSubqueryBranch(const RegularQuery* query,
         }
     } else {
         CarriedEntities returnedEntities;
-        generateSubqueryBody(query, scopes, answersRows, branchColumns, returnedEntities);
+        generateSubqueryBody(query, scopes, answersRows, /*carriedRows=*/nullptr, branchColumns, returnedEntities);
 
         for (const PublishedColumn& column : branchColumns) {
             std::optional<PartScope::WrittenEntity>& written = writtenColumns.emplace_back();

@@ -8,6 +8,7 @@
 #include "mlir/IR/Builders.h"
 
 #include "NLOps.h"
+#include "DBCarriedColumns.h"
 #include "DBLoweringRowFlow.h"
 
 #include "IRRaiseEffect.h"
@@ -83,22 +84,6 @@ bool opensSourceLoop(mlir::Operation* operation) {
                      mlir::db::ScanMaterialized>(operation);
 }
 
-// The columns an op holding a body hands it through its block arguments, empty for an op
-// holding none
-mlir::OperandRange subqueryInputColumns(mlir::Operation* operation) {
-    if (mlir::db::CallSubquery call = mlir::dyn_cast<mlir::db::CallSubquery>(operation)) {
-        return call.getInputColumns();
-    } else if (mlir::db::ExistsSubquery exists = mlir::dyn_cast<mlir::db::ExistsSubquery>(operation)) {
-        return exists.getInputColumns();
-    } else if (mlir::db::CountSubquery count = mlir::dyn_cast<mlir::db::CountSubquery>(operation)) {
-        return count.getInputColumns();
-    } else if (mlir::db::CollectSubquery collect = mlir::dyn_cast<mlir::db::CollectSubquery>(operation)) {
-        return collect.getInputColumns();
-    }
-
-    return mlir::OperandRange(operation->operand_end(), operation->operand_end());
-}
-
 // The innermost body run one row at a time that holds the op, or null when none does
 mlir::Operation* nearestPerRowSubquery(mlir::Operation* operation) {
     for (mlir::Operation* parent = operation->getParentOp(); parent; parent = parent->getParentOp()) {
@@ -119,12 +104,25 @@ bool accumulatesThenEmits(mlir::Operation* operation) {
                      mlir::db::ShortestPath>(operation);
 }
 
+// Hands on the rows its regions yield: the body of a CALL, the branches of a WHEN
+bool emitsWhatItsRegionsYield(mlir::Operation* operation) {
+    return mlir::isa<mlir::db::CallSubquery, mlir::db::Conditional>(operation);
+}
+
+// A WHEN that keeps its input rows hands them on where they stand, through no loop of its own
+bool keepsItsInputRows(mlir::Operation* operation) {
+    mlir::db::Conditional conditional = mlir::dyn_cast<mlir::db::Conditional>(operation);
+
+    return conditional && conditional.keepsItsInputRows();
+}
+
 // The db ops whose rows a projection is emitted over: a source, the nest a cross product
 // or a hash join builds, and the emit loop a pipeline breaker opens over what it
 // accumulated
 bool opensRowLoop(mlir::Operation* operation) {
-    const bool returningSubquery = mlir::isa<mlir::db::CallSubquery>(operation)
-                                   && operation->getNumResults() > 0;
+    const bool returningSubquery = emitsWhatItsRegionsYield(operation)
+                                   && operation->getNumResults() > 0
+                                   && !keepsItsInputRows(operation);
 
     return opensSourceLoop(operation)
         || returningSubquery
@@ -484,34 +482,29 @@ void DBLowering::visitProducer(mlir::Value column,
 
     mlir::Operation* const definingOp = column.getDefiningOp();
     if (!definingOp) {
-        // A subquery body reads the rows in flight through its block arguments, so the
-        // walk carries on from the input column each one stands for. A cross-product
-        // factor's loop variable is a block argument too, with no producer to reach from
-        // here: its loop is reached through the factor's yield in the branch below.
+        // A region reads the rows in flight through the arguments its op carries them into,
+        // so the walk carries on from the input column each one stands for. An argument that
+        // stands for none - a row tag, a parameter - has no producer to reach.
         const mlir::BlockArgument argument = mlir::cast<mlir::BlockArgument>(column);
         mlir::Operation* const bodyHolder = argument.getOwner()->getParentOp();
-        const mlir::OperandRange inputs = subqueryInputColumns(bodyHolder);
-
-        if (argument.getArgNumber() >= inputs.size()) {
-            return;
-        }
+        const mlir::Value carried = mlir::db::carriedColumnOf(argument);
 
         // The handle this body holds is created inside the loop over its input rows, so a
         // loop outside the body cannot carry it: the walk stops at the boundary.
-        if (bodyHolder == holder) {
+        if (!carried || bodyHolder == holder) {
             return;
         }
 
-        frame._operands.push_back(inputs[argument.getArgNumber()]);
+        frame._operands.push_back(carried);
         return;
     }
 
     const bool opensLoop = opensSourceLoop(definingOp);
     const bool isCrossProduct = mlir::isa<mlir::db::CrossProduct>(definingOp);
     const bool isHashJoin = mlir::isa<mlir::db::HashJoin>(definingOp);
-    const bool isSubquery = mlir::isa<mlir::db::CallSubquery>(definingOp);
+    const bool yieldsFromRegions = emitsWhatItsRegionsYield(definingOp);
 
-    const bool emitsThroughLoop = isSubquery
+    const bool emitsThroughLoop = (yieldsFromRegions && !keepsItsInputRows(definingOp))
                                   || accumulatesThenEmits(definingOp)
                                   || mlir::isa<mlir::db::OptionalMatch>(definingOp);
 
@@ -571,20 +564,23 @@ void DBLowering::visitProducer(mlir::Value column,
                 frame._operands.push_back(yielded);
             }
         }
-    } else if (isSubquery) {
-        // A subquery's results come out of its body, so the walk goes through the body's
-        // yield to the loops inside it, and from them through the block arguments back to
-        // the inputs' own loops. A body that carries nothing hands its inputs back through
-        // the op itself, so the walk reaches them from here.
-        mlir::db::CallSubquery call = mlir::cast<mlir::db::CallSubquery>(definingOp);
-        mlir::Operation* const yield = call.getBody().front().getTerminator();
-        for (const mlir::Value yielded : yield->getOperands()) {
-            frame._operands.push_back(yielded);
+    } else if (yieldsFromRegions) {
+        // What the op hands on comes out of its regions, so the walk goes through each
+        // one's yield to the loops inside it, and from them through the block arguments
+        // back to the inputs' own loops. Every row it hands on came from a row it was
+        // handed, so the walk reaches the columns it carries into its regions from here
+        // too: a region yielding constants alone names none of its arguments.
+        for (mlir::Region& region : definingOp->getRegions()) {
+            mlir::Operation* const yield = region.front().getTerminator();
+            for (const mlir::Value yielded : yield->getOperands()) {
+                frame._operands.push_back(yielded);
+            }
         }
 
-        if (!call.getCarriesScope()) {
-            for (const mlir::Value input : call.getInputColumns()) {
-                frame._operands.push_back(input);
+        mlir::db::RegionCarrySet carrySet;
+        if (mlir::db::matchRegionCarrySet(definingOp->getRegion(0), carrySet)) {
+            for (const mlir::Value carried : definingOp->getOperands().slice(carrySet._operandOffset, carrySet._count)) {
+                frame._operands.push_back(carried);
             }
         }
     } else {

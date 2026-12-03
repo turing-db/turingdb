@@ -22,7 +22,8 @@ A query-scoped "list buffer" could be a contiguous block of elements of all list
 
 This ensures:
 
-1. for a given list, all its elements are stored contiguously in memory
+1. for a given list, the views of all its elements are stored contiguously in memory, and so are
+   their bytes when the buffer stores them
 2. for lists a and b which are allocated (entered into the buffer) one after another,
    the elements of a and the elements of b are contiguous with respect to each other
 
@@ -47,7 +48,7 @@ pointer stability.
 # Implementation
 
 `storage/ListBuffer.h` implements the required datastructure. `ListBuffer` provides stable references to
-contiguously stored list elements, as well as views into each element: `CellView`.
+the contiguously stored views of a list's elements, one `CellView` per element.
 
 
 Each list element is stored packed and type erased: a "type tag" (`CellTag`) followed by the bytes
@@ -59,8 +60,8 @@ to interpret the tag. The type tag is used to determine the number of bytes of t
 can then be read into a generic `T` with the `getAs` helper function.
 
 
-Since the `ListBuffer` guarantees that all elements in a single list are stored contiguously, a `ListView` is
-a span over the `CellViews` which make up the elements of the list.
+Since the `ListBuffer` guarantees that the `CellViews` of a single list are stored contiguously, a `ListView`
+is a span over the `CellViews` which make up the elements of the list.
 
 
 We can then have `using types::List::Primitive = ListView`, with the desired properties outlined above.

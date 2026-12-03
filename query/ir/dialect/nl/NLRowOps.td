@@ -106,6 +106,36 @@ def EachRow : NLOp<"each_row", [Pure, InferTypeOpAdaptor]> {
 }
 
 /**
+* AllRows
+*/
+def AllRows : NLOp<"all_rows", [Pure, InferTypeOpAdaptor]> {
+  let summary = "Create an iterator over the rows of a step, all of them in one step";
+
+  let description = [{
+    The one step of an enclosing nl.for binds the given chunks as they are, and the
+    loop takes no step when they hold no row:
+
+      %rows = nl.all_rows {%p, %h} : {!nl.chunk<!storage.node_id>, !nl.chunk<none>}
+      nl.for %p1, %h1 in %rows : !nl.iter<!nl.chunk<!storage.node_id>, !nl.chunk<none>> {
+        ...
+      }
+
+    This is how a WHEN branch that carries its rows runs: once over every row its
+    condition picked, and not at all when it picked none, so a source the branch opens
+    is opened for no row. The columns must be row-aligned with each other, and there
+    must be at least one - the step's row count is read from the first. A `limit` on
+    the enclosing nl.for skips the step once the budget is spent.
+  }];
+
+  let arguments = (ins Variadic<NLChunk>:$columns);
+  let results   = (outs NLIterator:$result);
+
+  let assemblyFormat = [{
+    `{` $columns `}` attr-dict `:` `{` qualified(type($columns)) `}`
+  }];
+}
+
+/**
 * Output
 */
 def Output : NLOp<"output", [AttrSizedOperandSegments]> {
@@ -624,11 +654,32 @@ def RowBuffer : NLOp<"row_buffer", []> {
 }
 
 /**
+* RowTags
+*/
+def RowTags : NLOp<"row_tags", [Pure, RowAlignedThroughOperands]> {
+  let summary = "Number the rows of a step by their position";
+  let description = [{
+    Produces the row tag of a step: a chunk holding the position of each row of the
+    given chunk. The branches of a WHEN carry it beside the columns they walk, so each
+    row a branch makes names the input row it came from and nl.row_drain hands the rows
+    of every branch on in the order of their input rows. The result type is buildable
+    and omitted.
+
+      %tag = nl.row_tags %p : !nl.chunk<!storage.node_id>
+  }];
+
+  let arguments = (ins NLChunk:$rows);
+  let results   = (outs NLUInt64Chunk:$tag);
+
+  let assemblyFormat = "$rows attr-dict `:` qualified(type($rows))";
+}
+
+/**
 * RowCollect
 */
 // NOT Pure: it appends the current chunk's rows to the handle's buffers, so it must run
 // exactly where it sits (like nl.sort_collect).
-def RowCollect : NLOp<"row_collect", []> {
+def RowCollect : NLOp<"row_collect", [AttrSizedOperandSegments]> {
   let summary = "Append this step's chunk of every column to a row accumulator";
   let description = [{
     Runs in the innermost loop body of what produces the rows, once per step, and
@@ -637,12 +688,20 @@ def RowCollect : NLOp<"row_collect", []> {
     column types, so the buffers hold the rows of one branch and then of the next.
 
       nl.row_collect %state, (%name) : !nl.chunk<!storage.nullable<!storage.string>>
+
+    With a `tag`, the row tag as the branch left it, each row is collected with the
+    position of the input row it came from, and the drain hands the rows on in the order
+    of those positions. Every nl.row_collect of an accumulator names a tag, or none does.
+
+      nl.row_collect %state, tag %tag, (%name) : !nl.chunk<!storage.nullable<!storage.string>>
   }];
 
-  let arguments = (ins NLRowStateHandle:$state, Variadic<NLChunk>:$columns);
+  let arguments = (ins NLRowStateHandle:$state,
+                       Optional<NLUInt64Chunk>:$tag,
+                       Variadic<NLChunk>:$columns);
 
   let assemblyFormat = [{
-    $state `,` `(` $columns `)` attr-dict `:` qualified(type($columns))
+    $state `,` (`tag` $tag^ `,`)? `(` $columns `)` attr-dict `:` qualified(type($columns))
   }];
   let hasVerifier = 1;
 }
@@ -659,7 +718,8 @@ def RowDrain : NLOp<"row_drain", [Pure]> {
     The emit phase of a row accumulator. Reads a filled nl.row_state without consuming
     it, so each drain of a NEXT segment's table walks every row, and produces an
     iterator whose steps yield its rows in the order they were collected, one chunk per
-    column per step:
+    column per step. Rows collected with a tag come out in the order of their tags
+    instead, the rows of one tag in the order they were collected:
 
       %rows = nl.row_drain(%state) : !nl.iter<!nl.chunk<!storage.node_id>>
       nl.for %z in %rows : !nl.iter<!nl.chunk<!storage.node_id>> { ... }

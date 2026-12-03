@@ -28,6 +28,10 @@ constexpr std::string_view existsTagName {"`hidden_`exists_tag"};
 
 constexpr std::string_view countTagName {"`hidden_`count_tag"};
 
+// The row tag a branch of a WHEN carrying its scope carries, apart from the tag of an
+// OPTIONAL CALL the WHEN is the body of, which the branch carries too
+constexpr std::string_view branchTagName {"`hidden_`branch_tag"};
+
 constexpr std::string_view collectTagName {"`hidden_`collect_tag"};
 
 // What a single query of an EXISTS or COUNT body returning nothing yields when the body is a

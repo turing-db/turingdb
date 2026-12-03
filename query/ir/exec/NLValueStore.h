@@ -11,6 +11,7 @@
 #include "columns/InternalKind.h"
 #include "list/EncodedList.h"
 #include "list/ListContainer.h"
+#include "CellOrder.h"
 #include "CellView.h"
 #include "list/ListView.h"
 #include "map/EncodedMap.h"
@@ -32,6 +33,24 @@ concept NLViewElement = std::same_as<T, types::String::Primitive>
                      || std::same_as<T, MapView>
                      || std::same_as<T, PathView>
                      || std::same_as<T, CellView>;
+
+// Whether two views hold one value, tag for tag and byte for byte, so that one copy serves
+// both. It answers false for two paths, which are copied each time.
+template <typename Element>
+bool viewSameValue(const Element& first, const Element& second) {
+    constexpr bool comparesStructurally = std::same_as<Element, CellView>
+                                       || std::same_as<Element, ListView>
+                                       || std::same_as<Element, MapView>
+                                       || std::same_as<Element, types::Embedding::Primitive>;
+
+    if constexpr (comparesStructurally) {
+        return structurallyEqual(first, second);
+    } else if constexpr (std::same_as<Element, types::String::Primitive>) {
+        return first == second;
+    } else {
+        return false;
+    }
+}
 
 // Invoke handler with a column whose rows are views - strings, lists, maps, embeddings, paths,
 // list or map cells, present or nullable - typed on its container, when handler takes that
@@ -132,7 +151,11 @@ public:
             for (size_t row = firstRow; row < rowCount; row++) {
                 ownRow(column, row);
             }
+        } else if (firstRow > 0) {
+            run.continueFrom(column->getRaw()[firstRow - 1]);
         }
+
+        ownRowsOfRun(column, firstRow, run);
     }
 
     // The values copied in since the last clear
@@ -151,6 +174,27 @@ private:
     ListContainer::EmbeddingBuffer& getEmbeddings();
     ListContainer::PathBuffer& getPaths();
     ListContainer& getLists();
+
+    template <typename ColumnType>
+    void ownRowsOfRun(ColumnType* column, size_t firstRow, OwnedRun<typename ColumnType::UnwrappedType>& run) {
+        const size_t rowCount = column->size();
+
+        if constexpr (ColumnType::IS_NULLABLE) {
+            auto& values = column->getValues();
+
+            for (size_t row = firstRow; row < rowCount; row++) {
+                if (column->isValid(row)) {
+                    values[row] = run.own(*this, values[row]);
+                }
+            }
+        } else {
+            auto& rowValues = column->getRaw();
+
+            for (size_t row = firstRow; row < rowCount; row++) {
+                rowValues[row] = run.own(*this, rowValues[row]);
+            }
+        }
+    }
 };
 
 // The two stores a running value is copied into - a min/max extreme, a reduce

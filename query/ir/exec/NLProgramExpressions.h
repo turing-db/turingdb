@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <span>
 #include <vector>
 
 #include "NLStepBuffers.h"
@@ -105,6 +106,10 @@ private:
 // condition never does, so its rows fall through to the next branch.
 using NLCaseTestFn = bool (*)(const Column* condition, size_t row);
 
+// Splits the rows @param reaching a CASE branch's condition, which holds one row per row of
+// them, into @param taken, where it holds true, and @param rest. Returns the count taken.
+using NLCaseSplitFn = size_t (*)(const Column* condition, std::span<const size_t> reaching, size_t* taken, size_t* rest);
+
 // Copies row @param valueRow of a CASE branch's value column into row @param resultRow of
 // the result. nl.case reads its values at the row it writes; nl.case_merge reads each at
 // the row its cursor reached, since a value holds only the rows that took its branch.
@@ -118,12 +123,18 @@ using NLCaseResetFn = void (*)(Column* result, size_t rowCount);
 // drops the validity mask its reset built. Null for a result that has no mask.
 using NLCaseFinishFn = void (*)(Column* result);
 
+// Writes the rows of a CASE branch's value column, in order, into the rows @param rows of
+// the result: the whole of what nl.case_merge writes for a branch, in one typed pass
+using NLCaseScatterFn = void (*)(Column* result, std::span<const size_t> rows, const Column* value);
+
 // How a value is written into one row of a CASE result or an nl.reduce accumulator:
 // through a CASE write where the result is a typed column, or read as a list item and
-// stored as a tagged cell where it is a !storage.any column
+// stored as a tagged cell where it is a !storage.any column. A typed nullable result also
+// takes a branch's rows at once, through the scatter.
 struct NLCellWrite {
     NLCaseWriteFn _write {nullptr};
     NLListItemReadFunction _taggedRead {nullptr};
+    NLCaseScatterFn _scatter {nullptr};
 };
 
 // One CASE, as the rows are walked: per branch the condition to read, the value to take
@@ -135,6 +146,7 @@ public:
         const Column* _condition {nullptr};
         const Column* _value {nullptr};
         NLCaseTestFn _test {nullptr};
+        NLCaseSplitFn _split {nullptr};
         NLCellWrite _write;
     };
 
@@ -168,6 +180,21 @@ public:
     const std::vector<Branch>& branches() const { return _branches; }
     std::vector<BranchCursor>& cursors() { return _cursors; }
 
+    // The kernels of a typed nullable result written a branch at a time: the reset leaving
+    // every row present, and the write of the rows no branch takes
+    void setRowScatter(NLCaseResetFn resetValid, NLCaseScatterFn scatterNulls) {
+        _resetValid = resetValid;
+        _scatterNulls = scatterNulls;
+    }
+
+    NLCaseResetFn getResetValid() const { return _resetValid; }
+    NLCaseScatterFn getScatterNulls() const { return _scatterNulls; }
+    bool scattersItsRows() const;
+
+    std::vector<size_t>& reachingRows() { return _reachingRows; }
+    std::vector<size_t>& takenRows() { return _takenRows; }
+    std::vector<size_t>& restRows() { return _restRows; }
+
     void addBranch(const Branch& branch) {
         _branches.push_back(branch);
         _cursors.emplace_back();
@@ -188,6 +215,11 @@ private:
     std::vector<BranchCursor> _cursors;
     const Column* _defaultValue {nullptr};
     NLCellWrite _writeDefault;
+    NLCaseResetFn _resetValid {nullptr};
+    NLCaseScatterFn _scatterNulls {nullptr};
+    std::vector<size_t> _reachingRows;
+    std::vector<size_t> _takenRows;
+    std::vector<size_t> _restRows;
 };
 
 // Each row @param nullRows marks takes the next row of @param fill, every other row its own

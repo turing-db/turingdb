@@ -102,6 +102,8 @@ target_include_directories(test_query_ir_nullable_unary_predicate PRIVATE ${CMAK
 add_ir_tests(test_query_ir_owned_nullable_append OwnedNullableAppendTest.cpp)
 target_include_directories(test_query_ir_owned_nullable_append PRIVATE ${CMAKE_SOURCE_DIR}/test/storage)
 
+add_ir_tests(test_query_ir_owned_view_across_chunks OwnedViewAcrossChunksTest.cpp)
+
 add_turing_test(test_query_ir_nullable_writer_mask NullableWriterMaskTest.cpp)
 target_sources(test_query_ir_nullable_writer_mask PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
 target_include_directories(test_query_ir_nullable_writer_mask PRIVATE ${IR_TEST_DIR})

@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <algorithm>
+#include <numeric>
 #include <string_view>
 #include <type_traits>
 
@@ -662,6 +663,97 @@ void caseWriteNull(Column* result, size_t resultRow, const Column* value, size_t
     static_cast<ColumnOptVector<Primitive>*>(result)->setNull(resultRow);
 }
 
+template <typename Primitive>
+void caseScatterNulls(Column* result, std::span<const size_t> rows, const Column* value) {
+    ColumnOptVector<Primitive>* output = static_cast<ColumnOptVector<Primitive>*>(result);
+
+    for (const size_t row : rows) {
+        output->setNull(row);
+    }
+}
+
+template <typename Primitive>
+void caseScatterOptCells(Column* result, std::span<const size_t> rows, const Column* value) {
+    const ColumnOptVector<Primitive>* input = static_cast<const ColumnOptVector<Primitive>*>(value);
+    ColumnOptVector<Primitive>* output = static_cast<ColumnOptVector<Primitive>*>(result);
+
+    const std::vector<Primitive>& inputValues = input->getValues();
+    std::vector<Primitive>& outputValues = output->getValues();
+    bioassert(rows.size() <= inputValues.size(), "A CASE branch holds fewer values than the rows that took it");
+
+    for (size_t index = 0; index < rows.size(); index++) {
+        outputValues[rows[index]] = inputValues[index];
+    }
+
+    if (input->getNullCount() == 0) {
+        return;
+    }
+
+    for (size_t index = 0; index < rows.size(); index++) {
+        if (!input->isValid(index)) {
+            output->setNull(rows[index]);
+        }
+    }
+}
+
+template <typename Primitive>
+void caseScatterPlainCells(Column* result, std::span<const size_t> rows, const Column* value) {
+    const auto& inputValues = static_cast<const ColumnVector<Primitive>*>(value)->getRaw();
+    std::vector<Primitive>& outputValues = static_cast<ColumnOptVector<Primitive>*>(result)->getValues();
+    bioassert(rows.size() <= inputValues.size(), "A CASE branch holds fewer values than the rows that took it");
+
+    for (size_t index = 0; index < rows.size(); index++) {
+        outputValues[rows[index]] = inputValues[index];
+    }
+}
+
+template <typename Element>
+void resetValidOptColumn(Column* output, size_t rowCount) {
+    resetValidityForRowWrites(static_cast<ColumnOptVector<Element>*>(output), rowCount);
+}
+
+// The rows each branch takes are found first, a condition at a time over the rows no earlier
+// one held for, and each branch then writes its rows in one typed pass
+void mergeCaseBranchByBranch(NLCaseData* caseData) {
+    Column* const result = caseData->getResult();
+    const size_t rowCount = caseData->getCardinality()->size();
+
+    caseData->getResetValid()(result, rowCount);
+
+    std::vector<size_t>& reaching = caseData->reachingRows();
+    std::vector<size_t>& taken = caseData->takenRows();
+    std::vector<size_t>& rest = caseData->restRows();
+
+    // The three hold row numbers up to the row count and are overwritten before they are
+    // read, so they only ever grow
+    if (reaching.size() < rowCount) {
+        reaching.resize(rowCount);
+        taken.resize(rowCount);
+        rest.resize(rowCount);
+    }
+
+    std::iota(reaching.begin(), reaching.begin() + rowCount, size_t {0});
+    size_t reachingCount = rowCount;
+
+    for (const NLCaseData::Branch& branch : caseData->branches()) {
+        const std::span<const size_t> reachingRows {reaching.data(), reachingCount};
+        const size_t takenCount = branch._split(branch._condition, reachingRows, taken.data(), rest.data());
+
+        branch._write._scatter(result, std::span<const size_t> {taken.data(), takenCount}, branch._value);
+
+        reaching.swap(rest);
+        reachingCount -= takenCount;
+    }
+
+    const std::span<const size_t> unmatched {reaching.data(), reachingCount};
+    const Column* const defaultValue = caseData->getDefaultValue();
+    if (defaultValue) {
+        caseData->getWriteDefault()._scatter(result, unmatched, defaultValue);
+    } else {
+        caseData->getScatterNulls()(result, unmatched, nullptr);
+    }
+}
+
 template <typename Element>
 void caseWriteOwnNull(Column* result, size_t resultRow, const Column* value, size_t valueRow) {
     static_cast<ColumnVector<Element>*>(result)->getRaw()[resultRow] = Element {};
@@ -832,6 +924,11 @@ void NLExecutor::runCase(NLExecutionContext*, NLFunctionData* data) {
 
 void NLExecutor::runCaseMerge(NLExecutionContext*, NLFunctionData* data) {
     NLCaseData* caseData = static_cast<NLCaseData*>(data);
+
+    if (caseData->scattersItsRows()) {
+        mergeCaseBranchByBranch(caseData);
+        return;
+    }
 
     Column* const result = caseData->getResult();
     const size_t rowCount = caseData->getCardinality()->size();
@@ -1006,6 +1103,35 @@ NLCaseWriteFn NLExecutor::selectCaseWrite(NLChunkKind kind,
     });
 
     return write;
+}
+
+NLCaseScatterFn NLExecutor::selectCaseScatter(NLChunkKind kind, bool nullable, bool untypedNull) {
+    NLCaseScatterFn scatter = nullptr;
+    dispatchOptChunkKind(kind, [&]<typename Element>() {
+        if (untypedNull) {
+            scatter = &caseScatterNulls<Element>;
+        } else if (nullable) {
+            scatter = &caseScatterOptCells<Element>;
+        } else {
+            scatter = &caseScatterPlainCells<Element>;
+        }
+    });
+
+    return scatter;
+}
+
+NLCaseResetFn NLExecutor::selectCaseResetValid(NLChunkKind kind) {
+    NLCaseResetFn reset = nullptr;
+    dispatchOptChunkKind(kind, [&]<typename Element>() { reset = &resetValidOptColumn<Element>; });
+
+    return reset;
+}
+
+NLCaseScatterFn NLExecutor::selectCaseScatterNulls(NLChunkKind kind) {
+    NLCaseScatterFn scatter = nullptr;
+    dispatchOptChunkKind(kind, [&]<typename Element>() { scatter = &caseScatterNulls<Element>; });
+
+    return scatter;
 }
 
 NLUnaryFn NLExecutor::selectEntityToNullable(NLChunkKind kind, LocalMemory* memory, Column*& result) {

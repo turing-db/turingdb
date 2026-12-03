@@ -42,16 +42,85 @@ Output getBranchOutput(Region& branch) {
     return dyn_cast_or_null<Output>(last);
 }
 
+bool isRowTagColumn(Type type) {
+    const auto column = dyn_cast<ColumnType>(type);
+
+    return column && column.getType().isUnsignedInteger(64);
+}
+
 // A branch feeding the results of the op holding it, rather than the result table, ends
-// in a db.yield naming one column per result
-LogicalResult verifyYieldingBranch(Operation* holder, Region& branch) {
+// in a db.yield naming one column per result, behind the row tag where it carries one
+LogicalResult verifyYieldingBranch(Operation* holder, Region& branch, bool yieldsRowTag) {
     Yield yield = getFactorYield(branch);
     if (!yield) {
         return holder->emitOpError("each branch must end with a db.yield");
     }
 
-    if (yield.getColumns().size() != holder->getNumResults()) {
-        return holder->emitOpError("each branch must yield one column per result");
+    const OperandRange columns = yield.getColumns();
+    const size_t tagCount = yieldsRowTag ? 1 : 0;
+
+    if (columns.size() != holder->getNumResults() + tagCount) {
+        return holder->emitOpError("each branch must yield one column per result")
+               << (yieldsRowTag ? ", behind its row tag" : "");
+    }
+
+    if (yieldsRowTag && !isRowTagColumn(columns.front().getType())) {
+        return holder->emitOpError("each branch must yield its row tag first");
+    }
+
+    return success();
+}
+
+// A region of an op carrying @param inputs into it takes one argument per input column, and
+// reads the rows in flight through them alone: a column bound outside the op holds other
+// rows than the ones the region runs over, unless it holds one value for all of them or is
+// a relation an op reads in full
+LogicalResult verifyCarriedRegion(Operation* holder, Region& region, OperandRange inputs, bool takesRowTag) {
+    Block& body = region.front();
+    const size_t expectedArguments = inputs.size() + (takesRowTag ? 1 : 0);
+
+    if (body.getNumArguments() != expectedArguments) {
+        return holder->emitOpError("each region takes one argument per input column")
+               << (takesRowTag ? " plus the row tag" : "") << ", expected " << expectedArguments
+               << " but region " << region.getRegionNumber() << " has " << body.getNumArguments();
+    }
+
+    for (size_t inputIndex = 0; inputIndex < inputs.size(); inputIndex++) {
+        if (body.getArgument(static_cast<unsigned>(inputIndex)).getType() != inputs[inputIndex].getType()) {
+            return holder->emitOpError("argument ") << inputIndex << " of region " << region.getRegionNumber()
+                                                    << " must have the type of input column " << inputIndex;
+        }
+    }
+
+    if (takesRowTag && !isRowTagColumn(body.getArguments().back().getType())) {
+        return holder->emitOpError("the last argument of region ") << region.getRegionNumber() << " must be its row tag";
+    } else if (inputs.empty()) {
+        return success();
+    }
+
+    llvm::DenseMap<Value, bool> constantColumns;
+    Value rowsReadFromOutside;
+
+    region.walk([holder, &constantColumns, &rowsReadFromOutside](Operation* nested) {
+        for (OpOperand& use : nested->getOpOperands()) {
+            Value operand = use.get();
+            const bool boundOutside = !holder->isAncestor(operand.getParentRegion()->getParentOp());
+            const bool holdsRows = boundOutside
+                                && isa<ColumnType>(operand.getType())
+                                && !readsAheadOfTheRows(use)
+                                && !::db::yieldsConstantColumn(operand, constantColumns);
+            if (holdsRows) {
+                rowsReadFromOutside = operand;
+                return WalkResult::interrupt();
+            }
+        }
+
+        return WalkResult::advance();
+    });
+
+    if (rowsReadFromOutside) {
+        return holder->emitOpError("region ") << region.getRegionNumber()
+                                              << " reads a column of rows bound outside the op: " << rowsReadFromOutside;
     }
 
     return success();
@@ -213,7 +282,7 @@ LogicalResult Union::verify() {
 
     if (getNumResults() > 0) {
         for (Region& branch : branches) {
-            if (failed(verifyYieldingBranch(getOperation(), branch))) {
+            if (failed(verifyYieldingBranch(getOperation(), branch, /*yieldsRowTag=*/false))) {
                 return failure();
             }
         }
@@ -248,10 +317,17 @@ LogicalResult Union::verify() {
 void Conditional::build(OpBuilder& builder,
                         OperationState& state,
                         TypeRange resultTypes,
-                        size_t regionCount) {
+                        ValueRange inputColumns,
+                        size_t regionCount,
+                        bool carriesScope) {
     const OpBuilder::InsertionGuard guard(builder);
 
     state.addTypes(resultTypes);
+    state.addOperands(inputColumns);
+
+    if (carriesScope) {
+        state.addAttribute(getCarriesScopeAttrName(state.name), builder.getUnitAttr());
+    }
 
     for (size_t regionIndex = 0; regionIndex < regionCount; regionIndex++) {
         Region* region = state.addRegion();
@@ -265,6 +341,20 @@ LogicalResult Conditional::verify() {
         return emitOpError("requires a condition and the branch it guards");
     }
 
+    const OperandRange inputs = getInputColumns();
+    if (!inputs.empty() && !getCarriesScope()) {
+        return emitOpError("takes input columns only when it carries its scope");
+    }
+
+    const bool tagsBranchRows = tagsRows();
+
+    for (Region& region : regions) {
+        const bool takesRowTag = tagsBranchRows && isBranch(region);
+        if (failed(verifyCarriedRegion(getOperation(), region, inputs, takesRowTag))) {
+            return failure();
+        }
+    }
+
     const size_t conditionCount = regions.size() / 2;
     for (size_t conditionIndex = 0; conditionIndex < conditionCount; conditionIndex++) {
         Yield condition = getFactorYield(regions[2 * conditionIndex]);
@@ -272,17 +362,79 @@ LogicalResult Conditional::verify() {
             return emitOpError("each condition must end with a db.yield of one column");
         }
 
-        if (failed(verifyYieldingBranch(getOperation(), regions[2 * conditionIndex + 1]))) {
+        if (failed(verifyYieldingBranch(getOperation(), regions[2 * conditionIndex + 1], tagsBranchRows))) {
             return failure();
         }
     }
 
     const bool hasDefault = regions.size() % 2 == 1;
     if (hasDefault) {
-        return verifyYieldingBranch(getOperation(), regions.back());
+        return verifyYieldingBranch(getOperation(), regions.back(), tagsBranchRows);
     }
 
     return success();
+}
+
+void Conditional::collectCarriedColumns(Value value, llvm::SmallVectorImpl<Value>& carried) {
+    collectCarriedArgument(value, getInputColumns(), carried);
+}
+
+bool Conditional::keepsItsInputRows() {
+    const MutableArrayRef<Region> regions = getBranches();
+    const bool hasDefault = regions.size() % 2 == 1;
+    if (!tagsRows() || !hasDefault) {
+        return false;
+    }
+
+    return llvm::all_of(regions, [this](Region& region) {
+        if (!isBranch(region)) {
+            return true;
+        }
+
+        Block& body = region.front();
+        const Value handedTag = body.getArguments().back();
+
+        return body.getTerminator()->getOperand(0) == handedTag;
+    });
+}
+
+Value Conditional::getInputHandedBackAs(size_t resultIndex) {
+    const OperandRange inputs = getInputColumns();
+    const size_t yieldIndex = resultIndex + (tagsRows() ? 1 : 0);
+
+    Value handedBack;
+    for (Region& region : getBranches()) {
+        if (!isBranch(region)) {
+            continue;
+        }
+
+        Block& body = region.front();
+        const Value yielded = body.getTerminator()->getOperand(static_cast<unsigned>(yieldIndex));
+        const BlockArgument argument = dyn_cast<BlockArgument>(yielded);
+        const bool yieldsAnInput = argument && argument.getOwner() == &body && argument.getArgNumber() < inputs.size();
+        if (!yieldsAnInput) {
+            return Value();
+        }
+
+        const Value input = inputs[argument.getArgNumber()];
+        if (handedBack && handedBack != input) {
+            return Value();
+        }
+
+        handedBack = input;
+    }
+
+    return handedBack;
+}
+
+bool Conditional::getRegionCarrySet(Region& region, RegionCarrySet& carrySet) {
+    const size_t inputCount = getInputColumns().size();
+    if (inputCount == 0) {
+        return false;
+    }
+
+    carrySet = RegionCarrySet {._count = inputCount};
+    return true;
 }
 
 void Output::build(OpBuilder& builder, OperationState& state, ValueRange columns) {

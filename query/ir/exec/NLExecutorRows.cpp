@@ -88,6 +88,18 @@ void NLExecutor::runEachRowLoop(NLExecutionContext* context, NLFunctionData* dat
     }
 }
 
+void NLExecutor::runAllRowsLoop(NLExecutionContext* context, NLFunctionData* data) {
+    const NLAllRowsLoopData* loopData = static_cast<const NLAllRowsLoopData*>(data);
+
+    const NLLimitState* limit = loopData->getLimit();
+    const bool budgetLeft = !limit || limit->getRemaining() > 0;
+    const bool holdsARow = loopData->getRows()->size() > 0;
+
+    if (holdsARow && budgetLeft) {
+        runBody(context, loopData->getStmts());
+    }
+}
+
 void NLExecutor::runLimitInit(NLExecutionContext* context, NLFunctionData* data) {
     const NLLimitInitData* init = static_cast<NLLimitInitData*>(data);
     const Column* boundCount = init->getBoundCount();
@@ -282,20 +294,31 @@ void NLExecutor::runRowReset(NLExecutionContext* context, NLFunctionData* data) 
 void NLExecutor::runRowCollect(NLExecutionContext* context, NLFunctionData* data) {
     const NLRowCollectData* collect = static_cast<NLRowCollectData*>(data);
 
+    NLRowState* state = collect->getState();
+
     for (const NLSortCollectData::Append& append : collect->appends()) {
-        appendCollectedChunk(append, collect->getState()->values());
+        appendCollectedChunk(append, state->values());
+    }
+
+    if (const ColumnVector<uint64_t>* tag = collect->getTag()) {
+        state->appendTags(tag->getRaw());
     }
 }
 
 void NLExecutor::runRowLoop(NLExecutionContext* context, NLFunctionData* data) {
     NLRowLoopData* loopData = static_cast<NLRowLoopData*>(data);
-    const size_t totalRows = loopData->getState()->getRowCount();
+    NLRowState* state = loopData->getState();
+    const size_t totalRows = state->getRowCount();
 
     const NLStmtContainer* loopBody = loopData->getStmts();
     const size_t chunkSize = context->getChunkSize();
     ColumnVector<size_t>* indices = loopData->getIndices();
 
     const NLLimitState* limit = loopData->getLimit();
+
+    const std::vector<NLCopiedColumn>& columns = loopData->columns();
+    const std::vector<NLGatherFunction>& gathers = loopData->gathers();
+    const std::span<const size_t> rowsByTag = state->isTagged() ? state->rowsByTag() : std::span<const size_t>();
 
     const auto runIteration = [&](size_t offset) {
         const size_t stepRows = std::min(chunkSize, totalRows - offset);

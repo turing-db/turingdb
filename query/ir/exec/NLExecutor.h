@@ -78,6 +78,10 @@ public:
     // unbounded.
     static void runEachRowLoop(NLExecutionContext* context, NLFunctionData* data);
 
+    // Run the body once over the loop data's rows, and not at all when there is none or
+    // the limit's budget is spent
+    static void runAllRowsLoop(NLExecutionContext* context, NLFunctionData* data);
+
     static void runScanEdgesLoop(NLExecutionContext* context, NLFunctionData* data);
 
     // The edge sibling of runConstScanNodesLoop: emit the rows of the listed edges one chunk
@@ -187,11 +191,15 @@ public:
     // Empty the buffers of a row accumulator; runs each time its block runs
     static void runRowReset(NLExecutionContext* context, NLFunctionData* data);
 
-    // Append the current chunk of every column to its buffer
+    // Append the current chunk of every column to its buffer, and the tag of each row
+    // where the collect names one
     static void runRowCollect(NLExecutionContext* context, NLFunctionData* data);
 
+    // Number the rows of a chunk by their position
+    static void runRowTags(NLExecutionContext* context, NLFunctionData* data);
+
     // The emit phase of a row accumulator: re-chunk the collected rows in the order they
-    // were collected, running the body per chunk
+    // were collected, or in the order of their tags, running the body per chunk
     static void runRowLoop(NLExecutionContext* context, NLFunctionData* data);
 
     // Empty the buffers and matched flags of an OPTIONAL MATCH accumulator and lay its row
@@ -523,6 +531,7 @@ public:
     // Read one branch's condition column: a mask, a nullable mask - where a null row is
     // not a match - or the null literal, which matches no row at all
     static NLCaseTestFn selectCaseTest(NLTruthColumnKind kind);
+    static NLCaseSplitFn selectCaseSplit(NLTruthColumnKind kind);
 
     // Copy one branch's value column into the result, which lowering resolved to the one
     // nullable column every branch promotes into. A branch of null writes nothing: the
@@ -531,6 +540,12 @@ public:
                                          const Column* value,
                                          bool nullable,
                                          bool untypedNull);
+
+    // The same write for the rows of a whole branch, and the two kernels a result written
+    // that way needs: its reset to rows all present, and the write of absent rows
+    static NLCaseScatterFn selectCaseScatter(NLChunkKind kind, bool nullable, bool untypedNull);
+    static NLCaseResetFn selectCaseResetValid(NLChunkKind kind);
+    static NLCaseScatterFn selectCaseScatterNulls(NLChunkKind kind);
 
     // The siblings of the two above for a selection whose branches are nodes, edges or
     // paths: such a column carries its null in a value of its own rather than in an
