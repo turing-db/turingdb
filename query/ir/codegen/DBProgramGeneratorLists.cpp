@@ -281,10 +281,10 @@ void DBProgramGenerator::translateListComprehensionExpr(const Expr* expr,
     CarrySet carrySet;
     collectElementCarrySet(carrySet);
 
-    const mlir::db::ColumnType noneType = allocColumnType(mlir::NoneType::get(_mlirCtxt));
+    const mlir::db::ColumnType listsType = allocColumnType(mlir::storage::NullableType::get(_mlirCtxt, unresolvedListType()));
 
     auto comprehensionOp = _opBuilder.create<mlir::db::ListComprehension>(_opBuilder.getUnknownLoc(),
-                                                                          noneType,
+                                                                          listsType,
                                                                           source,
                                                                           carrySet._columns);
 
@@ -620,10 +620,10 @@ void DBProgramGenerator::translateListSliceExpr(const Expr* expr, const ListSlic
     const mlir::Value from = fromExpr ? getOrTranslateExprColumn(fromExpr) : mlir::Value {};
     const mlir::Value to = toExpr ? getOrTranslateExprColumn(toExpr) : mlir::Value {};
 
-    const mlir::db::ColumnType noneType = allocColumnType(mlir::NoneType::get(_mlirCtxt));
+    const mlir::db::ColumnType listsType = allocColumnType(mlir::storage::NullableType::get(_mlirCtxt, unresolvedListType()));
     const mlir::Location loc = _opBuilder.getUnknownLoc();
 
-    _part._exprMap[expr] = _opBuilder.create<mlir::db::ListSlice>(loc, noneType, list, from, to).getResult();
+    _part._exprMap[expr] = _opBuilder.create<mlir::db::ListSlice>(loc, listsType, list, from, to).getResult();
 }
 
 void DBProgramGenerator::translateIndexExpr(const Expr* expr, const IndexExpr* indexExpr) {

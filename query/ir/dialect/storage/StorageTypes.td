@@ -178,7 +178,8 @@ def List : StorageType<"List", "list"> {
         over the list's elements in the query-scoped ListBuffer, so a row copies in
         O(1) regardless of list length. The wrapped type is the type every element is
         read under: `!storage.any` where the elements share none, as in a stored list,
-        and `none` where no element names one, as in `[]`. It is produced by a collect
+        and `none` where no element names one, as in `[]`, or where lowering resolves it,
+        as for a db.list_comprehension. It is produced by a collect
         and drained element-by-element by an unwind, and by a CALL of a procedure
         yielding a LIST return value.
     }];

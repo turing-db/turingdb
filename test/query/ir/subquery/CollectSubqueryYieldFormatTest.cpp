@@ -23,8 +23,8 @@ func.func @main() {
     %s, %e, %et, %i, %tag = db.get_out_edges_by_type(%pIn, ["INTERESTED_IN"], {%tagIn}) : (!db.column<!storage.node_id>, !db.column<ui64>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>, !db.column<ui64>)
     %name = db.get_node_properties(%i, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
     db.collect_subquery_yield tag %tag, %name, {} : !db.column<!storage.nullable<!storage.string>>
-  } : (!db.column<!storage.node_id>) -> !db.column<none>
-  db.output(%names) : !db.column<none>
+  } : (!db.column<!storage.node_id>) -> !db.column<!storage.list<none>>
+  db.output(%names) : !db.column<!storage.list<none>>
   return
 }
 )mlir";
@@ -39,8 +39,8 @@ func.func @main() {
     %k = db.unwind_const([2, 1]) : !db.column<i64>
     %sorted = db.sort(%k) keys [0] ascending [true] : (!db.column<i64>) -> !db.column<i64>
     db.collect_subquery_yield %sorted, {%sorted} : !db.column<i64>, {!db.column<i64>}
-  } : (!db.column<!storage.node_id>) -> !db.column<none>
-  db.output(%ks) : !db.column<none>
+  } : (!db.column<!storage.node_id>) -> !db.column<!storage.list<none>>
+  db.output(%ks) : !db.column<!storage.list<none>>
   return
 }
 )mlir";

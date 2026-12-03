@@ -1648,6 +1648,7 @@ private:
     }
 
     mlir::db::ColumnType allocColumnType(mlir::Type type);
+    mlir::Type unresolvedListType();
     void registerValue(const VariableDependency* var, mlir::TypedValue<mlir::Type> val);
     void rebindYieldedColumn(const VarDecl* decl, mlir::TypedValue<mlir::Type> val);
     void rebindNamedPath(const VarDecl* decl, mlir::Value column);

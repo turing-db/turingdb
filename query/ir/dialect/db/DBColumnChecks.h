@@ -36,4 +36,6 @@ bool isIntegerColumn(Value column);
 
 LogicalResult verifyStringResult(Operation* op, Value result);
 
+LogicalResult verifyListResult(Operation* op, Value result);
+
 }

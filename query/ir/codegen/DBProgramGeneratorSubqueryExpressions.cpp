@@ -89,10 +89,10 @@ void DBProgramGenerator::translatePatternComprehensionExpr(const Expr* expr,
     }
 
     const mlir::Location loc = _opBuilder.getUnknownLoc();
-    const mlir::db::ColumnType noneType = allocColumnType(mlir::NoneType::get(_mlirCtxt));
+    const mlir::db::ColumnType listsType = allocColumnType(unresolvedListType());
 
     auto comprehensionOp = _opBuilder.create<mlir::db::PatternComprehension>(loc,
-                                                                             noneType,
+                                                                             listsType,
                                                                              carrySet._columns);
 
     llvm::SmallVector<mlir::Type> argumentTypes;
@@ -214,7 +214,7 @@ void DBProgramGenerator::translateCountSubqueryExpr(const Expr* expr, const Coun
 // is a COLLECT of its own and the lists are concatenated in branch order
 void DBProgramGenerator::translateCollectSubqueryExpr(const Expr* expr, const CollectSubqueryExpr* collectExpr) {
     const mlir::Location loc = _opBuilder.getUnknownLoc();
-    const mlir::db::ColumnType noneType = allocColumnType(mlir::NoneType::get(_mlirCtxt));
+    const mlir::db::ColumnType listsType = allocColumnType(unresolvedListType());
 
     llvm::SmallVector<const RegularQuery*> branches;
     collectUnionAllBranches(collectExpr->getBody(), branches);
@@ -223,7 +223,7 @@ void DBProgramGenerator::translateCollectSubqueryExpr(const Expr* expr, const Co
     for (const RegularQuery* branch : branches) {
         const mlir::Value branchLists =
             generateSubqueryExpression<mlir::db::CollectSubquery, mlir::db::CollectSubqueryYield>(branch,
-                                                                                                  noneType,
+                                                                                                  listsType,
                                                                                                   collectTagName);
 
         if (lists) {

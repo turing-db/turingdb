@@ -45,3 +45,11 @@ LogicalResult mlir::db::verifyStringResult(Operation* op, Value result) {
 
     return success();
 }
+
+LogicalResult mlir::db::verifyListResult(Operation* op, Value result) {
+    if (!isa<storage::ListType>(columnElement(result))) {
+        return op->emitOpError("result must be a column of lists");
+    }
+
+    return success();
+}
