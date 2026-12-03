@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <algorithm>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <type_traits>
 #include <unordered_set>
@@ -742,7 +743,15 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
     // The level search of the distinct mode prunes by no index
     const bool prunes = !explorator.searchesLevels() && !walksPendingEdges && (filtersByEndLabels || loopData->getEndNodes() || endNodeSet);
 
-    const bool gatesDistanceIndex = filtersByEndLabels && !loopData->getDistanceIndex()->isBuilt();
+    // A walk whose every hop lands on a node carrying the end labels ends on every node it
+    // reaches, so no distance to an end prunes any of them
+    const auto hopLandsOnAnEnd = [loopData](size_t step) {
+        const NLExploreStep* exploreStep = loopData->getStep(step);
+        return exploreStep->filtersByHopLabels() && exploreStep->getHopLabels().hasAtLeastLabels(loopData->getEndLabels());
+    };
+    const bool everyHopEnds = filtersByEndLabels && std::ranges::all_of(std::views::iota(size_t {0}, stepCount), hopLandsOnAnEnd);
+
+    const bool gatesDistanceIndex = filtersByEndLabels && !everyHopEnds && !loopData->getDistanceIndex()->isBuilt();
     const bool gatesEndSetIndex = endNodeSet && !loopData->getTargetIndex()->isBuilt();
     const bool gatesBoundEndIndex = loopData->getEndNodes() != nullptr;
     const bool readsSample = gatesDistanceIndex || gatesEndSetIndex || gatesBoundEndIndex;
@@ -775,7 +784,7 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
 
     if (filtersByEndLabels) {
         explorator.setEndLabels(&loopData->getEndLabels());
-        if (prunes) {
+        if (prunes && !everyHopEnds) {
             explorator.setDistanceIndex(pruningIndexFor(view, loopData, maxHops, expansion));
         }
     }
