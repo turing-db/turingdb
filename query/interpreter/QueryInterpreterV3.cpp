@@ -23,6 +23,7 @@
 #include "LocalMemory.h"
 #include "ProcedureContext.h"
 #include "SystemManager.h"
+#include "TuringConfig.h"
 #include "SystemAccessor.h"
 #include "versioning/CommitBuilder.h"
 #include "versioning/Transaction.h"
@@ -235,6 +236,7 @@ void QueryInterpreterV3::executeImpl(QueryStatus& status,
     procedureContext.setChunkSize(_chunkSize);
     procedureContext.setListBuffer(&_mem->listBuffer());
     procedureContext.setStringBuffer(&_mem->stringBuffer());
+    procedureContext.setDataDir(&_sysMan->getConfig()->getDataDir());
 
     DBDialectInterpreter interpreter(module,
                                      &view,

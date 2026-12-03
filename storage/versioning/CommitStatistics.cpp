@@ -113,6 +113,47 @@ size_t CommitStatistics::sumDegreeProducts(DataPartSpan parts,
     return _degreeProducts.sumProducts(labels, first, second);
 }
 
+void CommitStatistics::getCounts(DataPartSpan parts, const Tombstones& tombstones, CommitStatisticsCounts& counts) {
+    std::scoped_lock lock(_mutex);
+    sumNodeCountsIfStale(parts, tombstones);
+    sumEdgeStatisticsIfStale(parts, tombstones);
+
+    counts._nodeCounts.clear();
+    for (const auto& [labelSet, count] : _nodeCounts) {
+        if (count != 0) {
+            counts._nodeCounts.push_back(LabelSetCount {._labelSet = labelSet, ._count = count});
+        }
+    }
+
+    const std::span<const EdgeCount> edgeCounts = _edgeCounts.getCounts();
+    counts._edgeCounts.assign(edgeCounts.begin(), edgeCounts.end());
+
+    _degreeProducts.getProducts(counts._degreeProducts);
+}
+
+void CommitStatistics::load(const CommitStatisticsCounts& counts) {
+    std::scoped_lock lock(_mutex);
+
+    _nodeCounts.clear();
+    for (const LabelSetCount& count : counts._nodeCounts) {
+        _nodeCounts[count._labelSet] += count._count;
+    }
+
+    _edgeCounts.assign(counts._edgeCounts);
+    DegreeProducts summedProducts;
+    summedProducts.assign(counts._degreeProducts);
+    _degreeProducts.build(summedProducts.getProducts());
+
+    sumEndpointCounts();
+
+    _nodeCountsDatapartCount = 0;
+    _deletedNodeCount = 0;
+    _areNodeCountsSummed = true;
+    _edgeStatisticsDatapartCount = 0;
+    _deletedEdgeCount = 0;
+    _areEdgeStatisticsSummed = true;
+}
+
 void CommitStatistics::sumNodeCountsIfStale(DataPartSpan parts, const Tombstones& tombstones) {
     const size_t deletedNodeCount = tombstones.numNodes();
     const bool isCurrent = _areNodeCountsSummed

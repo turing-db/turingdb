@@ -10,6 +10,7 @@ set(procedures_sources
     PropertyTypesProcedure.cpp
     HistoryProcedure.cpp
     DescribeCommitProcedure.cpp
+    DumpStatsProcedure.cpp
     ProceduresProcedure.cpp
     ShowIndexesProcedure.cpp
     HierarchicalLabelCountsProcedure.cpp

@@ -7,6 +7,7 @@
 #include "PropertyTypesProcedure.h"
 #include "HistoryProcedure.h"
 #include "DescribeCommitProcedure.h"
+#include "DumpStatsProcedure.h"
 #include "ProceduresProcedure.h"
 #include "ShowIndexesProcedure.h"
 #include "HierarchicalLabelCountsProcedure.h"
@@ -38,6 +39,7 @@ void ProcedureManager::init() {
     EdgeTypesProcedure::registerProcedure(db);
     HistoryProcedure::registerProcedure(db);
     DescribeCommitProcedure::registerProcedure(db);
+    DumpStatsProcedure::registerProcedure(db);
     ProceduresProcedure::registerProcedure(db);
     ShowIndexesProcedure::registerProcedure(db);
     HierarchicalLabelCountsProcedure::registerProcedure(db);
