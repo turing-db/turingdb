@@ -30,6 +30,7 @@
 #include "DBFilterUtils.h"
 #include "DBPassUtils.h"
 #include "DBPassWorklist.h"
+#include "DBRemarks.h"
 #include "DBRowCone.h"
 #include "DBRowEstimator.h"
 
@@ -458,16 +459,58 @@ struct FuseHashJoin : public impl::FuseHashJoinBase<FuseHashJoin> {
             });
         };
 
-        const auto fuse = [&context](EqualityCross& cross, mlir::RewriterBase& rewriter) {
+        const auto fuse = [this, &context](EqualityCross& cross, mlir::RewriterBase& rewriter) {
             cross._buildsTheLeftFactor = buildsTheLeftFactor(cross, context);
+            reportFusion(cross, context);
             fuseHashJoin(cross, rewriter);
         };
 
         runFilterWorklist<EqualityCross>(getOperation(), match, fuse);
+
+        MLIRContext& mlirContext = getContext();
+        if (mlirContext.getRemarkEngine()) {
+            reportKeptProducts(context);
+        }
     }
 
 private:
     const DBPassContext* _context {&defaultPassContext};
+
+    void reportFusion(const EqualityCross& cross, const DBPassContext& context) {
+        remark::detail::InFlightRemark fused = remarkPassed(*this, cross._product, "FusedHashJoin");
+
+        if (context._forcesHashJoin) {
+            fused << remark::reason("the hash join is forced");
+        } else if (!context._estimation) {
+            fused << remark::reason("with no graph counts, every equality across a cross product is a hash join");
+        } else {
+            fused << remark::reason("the hash join is estimated cheaper than the cross product");
+        }
+
+        fused << remark::metric("Build", cross._buildsTheLeftFactor ? "left factor" : "right factor");
+        if (context._estimation) {
+            fused << remark::add("the built factor is estimated to make no more rows than the probed one");
+        }
+    }
+
+    void reportKeptProducts(const DBPassContext& context) {
+        const char* const reason = context._usesHashJoin ? "the cross product is estimated cheaper than a hash join"
+                                                         : "hash joins are turned off";
+
+        llvm::SmallPtrSet<Operation*, 4> reported;
+        getOperation()->walk([this, &context, reason, &reported](FilterOp filter) {
+            OpAnswers readAlone;
+            matchAConjunct(filter, [this, &filter, &context, &readAlone, reason, &reported](Value conjunct) {
+                EqualityCross cross;
+                const bool keptTheProduct = matchEqualityConjunct(filter, conjunct, readAlone, cross) && prefersTheProduct(cross, context);
+                if (keptTheProduct && reported.insert(cross._product.getOperation()).second) {
+                    remarkMissed(*this, cross._product, "KeptCrossProduct") << remark::reason(reason);
+                }
+
+                return false;
+            });
+        });
+    }
 };
 
 // A whole node scan whose column reaches an equality filter through ops that only hand it

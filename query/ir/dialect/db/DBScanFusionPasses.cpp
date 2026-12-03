@@ -22,6 +22,7 @@
 #include "DBLookupPredicates.h"
 #include "DBPassUtils.h"
 #include "DBPassWorklist.h"
+#include "DBRemarks.h"
 #include "DBRowEstimator.h"
 #include "DBWrittenOrder.h"
 
@@ -691,8 +692,21 @@ struct FuseScanEdgesByEndpointLabel : public impl::FuseScanEdgesByEndpointLabelB
 
     void runOnOperation() override {
         const DBPassContext& context = *_context;
-        const auto fuse = [&context](EndpointLabelledEdgeScan& labelledScan, mlir::RewriterBase& rewriter) {
+        const auto fuse = [this, &context](EndpointLabelledEdgeScan& labelledScan, mlir::RewriterBase& rewriter) {
+            remark::detail::InFlightRemark fused = remarkPassed(*this, labelledScan._scan, "FusedEndpointLabels");
             fuseScanEdgesByEndpointLabel(labelledScan, context, rewriter);
+
+            fused << remark::reason("the edge scan reads the endpoint by its labels, so it never makes the rows the filter drops");
+
+            const EdgeScanLabels& scanLabels = labelledScan._scanLabels;
+            const bool labelsBothEnds = scanLabels._source && scanLabels._target;
+            if (labelsBothEnds) {
+                fused << remark::metric("Index", scanLabels._indexedByTarget ? "in-edges by target labels" : "out-edges by source labels");
+            }
+
+            if (labelsBothEnds && context._estimation) {
+                fused << remark::add("the scan walks the index holding fewer edges");
+            }
         };
 
         runFilterWorklist<EndpointLabelledEdgeScan>(getOperation(), matchEndpointLabelledEdgeScan, fuse);
@@ -1084,9 +1098,7 @@ struct CountFromMetadata : public impl::CountFromMetadataBase<CountFromMetadata>
     }
 
     void runOnOperation() override {
-        if (_context->_hasPendingWrites || writesTheGraph(getOperation())) {
-            return;
-        }
+        const bool seesWrites = _context->_hasPendingWrites || writesTheGraph(getOperation());
 
         // Collect the counts first, since rewriting erases ops and would invalidate the walk.
         llvm::SmallVector<Count> counts;
@@ -1097,11 +1109,14 @@ struct CountFromMetadata : public impl::CountFromMetadataBase<CountFromMetadata>
         mlir::OpBuilder builder(&getContext());
         for (const Count count : counts) {
             ScanTally tally;
-            if (!countsWholeScans(count, tally)) {
-                continue;
+            if (seesWrites) {
+                remarkMissed(*this, count, "CountedOverTheRows") << remark::reason("the query sees writes the graph's counts leave out");
+            } else if (!countsWholeScans(count, tally)) {
+                remarkMissed(*this, count, "CountedOverTheRows") << remark::reason("the count reads rows other than whole node scans, or counts distinct rows");
+            } else {
+                remarkPassed(*this, count, "CountFromMetadata") << remark::reason("the count of whole node scans is read off the graph's counts");
+                countFromMetadata(count, tally, builder);
             }
-
-            countFromMetadata(count, tally, builder);
         }
     }
 

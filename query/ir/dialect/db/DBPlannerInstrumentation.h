@@ -8,6 +8,10 @@
 #include "DBStructuralHash.h"
 #include "PlannerObserver.h"
 
+namespace mlir {
+class MLIRContext;
+}
+
 namespace mlir::db {
 
 struct DBPassContext;
@@ -23,6 +27,7 @@ public:
     void trackChanges() { _tracksChanges = true; }
 
     bool hasChangedTheIR() const { return _changedTheIR; }
+    const ::db::PlannerPass* getPass() const { return &_pass; }
 
     void runBeforePass(Pass* pass, Operation* op) override;
     void runAfterPass(Pass* pass, Operation* op) override;
@@ -41,6 +46,17 @@ private:
 
     bool isTrackingChanges() const;
     void endPass(Operation* op);
+};
+
+// While it lives, the context's remark engine hands every remark to @param observer as one of
+// @param pass, which the instrumentation updates as each pass starts. With no observer it does nothing.
+class DBPlannerRemarkScope {
+public:
+    DBPlannerRemarkScope(MLIRContext* context, ::db::PlannerObserver* observer, const ::db::PlannerPass* pass);
+    ~DBPlannerRemarkScope();
+
+private:
+    MLIRContext* _context {nullptr};
 };
 
 }
