@@ -1186,11 +1186,11 @@ struct RerootPatternAtCheapestNode : public impl::RerootPatternAtCheapestNodeBas
     }
 
     void runOnOperation() override {
-        if (!_context->_view) {
+        if (!_context->_estimation) {
             return;
         }
 
-        const RowEstimator estimator(*_context->_view);
+        const RowEstimator estimator(*_context->_estimation);
 
         const DBPassContext& context = *_context;
         runWorklist<ScanNodes, ScanNodesByLabel>(getOperation(), [&estimator, &context](Operation* op, mlir::RewriterBase& rewriter) {

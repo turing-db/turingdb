@@ -19,6 +19,7 @@
 #include "views/GraphView.h"
 #include "writers/GraphWriter.h"
 
+#include "CardinalityEstimation.h"
 #include "DBPasses.h"
 
 #include "HashJoinQueryTest.h"
@@ -158,7 +159,8 @@ TEST_F(FilteredFactorEstimateTest, buildsTheSideAFilteredHopMakesMoreRowsThan) {
                                                                                          mlir::ParserConfig(&_context));
     ASSERT_TRUE(module);
 
-    const mlir::db::DBPassContext passContext {&view, true, true};
+    const CardinalityEstimation estimation(view);
+    const mlir::db::DBPassContext passContext {&estimation, true, true};
     mlir::PassManager passManager(&_context);
     passManager.addPass(mlir::db::createFuseHashJoin(&passContext));
     ASSERT_TRUE(mlir::succeeded(passManager.run(module.get())));

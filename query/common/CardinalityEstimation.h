@@ -20,6 +20,8 @@ public:
 
     explicit CardinalityEstimation(GraphView graphView);
 
+    const GraphMetadata& getMetadata() const { return _graphView.metadata(); }
+
     // Estimate number of nodes matching a label set.
     // Returns total node count if labelset is empty.
     size_t estimateNodeCount(const LabelSet& labelset) const;

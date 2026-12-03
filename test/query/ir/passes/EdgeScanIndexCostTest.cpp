@@ -23,6 +23,7 @@
 #include "writers/DataPartBuilder.h"
 #include "writers/MetadataBuilder.h"
 
+#include "CardinalityEstimation.h"
 #include "CypherAnalyzer.h"
 #include "CypherAST.h"
 #include "CypherParser.h"
@@ -93,7 +94,8 @@ protected:
         const FrozenCommitTx transaction = _graph->openTransaction();
         const GraphReader reader = transaction.readGraph();
         const GraphView view = reader.getView();
-        const mlir::db::DBPassContext context {._view = &view};
+        const CardinalityEstimation estimation(view);
+        const mlir::db::DBPassContext context {._estimation = &estimation};
 
         CypherAST ast(nullptr, query);
         CypherParser parser(&ast);

@@ -13,7 +13,6 @@
 
 #include "CardinalityEstimation.h"
 #include "metadata/GraphMetadata.h"
-#include "views/GraphView.h"
 
 #include "DBOps.h"
 #include "DBCrossProducts.h"
@@ -542,13 +541,12 @@ struct FuseScanInEdgesByLabel : public impl::FuseScanInEdgesByLabelBase<FuseScan
 // The index a scan labelled on both ends walks: the one holding fewer edges under its end's
 // labels, the source's on a tie. With no graph to count, the one the scan already walks.
 bool indexesByTarget(const EdgeScanLabels& scanLabels, const DBPassContext& context) {
-    if (!context._view) {
+    if (!context._estimation) {
         return scanLabels._indexedByTarget;
     }
 
-    const ::db::GraphView& view = *context._view;
-    const ::db::GraphMetadata& metadata = view.metadata();
-    const ::db::CardinalityEstimation estimation(view);
+    const ::db::CardinalityEstimation& estimation = *context._estimation;
+    const ::db::GraphMetadata& metadata = estimation.getMetadata();
 
     const size_t sourceEdges = estimateIndexedEdges(scanLabels._source, false, metadata, estimation);
     const size_t targetEdges = estimateIndexedEdges(scanLabels._target, true, metadata, estimation);
