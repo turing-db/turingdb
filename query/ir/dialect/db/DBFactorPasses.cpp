@@ -128,7 +128,7 @@ bool matchFilterChain(Operation* reader,
     llvm::SmallPtrSet<Operation*, 16> visited;
     for (Operation* const level : levels) {
         for (Operation* const levelReader : level->getUsers()) {
-            if (!feedsOnlyTheChain(levelReader, level->getBlock(), chain, visited)) {
+            if (!feedsOnlyTheChain(levelReader, block, chain, visited)) {
                 return false;
             }
         }

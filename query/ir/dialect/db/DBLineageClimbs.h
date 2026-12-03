@@ -8,6 +8,7 @@
 #include "mlir/IR/Operation.h"
 #include "mlir/IR/Value.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
@@ -37,10 +38,9 @@ struct LineageStep {
 void stepTowardLineageAnchor(Value column, LineageStep& step);
 
 // The climbs of one pass run, each built from the climb one step up. A push_down_filters push
-// moves a predicate onto the op making its anchors, or onto the rows of an op carrying its
-// inputs when it holds no equality of two node columns. Neither changes an anchor or crosses a
-// row op, so a climb stays true across pushes; its equalities are kept as their sides' anchors,
-// which a push never erases. A rewrite that replaces an anchor has to clear() them.
+// changes no anchor and crosses no row op, so a climb stays true across pushes; its equalities
+// are kept as their sides' anchors, which a push never erases. A rewrite that replaces an
+// anchor has to clear() them.
 class LineageClimbs {
 public:
     Value anchorOf(Value column);
@@ -77,6 +77,7 @@ private:
     llvm::DenseMap<Value, Climb> _climbs;
     std::vector<llvm::SmallVector<ColumnEquality, 2>> _equalityLists;
     llvm::DenseMap<Value, llvm::SmallVector<RowsClimb, 1>> _rowsClimbs;
+    llvm::DenseSet<Operation*> _rowsClimbProducers;
     llvm::DenseMap<Value, bool> _constantColumns;
 
     void computeClimb(Value column);

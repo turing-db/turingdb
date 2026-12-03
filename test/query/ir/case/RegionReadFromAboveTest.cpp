@@ -28,6 +28,8 @@ void writeProgram(std::string_view op, std::string_view value, std::string& prog
               "  %n = db.scan_nodes() : !db.column<!storage.node_id>\n"
               "  %age = db.get_node_properties(%n, \"age\") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>\n"
               "  %zero = db.constant(0 : i64)\n"
+              "  %hundred = db.constant(100 : i64)\n"
+              "  %quotient = db.div %hundred, %zero : (!db.column<i64>, !db.column<i64>) -> !db.column<!storage.nullable<i64>>\n"
               "  %r = db."
               + std::string(op) + "({%age}) {\n"
               + regionArguments + firstRegion
@@ -43,6 +45,8 @@ const char* const carriedAge = "    db.case_yield %ageIn : !db.column<!storage.n
 
 const char* const constantFromAbove = "    db.case_yield %zero : !db.column<i64>\n";
 
+const char* const quotientFromAbove = "    db.case_yield %quotient : !db.column<!storage.nullable<i64>>\n";
+
 const char* const ageFromAbove = "    db.case_yield %age : !db.column<!storage.nullable<i64>>\n";
 
 const char* const rankOfANodeFromAbove
@@ -53,7 +57,7 @@ const char* const rankOfANodeFromAbove
 
 // A db.lazy_case or a db.coalesce runs each region over the rows that reach it, so a column of
 // the rows a region reads comes in as an argument. A constant holds for every row and may be
-// read from above.
+// read from above, unless computing it may raise.
 class RegionReadFromAboveTest : public ::testing::Test {
 protected:
     RegionReadFromAboveTest() {
@@ -102,5 +106,11 @@ TEST_F(RegionReadFromAboveTest, rejectsAColumnOfTheRowsReadFromAbove) {
     for (const std::string_view op : {"lazy_case", "coalesce"}) {
         expectRejected(op, ageFromAbove);
         expectRejected(op, rankOfANodeFromAbove);
+    }
+}
+
+TEST_F(RegionReadFromAboveTest, rejectsAConstantThatMayRaiseReadFromAbove) {
+    for (const std::string_view op : {"lazy_case", "coalesce"}) {
+        expectRejected(op, quotientFromAbove);
     }
 }

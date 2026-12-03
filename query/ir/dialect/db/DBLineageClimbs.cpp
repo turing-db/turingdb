@@ -114,12 +114,19 @@ Value LineageClimbs::columnOnTheRowsOf(Value column, Operation* producer, bool& 
         _rowsClimbs[climbedValue].push_back(reached);
     }
 
+    _rowsClimbProducers.insert(producer);
+
     crossedRowOp = crossedRowOp || reached._crossedRowOp;
 
     return reached._column;
 }
 
 void LineageClimbs::forget(Operation* op) {
+    if (_rowsClimbProducers.contains(op)) {
+        _rowsClimbs.clear();
+        _rowsClimbProducers.clear();
+    }
+
     for (const Value result : op->getResults()) {
         _climbs.erase(result);
         _rowsClimbs.erase(result);
@@ -132,6 +139,7 @@ void LineageClimbs::clear() {
     _climbs.clear();
     _equalityLists.clear();
     _rowsClimbs.clear();
+    _rowsClimbProducers.clear();
     _constantColumns.clear();
 }
 

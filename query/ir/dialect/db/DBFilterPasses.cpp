@@ -186,14 +186,10 @@ bool matchPushablePredicate(FilterOp filter,
                                                         crossedRowOp);
     }
 
-    if (!pushable._producer) {
-        return false;
-    }
-
     // Crossing only filters leaves the predicate over the rows the anchor produced already:
     // moving it would swap two filters over the same rows, or step between a constraint
     // filter and the op that is about to absorb it.
-    if (!crossedRowOp) {
+    if (!pushable._producer || !crossedRowOp) {
         return false;
     }
 
@@ -216,7 +212,6 @@ void pushDownPredicate(FilterOp filter, const PushablePredicate& pushable, mlir:
         }
     }
 
-    // Rebuild the mask over each input's column on the producer's rows, right after the producer.
     mlir::IRMapping mapping;
     for (const auto [input, anchor] : llvm::zip_equal(cone._inputs, pushable._anchors)) {
         mapping.map(input, anchor);
