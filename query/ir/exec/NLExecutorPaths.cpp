@@ -557,7 +557,8 @@ const PathTargetIndex* endSetTargetIndexFor(const GraphView& view,
 }
 
 // The target index of a bound end is a chunk's own: its distinct targets, batched 64 per
-// word, when the enumeration they imply is costlier than the batches; null otherwise
+// word, when the enumeration they imply is costlier than the batches; null otherwise. A chunk
+// bound to the targets of the chunk before it reuses that chunk's index.
 const PathTargetIndex* targetIndexFor(const GraphView& view,
                                       NLExplorePathsLoopData* loopData,
                                       uint64_t maxHops,
@@ -572,12 +573,17 @@ const PathTargetIndex* targetIndexFor(const GraphView& view,
     combinedEdgeTypes(loopData, edgeTypes);
 
     const PathExplorationDir direction = combinedDirection(loopData);
+
+    PathTargetIndex* index = loopData->getTargetIndex();
+    if (index->isBuiltFor(targets, direction, edgeTypes, maxHops)) {
+        return index;
+    }
+
     const bool worthBuilding = PathTargetIndex::isWorthBuilding(view, direction, edgeTypes, expansion, endNodes.size(), targets.size(), maxHops);
     if (!worthBuilding) {
         return nullptr;
     }
 
-    PathTargetIndex* index = loopData->getTargetIndex();
     index->build(view, targets, direction, edgeTypes, maxHops);
 
     return index;
