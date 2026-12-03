@@ -86,6 +86,7 @@ add_mlir_library(turing_db_ir_dbdialect_s
   DBTypes.cpp
   DBPassUtils.cpp
   DBPathPasses.cpp
+  DBPlannerInstrumentation.cpp
   DBPatternWalk.cpp
   DBReadReusePasses.cpp
   DBRerootPasses.cpp
@@ -93,6 +94,7 @@ add_mlir_library(turing_db_ir_dbdialect_s
   DBRowEstimator.cpp
   DBScanFusionPasses.cpp
   DBStagePlanner.cpp
+  DBStructuralHash.cpp
   DBTrimPasses.cpp
   DBUnwindEqualityCross.cpp
   DBUnwindPasses.cpp
