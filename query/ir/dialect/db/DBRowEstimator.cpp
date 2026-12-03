@@ -216,9 +216,9 @@ void WalkKnowledge::handOn(Value rowSource, Value column) {
     }
 }
 
-RowEstimator::RowEstimator(const ::db::GraphView& view)
-    : _metadata(view.metadata()),
-    _estimation(view),
+RowEstimator::RowEstimator(const ::db::CardinalityEstimation& estimation)
+    : _metadata(estimation.getMetadata()),
+    _estimation(estimation),
     _nodeCount(static_cast<double>(_estimation.estimateNodeCount(::db::LabelSet {}))),
     _edgeCount(static_cast<double>(_estimation.estimateEdgeCount()))
 {

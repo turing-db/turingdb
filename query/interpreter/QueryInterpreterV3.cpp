@@ -28,6 +28,7 @@
 #include "versioning/Transaction.h"
 #include "views/GraphView.h"
 
+#include "CardinalityEstimation.h"
 #include "CompilerException.h"
 #include "FatalException.h"
 #include "TuringException.h"
@@ -192,7 +193,8 @@ void QueryInterpreterV3::executeImpl(QueryStatus& status,
                                       || writeBuffer->containsDeletes()
                                       || writeBuffer->containsUpdates());
 
-    const mlir::db::DBPassContext passContext {._view = &view, ._hasPendingWrites = hasPendingWrites};
+    const CardinalityEstimation estimation(view);
+    const mlir::db::DBPassContext passContext {._estimation = &estimation, ._hasPendingWrites = hasPendingWrites};
 
     DBProgramGenerator generator(&module, explain, passContext);
     generator.setPassPipeline(_compilerContext->getPassPipeline());
