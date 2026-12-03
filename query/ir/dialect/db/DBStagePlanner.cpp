@@ -8,19 +8,9 @@
 using namespace mlir;
 using namespace mlir::db;
 
-namespace {
-
-// A filter on RowCostOpInterface's scale. It reads its mask on every row it tests and copies each
-// column it carries on every row it keeps. Its fixed cost per chunk, spread over the rows of a
-// full one, keeps a stage from paying for itself on rows the stages before it all but emptied.
-constexpr double FILTER_ROW_COST = 1.0;
-constexpr double FILTER_COPY_COST = 1.0;
-constexpr double FILTER_STAGE_COST = 0.05;
-
-}
-
-DBStagePlanner::DBStagePlanner(const DBWrittenOrder* writtenOrder)
-    : _writtenOrder(writtenOrder)
+DBStagePlanner::DBStagePlanner(const DBWrittenOrder* writtenOrder, const CostModelSettings& costModel)
+    : _writtenOrder(writtenOrder),
+    _costModel(costModel)
 {
 }
 
@@ -255,8 +245,8 @@ void DBStagePlanner::chooseStageStarts(size_t columnCount) {
         ::db::SegmentationSolver::Boundary stageBoundary;
         stageBoundary._position = spent;
         stageBoundary._weight = rows;
-        stageBoundary._startCost = rows * FILTER_ROW_COST + FILTER_STAGE_COST;
-        stageBoundary._endCost = isLast ? 0.0 : rows * FILTER_COPY_COST * copiedColumns;
+        stageBoundary._startCost = rows * _costModel._filterRowCost + _costModel._filterStageCost;
+        stageBoundary._endCost = isLast ? 0.0 : rows * _costModel._filterCopyCost * copiedColumns;
         stageBoundary._cuttable = !isLast && blocked == 0;
         _solver.addBoundary(stageBoundary);
     }
@@ -316,7 +306,7 @@ double DBStagePlanner::ownRowCostOf(Operation* op) {
     if (op->getNumResults() == 0 || ::db::yieldsConstantColumn(op->getResult(0), _constantColumns)) {
         return 0;
     } else if (RowCostOpInterface costed = dyn_cast<RowCostOpInterface>(op)) {
-        return costed.getRowCost();
+        return costed.getRowCost(_costModel);
     }
 
     return 1;

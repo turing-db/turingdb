@@ -232,6 +232,8 @@ add_call_v3_test(test_query_ir_reroot_past_a_case RerootPastACaseTest.cpp)
 
 add_call_v3_test(test_query_ir_rows_reaching_the_filter_past_a_case RowsReachingTheFilterPastACaseTest.cpp)
 
+add_ir_tests(test_query_ir_cost_model_settings CostModelSettingsTest.cpp)
+
 add_ir_tests(test_query_ir_push_down_label_and_type_tests PushDownLabelAndTypeTestsTest.cpp)
 
 add_ir_tests(test_query_ir_push_down_label_and_type_tests_cypher PushDownLabelAndTypeTestsCypherTest.cpp)
@@ -249,3 +251,5 @@ add_ir_tests(test_query_ir_hoist_repeated_region_invariant_ops HoistRepeatedRegi
 add_ir_tests(test_query_ir_container_index_speculatability ContainerIndexSpeculatabilityTest.cpp)
 
 add_ir_tests(test_query_ir_row_estimator_temporary RowEstimatorTemporaryTest.cpp)
+
+add_ir_tests(test_query_ir_stage_planner_temporary StagePlannerTemporaryTest.cpp)
