@@ -39,3 +39,6 @@ add_turing_test(test_query_ir_conditional_explore_end_set ConditionalExploreEndS
 
 # WHEN bodies decided by list predicates, folds and exists(), and walking to bound end nodes.
 add_ir_tests(test_query_ir_conditional_body_composition ConditionalBodyCompositionTest.cpp)
+
+# A WHEN body whose branches carry their rows runs once over every row in flight.
+add_turing_test(test_query_ir_conditional_carried_rows ConditionalCarriedRowsTest.cpp)

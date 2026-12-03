@@ -410,7 +410,7 @@ mlir::Value DBProgramGenerator::generateSubqueryExpression(const RegularQuery* b
 
     if (runsPerRow) {
         CarriedEntities returnedEntities;
-        generateSubqueryBody(body, scopes, !body->isReturning(), held, returnedEntities);
+        generateSubqueryBody(body, scopes, !body->isReturning(), /*carriesScope=*/false, held, returnedEntities);
     } else {
         const SinglePartQuery* query = static_cast<const SinglePartQuery*>(body);
 

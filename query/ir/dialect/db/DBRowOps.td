@@ -419,11 +419,10 @@ def Conditional : TuringOp<"conditional", []> {
     branch before it is taken, and a branch that does not run computes nothing, an
     aggregate in it included.
 
-    It sits in the body of a db.call_subquery, which runs it once per input row, or at
-    the top of a standalone WHEN, where nothing is in flight. Either way a condition holds
-    one row. The regions read the scope around the op the way the branches of a db.union
-    in a CALL body do. A condition ends in a db.yield of one boolean column, and each
-    branch in a db.yield of the same number of columns, which are the op's results;
+    It sits in the body of a db.call_subquery, or at the top of a standalone WHEN, where
+    nothing is in flight. The regions read the scope around the op the way the branches of
+    a db.union in a CALL body do. A condition ends in a db.yield of one boolean column, and
+    each branch in a db.yield of the same number of columns, which are the op's results;
     branches that only write yield none:
 
       %z = db.conditional ({
@@ -437,15 +436,23 @@ def Conditional : TuringOp<"conditional", []> {
         db.yield %c : !db.column<!storage.string>
       }) : !db.column<none>
 
+    `carries_scope` says every branch keeps each row it makes paired with the input row
+    it came from, as in the body of a db.call_subquery carrying its scope: each branch
+    then runs once over all the rows its condition picks. Without it, a branch runs once
+    per row, so an aggregate in it covers one input row; the op is then in a body run
+    once per input row, or at the top of a query.
+
     Not Pure: its branches may write to the graph.
   }];
+
+  let arguments = (ins UnitAttr:$carries_scope);
 
   let results = (outs Variadic<Column>:$results);
 
   let regions = (region VariadicRegion<SizedRegion<1>>:$branches);
 
   let assemblyFormat = [{
-    `(` $branches `)` attr-dict (`:` type($results)^)?
+    (`carries_scope` $carries_scope^)? `(` $branches `)` attr-dict (`:` type($results)^)?
   }];
 
   let hasVerifier = 1;
@@ -453,7 +460,7 @@ def Conditional : TuringOp<"conditional", []> {
   // Creates one empty block per region; the caller fills each and ends it with a db.yield
   let skipDefaultBuilders = 1;
   let builders = [
-      OpBuilder<(ins "::mlir::TypeRange":$resultTypes, "size_t":$regionCount)>
+      OpBuilder<(ins "::mlir::TypeRange":$resultTypes, "size_t":$regionCount, "bool":$carriesScope)>
   ];
 }
 

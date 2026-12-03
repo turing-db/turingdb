@@ -500,13 +500,15 @@ private:
     // rows into one nl.row_buffer, drained by the loop the rest of the body lowers into
     void lowerUnionResults(mlir::db::Union unionOp);
 
-    // Lowers a WHEN as db.lazy_case is lowered: each condition over the row no earlier
-    // branch was taken for, and each branch in a loop over that row when it is taken
+    // Lowers a WHEN as db.lazy_case is lowered: each condition over the rows no earlier
+    // branch was taken for, and each branch over the rows it is taken for
     void lowerConditional(mlir::db::Conditional conditional);
 
-    // Lowers one branch of a WHEN in a loop over @param taken, the cut mask then the
-    // chunks of @param readColumns
+    // Lowers one branch of a WHEN over @param taken, the cut mask then the chunks of
+    // @param readColumns: over all of them at once when it carries its scope, in a loop
+    // over one row at a time otherwise
     void lowerConditionalBranch(mlir::Region& branch,
+                                bool carriesScope,
                                 llvm::ArrayRef<mlir::Value> readColumns,
                                 llvm::ArrayRef<mlir::Value> taken,
                                 mlir::Value state,

@@ -442,6 +442,8 @@ private:
     // unless a clause of it aggregates, sorts, cuts or dedups the rows, which is when the
     // body has to run one input row at a time instead
     static bool subqueryCarriesRows(const SinglePartQuery* body);
+    // Whether every branch of the body keeps each row paired with the input row it came from
+    static bool bodyCarriesRows(const RegularQuery* body);
 
     // Emits the source op of every LOAD CSV of this part. A load reads no column, so it
     // is generated ahead of the predicates - a pattern constraint reading a field
@@ -646,6 +648,7 @@ private:
     void generateSubqueryBody(const RegularQuery* body,
                               const BodyScopes& scopes,
                               bool answersRows,
+                              bool carriesScope,
                               llvm::SmallVectorImpl<PublishedColumn>& yielded,
                               CarriedEntities& returnedEntities);
 
@@ -658,6 +661,7 @@ private:
     void generateSubqueryConditional(const ConditionalQuery* conditional,
                                      const BodyScopes& scopes,
                                      bool answersRows,
+                                     bool carriesScope,
                                      llvm::SmallVectorImpl<PublishedColumn>& yielded,
                                      CarriedEntities& returnedEntities);
 

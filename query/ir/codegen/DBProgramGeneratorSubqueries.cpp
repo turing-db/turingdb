@@ -23,6 +23,7 @@
 #include "VariableDependencyGraph.h"
 
 #include "Projection.h"
+#include "ConditionalQuery.h"
 #include "QueryCommand.h"
 #include "SinglePartQuery.h"
 #include "stmt/CallSubqueryStmt.h"
@@ -112,6 +113,30 @@ bool DBProgramGenerator::subqueryCarriesRows(const SinglePartQuery* body) {
     return !returnStmt || projectionCarriesRows(returnStmt->getProjection());
 }
 
+// A UNION dedups the rows of each input row on their own. A WHEN decides per input row which
+// branch runs, so its branches can run over every row at once, each over the rows its
+// condition picks, when each of them carries its rows.
+bool DBProgramGenerator::bodyCarriesRows(const RegularQuery* body) {
+    const QueryCommand::Kind kind = body->getKind();
+
+    if (kind == QueryCommand::Kind::SINGLE_PART_QUERY) {
+        return subqueryCarriesRows(static_cast<const SinglePartQuery*>(body));
+    } else if (kind != QueryCommand::Kind::CONDITIONAL_QUERY) {
+        return false;
+    }
+
+    for (const ConditionalQuery::Branch& branch : static_cast<const ConditionalQuery*>(body)->branches()) {
+        const RegularQuery* query = branch._query;
+        const bool singlePart = query->getKind() == QueryCommand::Kind::SINGLE_PART_QUERY;
+
+        if (!singlePart || !subqueryCarriesRows(static_cast<const SinglePartQuery*>(query))) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 void DBProgramGenerator::generateCallSubquery(const CallSubqueryStmt* subquery) {
     SubqueryResults results;
     emitCallSubquery(subquery, results);
@@ -151,10 +176,8 @@ void DBProgramGenerator::emitCallSubquery(const CallSubqueryStmt* subquery, Subq
     const bool returning = subquery->isReturning();
     const bool optional = returning && subquery->isOptional();
 
-    // A UNION dedups the rows of each input row on their own, and a WHEN decides per input
-    // row which branch runs, so either body runs one input row at a time
-    const bool runsPerRow = body->getKind() != QueryCommand::Kind::SINGLE_PART_QUERY;
-    const bool carriesScope = !runsPerRow && subqueryCarriesRows(static_cast<const SinglePartQuery*>(body));
+    const bool singlePart = body->getKind() == QueryCommand::Kind::SINGLE_PART_QUERY;
+    const bool carriesScope = bodyCarriesRows(body);
 
     llvm::SmallVector<PublishedColumn> scopeColumns;
     collectPublishedColumns(scopeColumns);
@@ -211,12 +234,11 @@ void DBProgramGenerator::emitCallSubquery(const CallSubqueryStmt* subquery, Subq
         readArgumentsAsRunConstants(bodyBlock, scopes);
     }
 
-    llvm::SmallVector<PublishedColumn> yielded;
+    llvm::SmallVector<PublishedColumn> bodyColumns;
     CarriedEntities returnedEntities;
-    mlir::Value yieldedTag;
 
-    if (runsPerRow) {
-        generateSubqueryBody(body, scopes, /*answersRows=*/false, yielded, returnedEntities);
+    if (!singlePart) {
+        generateSubqueryBody(body, scopes, /*answersRows=*/false, carriesScope, bodyColumns, returnedEntities);
     } else {
         const SinglePartQuery* query = static_cast<const SinglePartQuery*>(body);
 
@@ -226,38 +248,40 @@ void DBProgramGenerator::emitCallSubquery(const CallSubqueryStmt* subquery, Subq
 
         if (returning) {
             publishProjection(query->getReturnStmt()->getProjection(), nullptr, true);
-
-            llvm::SmallVector<PublishedColumn> bodyColumns;
             collectPublishedColumns(bodyColumns);
 
-            if (tagsRows) {
-                const auto tagIt = std::ranges::find(bodyColumns, subqueryTagName, &PublishedColumn::_name);
-                bioassert(tagIt != bodyColumns.end(), "Row tag lost by a CALL subquery body");
-
-                yieldedTag = tagIt->_column;
-            }
-
-            if (carriesScope) {
-                for (const PublishedColumn& input : inputs) {
-                    const std::string hidden = hiddenName(input._name);
-                    const auto foundIt = std::ranges::find(bodyColumns, hidden, &PublishedColumn::_name);
-                    bioassert(foundIt != bodyColumns.end(), "Column '{}' lost by a CALL subquery body", input._name);
-
-                    yielded.push_back({input._decl, input._name, foundIt->_column});
-                }
-            }
-
             for (const PublishedColumn& column : bodyColumns) {
-                if (isHiddenName(column._name)) {
-                    continue;
-                }
-
-                yielded.push_back(column);
-
-                if (const PartScope::WrittenEntity* written = findWrittenEntity(column._decl)) {
+                const PartScope::WrittenEntity* written = findWrittenEntity(column._decl);
+                if (written && !isHiddenName(column._name)) {
                     returnedEntities.emplace_back(column._decl, *written);
                 }
             }
+        }
+    }
+
+    llvm::SmallVector<PublishedColumn> yielded;
+    mlir::Value yieldedTag;
+
+    if (returning && tagsRows) {
+        const auto tagIt = std::ranges::find(bodyColumns, subqueryTagName, &PublishedColumn::_name);
+        bioassert(tagIt != bodyColumns.end(), "Row tag lost by a CALL subquery body");
+
+        yieldedTag = tagIt->_column;
+    }
+
+    if (returning && carriesScope) {
+        for (const PublishedColumn& input : inputs) {
+            const std::string hidden = hiddenName(input._name);
+            const auto foundIt = std::ranges::find(bodyColumns, hidden, &PublishedColumn::_name);
+            bioassert(foundIt != bodyColumns.end(), "Column '{}' lost by a CALL subquery body", input._name);
+
+            yielded.push_back({input._decl, input._name, foundIt->_column});
+        }
+    }
+
+    for (const PublishedColumn& column : bodyColumns) {
+        if (!isHiddenName(column._name)) {
+            yielded.push_back(column);
         }
     }
 

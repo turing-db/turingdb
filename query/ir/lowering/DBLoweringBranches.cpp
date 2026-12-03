@@ -196,6 +196,7 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
     // none runs once: the loop open before it may be a set a pass scanned ahead of it
     llvm::SmallVector<mlir::Value, 8> reaching(outerChunks.begin(), outerChunks.end());
     mlir::Value reachingCardinality = reaching.empty() ? mlir::Value() : reaching.front();
+    const bool carriesScope = conditional.getCarriesScope() && !reaching.empty();
 
     const mlir::MutableArrayRef<mlir::Region> regions = conditional.getBranches();
     const size_t conditionCount = regions.size() / 2;
@@ -212,7 +213,7 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
 
         llvm::SmallVector<mlir::Value, 8> taken;
         filterCaseRows(condition, reaching, taken);
-        lowerConditionalBranch(regions[2 * conditionIndex + 1], readColumns, taken, state, collects);
+        lowerConditionalBranch(regions[2 * conditionIndex + 1], carriesScope, readColumns, taken, state, collects);
 
         const bool rowsFallThrough = hasDefault || conditionIndex + 1 < conditionCount;
         if (!rowsFallThrough) {
@@ -233,7 +234,7 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
         llvm::SmallVector<mlir::Value, 8> taken {reachingCardinality};
         taken.append(reaching.begin(), reaching.end());
 
-        lowerConditionalBranch(regions.back(), readColumns, taken, state, collects);
+        lowerConditionalBranch(regions.back(), carriesScope, readColumns, taken, state, collects);
     }
 
     for (size_t columnIndex = 0; columnIndex < readColumns.size(); columnIndex++) {
@@ -254,12 +255,22 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
 }
 
 void DBLowering::lowerConditionalBranch(mlir::Region& branch,
+                                        bool carriesScope,
                                         llvm::ArrayRef<mlir::Value> readColumns,
                                         llvm::ArrayRef<mlir::Value> taken,
                                         mlir::Value state,
                                         llvm::SmallVectorImpl<nl::RowCollect>& collects) {
     const mlir::Location loc = _builder.getUnknownLoc();
     mlir::Block* const root = _rootBlock;
+
+    if (carriesScope) {
+        for (size_t columnIndex = 0; columnIndex < readColumns.size(); columnIndex++) {
+            _valueMap[readColumns[columnIndex]] = taken[columnIndex + 1];
+        }
+
+        lowerCollectedBranch(branch, root, state, collects);
+        return;
+    }
 
     setInsertionInto(deepestOwnerBlock(taken, root));
     nl::EachRow eachRow = _builder.create<nl::EachRow>(loc, taken);
@@ -291,9 +302,16 @@ void DBLowering::lowerCollectedBranch(mlir::Region& branch,
 
     mlir::db::Yield branchYield = mlir::cast<mlir::db::Yield>(branch.front().back());
 
+    // A branch carrying its scope hands the step's columns and row tag back in the chunk
+    // types they came in, and no dedup reads what a WHEN yields
+    mlir::db::Conditional conditional = mlir::dyn_cast<mlir::db::Conditional>(branch.getParentOp());
+    const bool carriesScope = conditional && conditional.getCarriesScope();
+
     for (mlir::Operation& operation : branch.front()) {
         llvm::SmallVector<std::pair<mlir::Value, mlir::Value>, 4> replacedMappings;
-        convertUnionResultChunks(operation, branchYield.getColumns(), replacedMappings);
+        if (!carriesScope) {
+            convertUnionResultChunks(operation, branchYield.getColumns(), replacedMappings);
+        }
 
         if (&operation != branchYield.getOperation()) {
             lowerOperation(operation);
@@ -492,7 +510,20 @@ void DBLowering::retypeBranchColumn(mlir::OpOperand& operand, mlir::Type chunkTy
 
     nl::DistinctFilter filter = chunk.getDefiningOp<nl::DistinctFilter>();
     if (!filter) {
-        operand.set(branchChunkAs(chunk, chunkType));
+        const mlir::Value converted = branchChunkAs(chunk, chunkType);
+        operand.set(converted);
+
+        // The conversion is laid out where the chunk is bound, which is past the collect or
+        // the output reading it when the chunk is bound in their block
+        mlir::Operation* const reader = operand.getOwner();
+        mlir::Operation* const converter = converted.getDefiningOp();
+        const bool convertedPastReader = converter
+                                      && converter->getBlock() == reader->getBlock()
+                                      && reader->isBeforeInBlock(converter);
+        if (convertedPastReader) {
+            reader->moveAfter(converter);
+        }
+
         return;
     }
 

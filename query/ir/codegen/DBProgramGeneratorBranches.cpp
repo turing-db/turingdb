@@ -79,7 +79,7 @@ void DBProgramGenerator::generateBodyOutput(const RegularQuery* body, const Unio
 
     llvm::SmallVector<PublishedColumn> yielded;
     CarriedEntities returnedEntities;
-    generateSubqueryBody(body, scopes, /*answersRows=*/false, yielded, returnedEntities);
+    generateSubqueryBody(body, scopes, /*answersRows=*/false, /*carriesScope=*/false, yielded, returnedEntities);
 
     const ReturnStmt* returnStmt = body->getFirstSingleQuery()->getReturnStmt();
     if (!returnStmt) {
@@ -146,14 +146,17 @@ void DBProgramGenerator::dedupUnionBranch(mlir::Value distinctSet,
 void DBProgramGenerator::generateSubqueryBody(const RegularQuery* body,
                                               const BodyScopes& scopes,
                                               bool answersRows,
+                                              bool carriesScope,
                                               llvm::SmallVectorImpl<PublishedColumn>& yielded,
                                               CarriedEntities& returnedEntities) {
     if (body->getKind() == QueryCommand::Kind::UNION_QUERY) {
+        bioassert(!carriesScope, "A UNION body runs one input row at a time");
         generateSubqueryUnion(static_cast<const UnionQuery*>(body), scopes, answersRows, yielded, returnedEntities);
     } else {
         generateSubqueryConditional(static_cast<const ConditionalQuery*>(body),
                                     scopes,
                                     answersRows,
+                                    carriesScope,
                                     yielded,
                                     returnedEntities);
     }
@@ -225,6 +228,7 @@ void DBProgramGenerator::generateUnionOverBranches(mlir::Value distinctSet,
 void DBProgramGenerator::generateSubqueryConditional(const ConditionalQuery* conditional,
                                                      const BodyScopes& scopes,
                                                      bool answersRows,
+                                                     bool carriesScope,
                                                      llvm::SmallVectorImpl<PublishedColumn>& yielded,
                                                      CarriedEntities& returnedEntities) {
     const mlir::Location loc = _opBuilder.getUnknownLoc();
@@ -259,7 +263,8 @@ void DBProgramGenerator::generateSubqueryConditional(const ConditionalQuery* con
     const size_t regionCount = conditionRegions.size() + branches.size();
     mlir::db::Conditional conditionalOp = _opBuilder.create<mlir::db::Conditional>(loc,
                                                                                    branchResults._resultTypes,
-                                                                                   regionCount);
+                                                                                   regionCount,
+                                                                                   carriesScope);
     const mlir::MutableArrayRef<mlir::Region> regions = conditionalOp.getBranches();
 
     size_t regionIndex = 0;
@@ -343,7 +348,7 @@ void DBProgramGenerator::generateSubqueryBranch(const RegularQuery* query,
         }
     } else {
         CarriedEntities returnedEntities;
-        generateSubqueryBody(query, scopes, answersRows, branchColumns, returnedEntities);
+        generateSubqueryBody(query, scopes, answersRows, /*carriesScope=*/false, branchColumns, returnedEntities);
 
         for (const PublishedColumn& column : branchColumns) {
             std::optional<PartScope::WrittenEntity>& written = writtenColumns.emplace_back();

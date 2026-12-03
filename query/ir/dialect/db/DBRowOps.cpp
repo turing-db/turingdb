@@ -248,10 +248,15 @@ LogicalResult Union::verify() {
 void Conditional::build(OpBuilder& builder,
                         OperationState& state,
                         TypeRange resultTypes,
-                        size_t regionCount) {
+                        size_t regionCount,
+                        bool carriesScope) {
     const OpBuilder::InsertionGuard guard(builder);
 
     state.addTypes(resultTypes);
+
+    if (carriesScope) {
+        state.addAttribute(getCarriesScopeAttrName(state.name), builder.getUnitAttr());
+    }
 
     for (size_t regionIndex = 0; regionIndex < regionCount; regionIndex++) {
         Region* region = state.addRegion();
