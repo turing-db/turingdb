@@ -906,9 +906,11 @@ void NLExecutor::runToAny(NLExecutionContext*, NLFunctionData* data) {
     std::vector<CellView>& results = static_cast<ColumnVector<CellView>*>(toAny->getResult())->getRaw();
     results.resize(rowCount);
 
+    // The cells live in this op's buffers, which the next step empties no later than it does
+    // the operand's, so they view the operand's lists, maps and text rather than copy them
     for (size_t row = 0; row < rowCount; row++) {
-        ListBuffer<>::ListItemVariant item = read(operand, row, stepBuffers);
-        results[row] = values.ownCell(item);
+        const ListBuffer<>::ListItemVariant item = read(operand, row, stepBuffers);
+        results[row] = values.cellOf(item);
     }
 }
 
