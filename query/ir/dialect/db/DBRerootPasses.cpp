@@ -923,9 +923,11 @@ bool matchJunctionJoins(const CheapestRoot& match,
         return static_cast<bool>(conjunct.first.getDefiningOp<EqOp>());
     });
 
+    const bool usesHashJoin = context._hashJoinMode != HashJoinMode::NEVER;
+
     for (const auto& [conjunct, filter] : conjuncts) {
         JoinConjunct& join = joins._joins.emplace_back();
-        if (!matchJoinConjunct(conjunct, filter, junction, pattern, context._usesHashJoin, join)) {
+        if (!matchJoinConjunct(conjunct, filter, junction, pattern, usesHashJoin, join)) {
             joins._joins.pop_back();
         }
     }

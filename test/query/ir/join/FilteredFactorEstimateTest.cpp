@@ -128,7 +128,7 @@ protected:
         const GraphView view = reader.getView();
 
         mlir::OwningOpRef<mlir::ModuleOp> module = mlir::ModuleOp::create(mlir::UnknownLoc::get(&_context));
-        generate(query, view, module.get(), false);
+        generate(query, view, module.get(), mlir::db::HashJoinMode::COST_BASED);
 
         render(module.get(), program);
     }
@@ -141,7 +141,7 @@ protected:
         EXPECT_FALSE(contains(program, "db.cross_product")) << "query: " << query << "\n" << program;
 
         StringRowSink sink;
-        runQuery(query, sink, false);
+        runQuery(query, sink, mlir::db::HashJoinMode::COST_BASED);
 
         const Rows expectedRows {{std::to_string(expected)}};
         EXPECT_EQ(sink.getRows(), expectedRows) << "query: " << query;
@@ -160,7 +160,7 @@ TEST_F(FilteredFactorEstimateTest, buildsTheSideAFilteredHopMakesMoreRowsThan) {
     ASSERT_TRUE(module);
 
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext passContext {&estimation, true, true};
+    const mlir::db::DBPassContext passContext {._estimation = &estimation, ._hashJoinMode = mlir::db::HashJoinMode::ALWAYS};
     mlir::PassManager passManager(&_context);
     passManager.addPass(mlir::db::createFuseHashJoin(&passContext));
     ASSERT_TRUE(mlir::succeeded(passManager.run(module.get())));
