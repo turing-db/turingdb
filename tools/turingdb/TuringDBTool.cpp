@@ -4,26 +4,14 @@
 #include <string>
 #include <unordered_set>
 
-#include "BuildInfo.h"
-#include "DateTimeFmt.h"
 #include "StartCmd.h"
 #include "StopCmd.h"
+#include "TuringDBVersion.h"
 
 #include "FatalException.h"
+#include "TuringException.h"
 
 using namespace db;
-
-#define STRINGIFY(x) #x
-#define TOSTRING(x) STRINGIFY(x)
-
-namespace {
-
-void TuringDBCommitInfo() {
-    std::cout << "TuringDB - " << TOSTRING(HEAD_COMMIT_HASH)
-              << " - " << formatUnixTime(BUILD_TIMESTAMP) << "\n\n";
-}
-
-}
 
 int main(int argc, const char** argv) {
     const std::unordered_set<std::string_view> subcommands = {
@@ -34,11 +22,14 @@ int main(int argc, const char** argv) {
     const std::unordered_set<std::string_view> passthrough = {
         "-h",
         "--help",
+        "-v",
+        "--version",
+        "--json",
     };
 
     std::vector<const char*> args(argv, argv + argc);
 
-    // If no explicit subcommand or help flag was given, fallback to "start"
+    // If no explicit subcommand or root option was given, fallback to "start"
     const bool skipInject = argc >= 2 && passthrough.contains(argv[1]);
 
     if (!skipInject && (argc < 2 || !subcommands.contains(argv[1]))) {
@@ -51,12 +42,14 @@ int main(int argc, const char** argv) {
     std::unique_ptr<StopCmd> stopCmd = StopCmd::create();
 
     rootParser.add_argument("-v", "--version")
-        .action([&](const auto& /*unused*/) {
-            TuringDBCommitInfo();
-            std::exit(0);
-        })
         .default_value(false)
         .help("prints version information and exits")
+        .implicit_value(true)
+        .nargs(0);
+
+    rootParser.add_argument("--json")
+        .default_value(false)
+        .help("with --version, prints the version information as JSON")
         .implicit_value(true)
         .nargs(0);
 
@@ -71,7 +64,18 @@ int main(int argc, const char** argv) {
     try {
         rootParser.parse_args(args.size(), args.data());
 
-        if (rootParser.is_subcommand_used("start")) {
+        const bool versionAsked = rootParser.get<bool>("--version");
+        const bool jsonAsked = rootParser.get<bool>("--json");
+
+        if (versionAsked && jsonAsked) {
+            TuringDBVersion::printJson(std::cout);
+            return EXIT_SUCCESS;
+        } else if (versionAsked) {
+            TuringDBVersion::printText(std::cout);
+            return EXIT_SUCCESS;
+        } else if (jsonAsked) {
+            throw TuringException("--json is only valid with --version");
+        } else if (rootParser.is_subcommand_used("start")) {
             return startCmd->execute();
         } else if (rootParser.is_subcommand_used("stop")) {
             return stopCmd->execute();

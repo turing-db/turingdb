@@ -22,27 +22,14 @@
 #include "LockFile.h"
 #include "LockFile.h"
 #include "BannerDisplay.h"
-#include "BuildInfo.h"
-#include "DateTimeFmt.h"
+#include "TuringDBVersion.h"
 
 #include "TuringException.h"
 
 using namespace db;
 
-#define STRINGIFY(x) #x
-#define TOSTRING(x) STRINGIFY(x)
-
-namespace {
-
-void printTuringDBCommitInfo() {
-    std::cout << "TuringDB - " << TOSTRING(HEAD_COMMIT_HASH)
-              << " - " << formatUnixTime(BUILD_TIMESTAMP) << "\n\n";
-}
-
-}
-
 StartCmd::StartCmd()
-    : _argParser("start")
+    : _argParser("start", "", argparse::default_arguments::help)
 {
 }
 
@@ -72,7 +59,7 @@ int StartCmd::execute() {
     const fs::Path& logsDir = config.getLogsDir();
 
     BannerDisplay::printBanner();
-    printTuringDBCommitInfo();
+    TuringDBVersion::printText(std::cout);
 
     DemonReadiness readiness;
 

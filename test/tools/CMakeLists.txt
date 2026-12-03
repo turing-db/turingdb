@@ -24,3 +24,7 @@ endfunction()
 
 add_shell_test(test_tools_turing_shell_stop TuringShellStopTest.cpp)
 add_shell_test(test_tools_shell_parameter ShellParameterTest.cpp)
+
+add_turing_test(test_tools_turingdb_version TuringDBVersionTest.cpp)
+add_dependencies(test_tools_turingdb_version turingdb)
+target_compile_definitions(test_tools_turingdb_version PRIVATE TURINGDB_BINARY="$<TARGET_FILE:turingdb>")

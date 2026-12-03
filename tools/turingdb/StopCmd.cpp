@@ -11,7 +11,7 @@
 using namespace db;
 
 StopCmd::StopCmd()
-    : _argParser("stop")
+    : _argParser("stop", "", argparse::default_arguments::help)
 {
 }
 
