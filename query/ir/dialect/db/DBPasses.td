@@ -9,7 +9,7 @@ def FuseScanByLabel : Pass<"fuse_scan_by_label"> {
 }
 
 def PushDownFilters : Pass<"push_down_filters"> {
-    let summary = "Sink a filter whose predicate reads the columns of one op alone to just after that op";
+    let summary = "Sink a filter whose predicate reads the columns on the rows of one op to just after that op";
     let dependentDialects = ["mlir::db::DB"];
 }
 

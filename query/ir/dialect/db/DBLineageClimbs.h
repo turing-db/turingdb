@@ -8,6 +8,7 @@
 #include "mlir/IR/Operation.h"
 #include "mlir/IR/Value.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
@@ -37,14 +38,20 @@ struct LineageStep {
 void stepTowardLineageAnchor(Value column, LineageStep& step);
 
 // The climbs of one pass run, each built from the climb one step up. A push_down_filters push
-// moves a predicate onto the op making its anchors, which changes no anchor and crosses no row
-// op, so a climb stays true across pushes; its equalities are kept as their sides' anchors,
-// which a push never erases. A rewrite that replaces an anchor has to clear() them.
+// changes no anchor and crosses no row op, so a climb stays true across pushes; its equalities
+// are kept as their sides' anchors, which a push never erases. A rewrite that replaces an
+// anchor has to clear() them.
 class LineageClimbs {
 public:
     Value anchorOf(Value column);
 
     Value climb(Value column, bool& crossedRowOp, llvm::SmallVectorImpl<ColumnEquality>& anchorEqualities);
+
+    // The column @param column is on the rows @param producer hands on, found by climbing the
+    // ops that carry it there. Null where the climb reaches the op binding it before @param
+    // producer. A value holding one value for every row is that column itself wherever it is
+    // defined ahead.
+    Value columnOnTheRowsOf(Value column, Operation* producer, bool& crossedRowOp);
 
     void forget(Operation* op);
 
@@ -59,10 +66,19 @@ private:
         size_t _equalities {NO_LIST};
     };
 
+    struct RowsClimb {
+        Operation* _producer {nullptr};
+        Value _column;
+        bool _crossedRowOp {false};
+    };
+
     // A climb's distinct equalities, nearest filter first. A filter whose equalities the climb
     // one step up already holds shares that list, so a chain repeating one equality keeps one.
     llvm::DenseMap<Value, Climb> _climbs;
     std::vector<llvm::SmallVector<ColumnEquality, 2>> _equalityLists;
+    llvm::DenseMap<Value, llvm::SmallVector<RowsClimb, 1>> _rowsClimbs;
+    llvm::DenseSet<Operation*> _rowsClimbProducers;
+    llvm::DenseMap<Value, bool> _constantColumns;
 
     void computeClimb(Value column);
 };

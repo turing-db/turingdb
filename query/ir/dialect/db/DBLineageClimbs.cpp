@@ -4,6 +4,7 @@
 
 #include "DBFilterUtils.h"
 #include "DBPassUtils.h"
+#include "IRConstantColumn.h"
 
 using namespace mlir;
 using namespace mlir::db;
@@ -75,15 +76,71 @@ Value LineageClimbs::climb(Value column, bool& crossedRowOp, llvm::SmallVectorIm
     return climb._anchor;
 }
 
+Value LineageClimbs::columnOnTheRowsOf(Value column, Operation* producer, bool& crossedRowOp) {
+    if (::db::yieldsConstantColumn(column, _constantColumns)) {
+        return isDefinedAhead(column, producer) ? column : Value();
+    }
+
+    llvm::SmallVector<std::pair<Value, bool>, 8> climbed;
+    RowsClimb reached {._producer = producer};
+
+    Value value = column;
+    while (value && value.getDefiningOp() != producer) {
+        const auto known = _rowsClimbs.find(value);
+        if (known != _rowsClimbs.end()) {
+            const auto onTheRows = llvm::find_if(known->second, [producer](const RowsClimb& rowsClimb) {
+                return rowsClimb._producer == producer;
+            });
+
+            if (onTheRows != known->second.end()) {
+                reached = *onTheRows;
+                break;
+            }
+        }
+
+        LineageStep step;
+        stepTowardLineageAnchor(value, step);
+
+        climbed.emplace_back(value, step._crossesRowOp);
+        value = step._isAnchor ? Value() : step._next;
+    }
+
+    if (value && value.getDefiningOp() == producer) {
+        reached._column = value;
+    }
+
+    for (const auto& [climbedValue, crossesRowOp] : llvm::reverse(climbed)) {
+        reached._crossedRowOp = reached._crossedRowOp || crossesRowOp;
+        _rowsClimbs[climbedValue].push_back(reached);
+    }
+
+    _rowsClimbProducers.insert(producer);
+
+    crossedRowOp = crossedRowOp || reached._crossedRowOp;
+
+    return reached._column;
+}
+
 void LineageClimbs::forget(Operation* op) {
+    if (_rowsClimbProducers.contains(op)) {
+        _rowsClimbs.clear();
+        _rowsClimbProducers.clear();
+    }
+
     for (const Value result : op->getResults()) {
         _climbs.erase(result);
+        _rowsClimbs.erase(result);
     }
+
+    ::db::forgetErasedValues(op, _constantColumns);
 }
 
 void LineageClimbs::clear() {
     _climbs.clear();
     _equalityLists.clear();
+    _rowsClimbs.clear();
+    _rowsClimbProducers.clear();
+    _constantColumns.clear();
 }
 
 void LineageClimbs::computeClimb(Value column) {

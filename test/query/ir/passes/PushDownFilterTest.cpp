@@ -645,3 +645,81 @@ TEST_F(PushDownFilterTest, leavesANeighbourPredicateAboveALimit) {
 
     EXPECT_TRUE(limits.front().getOperation()->isBeforeInBlock(filters.front().getOperation()));
 }
+
+// MATCH (a)-->(t)-->(f)-[*0..40]->(l) WHERE f.depart < a.limit RETURN l
+const char* const hopPredicateOverACarriedColumn = R"mlir(
+func.func @main() {
+  %a = db.scan_nodes() : !db.column<!storage.node_id>
+  %s1, %e1, %et1, %t = db.get_out_edges(%a, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %s2, %e2, %et2, %f, %ac = db.get_out_edges(%t, {%s1}) : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  %wf, %l, %path, %wa = db.explore_paths(%f, {%ac}) forward hops 0 to 40 : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>, !db.column<!storage.node_id>)
+  %depart = db.get_node_properties(%wf, "depart") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %limit = db.get_node_properties(%wa, "limit") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %mask = db.lt %depart, %limit : (!db.column<!storage.nullable<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+  %lf = db.filter(%mask, {%l}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%lf) : !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// f is bound at the second hop and a is carried through it, so that hop's rows hold both
+TEST_F(PushDownFilterTest, sinksAPredicateOverAColumnCarriedThroughTheHop) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(hopPredicateOverACarriedColumn);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPushDown(*module));
+    ASSERT_TRUE(mlir::succeeded(mlir::verify(*module)));
+
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+    mlir::db::FilterOp filter = filters.front();
+
+    llvm::SmallVector<mlir::db::ExplorePaths> walks = collect<mlir::db::ExplorePaths>(*module);
+    ASSERT_EQ(walks.size(), 1u);
+    mlir::db::ExplorePaths walk = walks.front();
+
+    llvm::SmallVector<mlir::db::GetOutEdges> hops = collect<mlir::db::GetOutEdges>(*module);
+    ASSERT_EQ(hops.size(), 2u);
+    mlir::db::GetOutEdges secondHop = hops.back();
+
+    EXPECT_TRUE(secondHop.getOperation()->isBeforeInBlock(filter.getOperation()));
+    EXPECT_TRUE(filter.getOperation()->isBeforeInBlock(walk.getOperation()));
+    EXPECT_EQ(walk->getOperand(0).getDefiningOp(), filter.getOperation());
+
+    mlir::db::LtOp comparison = filter.getMask().getDefiningOp<mlir::db::LtOp>();
+    ASSERT_TRUE(comparison);
+
+    mlir::db::GetNodeProperties limit = comparison.getRhs().getDefiningOp<mlir::db::GetNodeProperties>();
+    ASSERT_TRUE(limit);
+    EXPECT_EQ(limit->getOperand(0).getDefiningOp(), secondHop.getOperation());
+}
+
+// MATCH (a)-->(t)-->(f)-[*0..40]->(l) WHERE l.depart < a.limit RETURN l: the walk binds l
+const char* const walkEndPredicateOverACarriedColumn = R"mlir(
+func.func @main() {
+  %a = db.scan_nodes() : !db.column<!storage.node_id>
+  %s1, %e1, %et1, %t = db.get_out_edges(%a, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %s2, %e2, %et2, %f, %ac = db.get_out_edges(%t, {%s1}) : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  %wf, %l, %path, %wa = db.explore_paths(%f, {%ac}) forward hops 0 to 40 : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>, !db.column<!storage.node_id>)
+  %depart = db.get_node_properties(%l, "depart") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %limit = db.get_node_properties(%wa, "limit") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %mask = db.lt %depart, %limit : (!db.column<!storage.nullable<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+  %lf = db.filter(%mask, {%l}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%lf) : !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(PushDownFilterTest, leavesAPredicateOverTheWalksEndAfterTheWalk) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(walkEndPredicateOverACarriedColumn);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPushDown(*module));
+    ASSERT_TRUE(mlir::succeeded(mlir::verify(*module)));
+
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+
+    llvm::SmallVector<mlir::db::ExplorePaths> walks = collect<mlir::db::ExplorePaths>(*module);
+    ASSERT_EQ(walks.size(), 1u);
+
+    EXPECT_TRUE(walks.front().getOperation()->isBeforeInBlock(filters.front().getOperation()));
+}
