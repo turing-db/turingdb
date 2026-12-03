@@ -9,8 +9,13 @@ using namespace mlir::db;
 
 DBPlannerInstrumentation::DBPlannerInstrumentation(const DBPassContext* context, size_t firstPosition)
     : _context(context),
-    _firstPosition(firstPosition),
-    _position(firstPosition)
+    _firstPosition(firstPosition)
+{
+}
+
+DBPlannerInstrumentation::DBPlannerInstrumentation(const DBPassContext* context, std::span<const size_t> positions)
+    : _context(context),
+    _positions(positions.begin(), positions.end())
 {
 }
 
@@ -18,7 +23,7 @@ DBPlannerInstrumentation::~DBPlannerInstrumentation() {
 }
 
 void DBPlannerInstrumentation::restart() {
-    _position = _firstPosition;
+    _passIndex = 0;
 }
 
 void DBPlannerInstrumentation::runBeforePass(Pass* pass, Operation* op) {
@@ -29,7 +34,7 @@ void DBPlannerInstrumentation::runBeforePass(Pass* pass, Operation* op) {
 
     const llvm::StringRef passName = pass->getArgument();
     _pass = {
-        ._position = _position,
+        ._position = getPosition(),
         ._name = std::string_view(passName.data(), passName.size()),
         ._module = op,
     };
@@ -49,8 +54,16 @@ void DBPlannerInstrumentation::runAfterPassFailed(Pass* pass, Operation* op) {
     endPass(op);
 }
 
+size_t DBPlannerInstrumentation::getPosition() const {
+    if (_positions.empty()) {
+        return _firstPosition + _passIndex;
+    }
+
+    return _positions[_passIndex];
+}
+
 void DBPlannerInstrumentation::endPass(Operation* op) {
-    _position++;
+    _passIndex++;
 
     ::db::PlannerObserver* observer = _context->_observer;
     if (!observer) {

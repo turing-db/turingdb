@@ -137,6 +137,8 @@ set(storage_sources
         versioning/CommitHash.cpp
         versioning/CommitData.cpp
         versioning/CommitStatistics.cpp
+        statistics/StatisticsWriter.cpp
+        statistics/StatisticsLoader.cpp
         versioning/Commit.cpp
         versioning/CommitView.cpp
         versioning/CommitBuilder.cpp
@@ -205,6 +207,7 @@ target_include_directories(turing_db_storage_s
 target_link_libraries(turing_db_storage_s
     PRIVATE turing_db_jobs_s
             utf8proc::utf8proc
+            nlohmann_json
     PUBLIC  turing_db_base_s
             turing_db_io_fs_s
             turing_common_s

@@ -21,6 +21,7 @@
 #include "metadata/LabelSet.h"
 
 #include "DBColumnElement.h"
+#include "DBCostModelSettings.h"
 #include "DBOps.h"
 #include "DBFilterUtils.h"
 #include "DBKnownLabels.h"
@@ -43,18 +44,6 @@ size_t estimateIndexedEdges(ArrayAttr labelNames,
                             bool indexedByTarget,
                             const ::db::GraphMetadata& metadata,
                             const ::db::CardinalityEstimation& estimation);
-
-// System R's share of rows a predicate keeps (Selinger et al., 1979): the graph counts
-// nodes per label set and edges per end, but no value per property.
-constexpr double RANGE_SELECTIVITY = 1.0 / 3.0;
-constexpr double MEMBERSHIP_SELECTIVITY_CEILING = 0.5;
-
-// PostgreSQL's count of distinct values in a column it holds no statistics of
-// (DEFAULT_NUM_DISTINCT): as many as the rows, up to this many, and two in a boolean one
-constexpr double DEFAULT_DISTINCT_VALUES = 200;
-constexpr double BOOLEAN_DISTINCT_VALUES = 2;
-
-double estimateUnwoundRows(Unwind unwind);
 
 using KnownLabels = llvm::DenseMap<Value, ::db::LabelSet>;
 
@@ -106,9 +95,11 @@ Operation* findTypedHop(Value edgeTypes, llvm::function_ref<Value(Value)> nodeOf
 
 class RowEstimator {
 public:
-    explicit RowEstimator(const ::db::CardinalityEstimation& estimation);
-    explicit RowEstimator(const ::db::CardinalityEstimation&& estimation) = delete;
+    RowEstimator(const ::db::CardinalityEstimation& estimation, const CostModelSettings& costModel);
+    RowEstimator(const ::db::CardinalityEstimation&& estimation, const CostModelSettings& costModel) = delete;
+    RowEstimator(const ::db::CardinalityEstimation& estimation, const CostModelSettings&& costModel) = delete;
 
+    const CostModelSettings& getCostModel() const { return _costModel; }
     double getNodeCount() const { return _nodeCount; }
     double getEdgeCount() const { return _edgeCount; }
 
@@ -165,6 +156,7 @@ private:
 
     const ::db::GraphMetadata& _metadata;
     const ::db::CardinalityEstimation& _estimation;
+    const CostModelSettings& _costModel;
     double _nodeCount {0};
     double _edgeCount {0};
     mutable std::map<StatisticKey, double> _statistics;
@@ -224,11 +216,11 @@ private:
                      llvm::function_ref<Value(Value)> nodeOf,
                      WalkKnowledge& knowledge) const;
 
-    // With nothing to count the values by, one in DEFAULT_DISTINCT_VALUES: PostgreSQL's
+    // With nothing to count the values by, one in _defaultDistinctValues: PostgreSQL's
     // DEFAULT_EQ_SEL
-    static double getEqualityShare(double distinctValues);
+    double getEqualityShare(double distinctValues) const;
 
-    static double getPropertyDistinctValues(Type element, double nodes);
+    double getPropertyDistinctValues(Type element, double nodes) const;
 
     // The distinct values a side of an equality holds: one per node in a node column, and
     // none in a value read off no node
@@ -242,6 +234,8 @@ private:
 
     double getLeafSelectivity(Value predicate, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
 };
+
+double estimateUnwoundRows(Unwind unwind, const CostModelSettings& costModel);
 
 // The rows an op seeds a factor with, and nothing at all when it seeds none - a fetch, a
 // filter or a hop reads a column rather than making one. A listed set of IDs is its own

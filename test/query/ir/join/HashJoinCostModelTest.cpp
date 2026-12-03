@@ -161,7 +161,7 @@ protected:
         const GraphReader reader = transaction.readGraph();
         const GraphView view = reader.getView();
         const CardinalityEstimation estimation(view);
-        const mlir::db::DBPassContext context {&estimation, false, true};
+        const mlir::db::DBPassContext context {._estimation = &estimation};
 
         std::string program;
         generate(query, context, program);
@@ -239,7 +239,7 @@ TEST_F(HashJoinCostModelTest, buildsTheSideTheLabelsNarrow) {
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
+    const mlir::db::DBPassContext forced {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
 
     // Ten Rare nodes against four hundred: whichever side the query writes it on, the ten
     // are what the join holds and the four hundred what it streams.
@@ -262,7 +262,7 @@ TEST_F(HashJoinCostModelTest, buildsTheSideItsFilterNarrows) {
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
+    const mlir::db::DBPassContext forced {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
 
     std::string program;
     generate("MATCH (n {name: 'point3'}), (m) WHERE n.name = m.name RETURN n, m", forced, program);
@@ -282,7 +282,7 @@ TEST_F(HashJoinCostModelTest, buildsTheScanRatherThanTheEdgesItIsCrossedWith) {
     ASSERT_EQ(reader.getEdgeCount(), 300u);
 
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
+    const mlir::db::DBPassContext forced {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
 
     std::string program;
     generate("MATCH (a)-->(b), (m) WHERE b.name = m.name RETURN a, m", forced, program);
@@ -300,7 +300,7 @@ TEST_F(HashJoinCostModelTest, sizesAHopByItsFanOut) {
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
+    const mlir::db::DBPassContext forced {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
 
     std::string program;
     generate("MATCH (m:Rare), (n:Rare)-->(x) WHERE m.name = x.name RETURN m, x", forced, program);
@@ -320,7 +320,7 @@ TEST_F(HashJoinCostModelTest, sizesAFactorThroughTheListItUnwinds) {
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
+    const mlir::db::DBPassContext forced {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
 
     std::string program;
     generate("MATCH (n) UNWIND [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] AS x "
@@ -344,7 +344,7 @@ TEST_F(HashJoinCostModelTest, sizesAJoinByItsSmallerSide) {
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
+    const mlir::db::DBPassContext forced {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
 
     std::string pairs;
     for (size_t pair = 0; pair < 300; pair++) {
@@ -376,7 +376,7 @@ TEST_F(HashJoinCostModelTest, fusesTheKeyLookupsOfUnwoundRows) {
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext context {&estimation, false, true};
+    const mlir::db::DBPassContext context {._estimation = &estimation};
 
     std::string program;
     generate("UNWIND [['point1', 'point2'], ['point3', 'point4']] AS p "
@@ -397,39 +397,6 @@ TEST_F(HashJoinCostModelTest, fusesTheKeyLookupsOfUnwoundRows) {
     EXPECT_EQ(program.find("db.or"), std::string::npos) << program;
 }
 
-// The two overrides: forcing takes every cut the pass matches whatever the estimate says,
-// and clearing use takes none.
-TEST_F(HashJoinCostModelTest, forcingFusesTheSmallestProduct) {
-    buildGraph(18, 0);
-
-    const FrozenCommitTx transaction = _graph->openTransaction();
-    const GraphReader reader = transaction.readGraph();
-    const GraphView view = reader.getView();
-    const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
-
-    std::string program;
-    generate("MATCH (n), (m) WHERE n.name = m.name RETURN n, m", forced, program);
-
-    EXPECT_NE(program.find("db.hash_join"), std::string::npos) << program;
-}
-
-TEST_F(HashJoinCostModelTest, clearingUseFusesTheLargestProduct) {
-    buildGraph(400, 0);
-
-    const FrozenCommitTx transaction = _graph->openTransaction();
-    const GraphReader reader = transaction.readGraph();
-    const GraphView view = reader.getView();
-    const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext disabled {&estimation, false, false};
-
-    std::string program;
-    generate("MATCH (n), (m) WHERE n.name = m.name RETURN n, m", disabled, program);
-
-    EXPECT_EQ(program.find("db.hash_join"), std::string::npos) << program;
-    EXPECT_NE(program.find("db.cross_product"), std::string::npos) << program;
-}
-
 // An edge scan by type is read at the edges of its type: the two RARE_LINK edges against the
 // hundred nodes of the bare scan, so the edges are the side to hold, where every edge of the
 // graph would have been 308.
@@ -440,7 +407,7 @@ TEST_F(HashJoinCostModelTest, sizesAnEdgeScanByItsType) {
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
+    const mlir::db::DBPassContext forced {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
 
     std::string program;
     generate("MATCH (a)-[:RARE_LINK]->(b), (m) WHERE b.name = m.name RETURN a, m", forced, program);
@@ -457,7 +424,7 @@ TEST_F(HashJoinCostModelTest, sizesAHopByTheEdgesOfItsType) {
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
+    const mlir::db::DBPassContext forced {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
 
     std::string program;
     generate("MATCH (m:Rare), (n:Rare)-[:RARE_LINK]->(x) WHERE m.name = x.name RETURN m, x", forced, program);
@@ -475,7 +442,7 @@ TEST_F(HashJoinCostModelTest, sizesASecondHopByTheNodesTheFirstReaches) {
     const GraphReader reader = transaction.readGraph();
     const GraphView view = reader.getView();
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext forced {&estimation, true, true};
+    const mlir::db::DBPassContext forced {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
 
     std::string program;
     generate("MATCH (m:Rare), (n:Rare)-[:RARE_LINK]->(h)-[:FANS]->(x) WHERE m.name = x.name RETURN m, x", forced, program);

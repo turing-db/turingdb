@@ -7,7 +7,8 @@ set(turingdb_sources
     LineNoiseHandle.cpp
     ProtectedLineNoiseSink.cpp
     StartCmd.cpp
-    StopCmd.cpp)
+    StopCmd.cpp
+    TuringDBVersion.cpp)
 
 add_executable(turingdb ${turingdb_sources})
 set_target_properties(turingdb PROPERTIES ENABLE_EXPORTS TRUE)
@@ -21,6 +22,7 @@ target_link_libraries(turingdb PUBLIC
     turing_db_memory_s
     turing_db_proto_client_s
     argparse
+    nlohmann_json
     linenoise_s
     termcolor)
 

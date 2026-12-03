@@ -3,3 +3,7 @@ add_turing_test(test_query_common_parameter_map ParameterMapTest.cpp)
 add_turing_test(test_query_common_parameter_value ParameterValueTest.cpp)
 
 add_turing_test(test_query_common_parameter_value_reader ParameterValueReaderTest.cpp)
+
+add_turing_test(test_query_common_cardinality_overrides CardinalityOverridesTest.cpp)
+
+add_turing_test(test_query_common_cardinality_statistics CardinalityStatisticsTest.cpp)
