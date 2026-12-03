@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Dominance.h"
@@ -17,7 +18,9 @@
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include "CardinalityEstimation.h"
 #include "metadata/GraphMetadata.h"
@@ -53,6 +56,8 @@ struct EqualityCross {
     FilterOp _filter {nullptr};
     JoinKeySide _left;
     JoinKeySide _right;
+    double _leftRows {0};
+    double _rightRows {0};
     bool _buildsTheLeftFactor {false};
 };
 
@@ -144,22 +149,39 @@ bool factorHoldsAProduct(Region& factor) {
     return walked.wasInterrupted();
 }
 
-// The label set the rows of one side are scanned under, when the db level knows one: the
-// labels of a by-label node scan, and none at all otherwise - every node of the graph,
+// The labels the rows of each side of a join are scanned under, when the db level knows
+// them: those of a by-label node scan, and none at all otherwise - every node of the graph,
 // which is what the v2 planner estimates a variable with no label constraint at.
-void keySideLabels(const JoinKeySide& side,
-                   size_t factorFirstResult,
-                   const ::db::GraphMetadata& metadata,
-                   ::db::LabelSet& labels) {
+struct KeySideScans {
+    ArrayAttr _leftNames;
+    ArrayAttr _rightNames;
+    ::db::LabelSet _left;
+    ::db::LabelSet _right;
+};
+
+ArrayAttr readKeySideScan(const JoinKeySide& side, size_t factorFirstResult) {
     Yield yield = cast<Yield>(side._factor->front().getTerminator());
     const size_t columnIndex = cast<OpResult>(side._column).getResultNumber() - factorFirstResult;
 
     ScanNodesByLabel scan = yield.getColumns()[columnIndex].getDefiningOp<ScanNodesByLabel>();
-    if (!scan) {
-        return;
+
+    return scan ? scan.getLabels() : ArrayAttr();
+}
+
+void readKeySideScans(const EqualityCross& match, const ::db::GraphMetadata& metadata, KeySideScans& scans) {
+    CrossProduct product = match._product;
+    const size_t leftFactorColumns = factorYieldColumns(product.getLeftFactor()).size();
+
+    scans._leftNames = readKeySideScan(match._left, 0);
+    scans._rightNames = readKeySideScan(match._right, leftFactorColumns);
+
+    if (scans._leftNames) {
+        collectScanLabels(scans._leftNames, metadata, scans._left);
     }
 
-    collectScanLabels(scan.getLabels(), metadata, labels);
+    if (scans._rightNames) {
+        collectScanLabels(scans._rightNames, metadata, scans._right);
+    }
 }
 
 // An op reading the rows of a cut, and how many of those rows the skips between them drop
@@ -242,23 +264,17 @@ bool prefersTheProduct(const EqualityCross& match, const DBPassContext& context)
     }
 
     const ::db::CardinalityEstimation& estimation = *context._estimation;
-    const ::db::GraphMetadata& metadata = estimation.getMetadata();
 
-    CrossProduct product = match._product;
-    const size_t leftFactorColumns = factorYieldColumns(product.getLeftFactor()).size();
+    KeySideScans scans;
+    readKeySideScans(match, estimation.getMetadata(), scans);
 
-    ::db::LabelSet leftLabels;
-    ::db::LabelSet rightLabels;
-    keySideLabels(match._left, 0, metadata, leftLabels);
-    keySideLabels(match._right, leftFactorColumns, metadata, rightLabels);
-
-    return estimation.shouldPreferCartesian(leftLabels, rightLabels, limitOverTheCut(match));
+    return estimation.shouldPreferCartesian(scans._left, scans._right, limitOverTheCut(match));
 }
 
 // Which way round the two sides go into the join, whose right factor is the built one. The
 // built side is buffered whole and indexed while the probed side streams a chunk at a
 // time, so the side to build is the one making the fewer rows.
-bool buildsTheLeftFactor(const EqualityCross& match, const DBPassContext& context) {
+void chooseBuildFactor(const DBPassContext& context, EqualityCross& match) {
     CrossProduct product = match._product;
     Region& leftFactor = product.getLeftFactor();
     Region& rightFactor = product.getRightFactor();
@@ -271,12 +287,15 @@ bool buildsTheLeftFactor(const EqualityCross& match, const DBPassContext& contex
         const bool leftHoldsAProduct = factorHoldsAProduct(leftFactor);
         const bool rightHoldsAProduct = factorHoldsAProduct(rightFactor);
 
-        return rightHoldsAProduct && !leftHoldsAProduct;
+        match._buildsTheLeftFactor = rightHoldsAProduct && !leftHoldsAProduct;
+        return;
     }
 
     const RowEstimator estimator(*context._estimation);
+    match._leftRows = estimateFactorRows(leftFactor, estimator);
+    match._rightRows = estimateFactorRows(rightFactor, estimator);
 
-    return estimateFactorRows(leftFactor, estimator) < estimateFactorRows(rightFactor, estimator);
+    match._buildsTheLeftFactor = match._leftRows < match._rightRows;
 }
 
 bool matchEqualityConjunct(FilterOp filter, Value conjunct, OpAnswers& readAlone, EqualityCross& match) {
@@ -440,6 +459,39 @@ void fuseHashJoin(EqualityCross& match, mlir::RewriterBase& rewriter) {
     rewriter.eraseOp(product);
 }
 
+void appendProductEstimate(const EqualityCross& match, const ::db::CardinalityEstimation& estimation, std::string& text) {
+    KeySideScans scans;
+    readKeySideScans(match, estimation.getMetadata(), scans);
+
+    const uint64_t leftNodes = estimation.estimateNodeCount(scans._left);
+    const uint64_t rightNodes = estimation.estimateNodeCount(scans._right);
+
+    appendLabels(scans._leftNames, text);
+    text += ": ";
+    appendCount(leftNodes, "row", text);
+    text += " by ";
+    appendLabels(scans._rightNames, text);
+    text += ": ";
+    appendCount(rightNodes, "row", text);
+
+    text += ", ";
+    appendCount(llvm::SaturatingMultiply(leftNodes, rightNodes), "pair", text);
+
+    const std::optional<uint64_t> limit = limitOverTheCut(match);
+    if (limit) {
+        llvm::raw_string_ostream stream(text);
+        stream << llvm::formatv(", under a LIMIT of {0:N}", *limit);
+    }
+}
+
+void appendBuildEstimate(const EqualityCross& match, std::string& text) {
+    const bool buildsTheLeftFactor = match._buildsTheLeftFactor;
+    text += buildsTheLeftFactor ? "builds the left factor: " : "builds the right factor: ";
+    appendCount(buildsTheLeftFactor ? match._leftRows : match._rightRows, "row", text);
+    text += " against ";
+    appendCount(buildsTheLeftFactor ? match._rightRows : match._leftRows, "row", text);
+}
+
 struct FuseHashJoin : public impl::FuseHashJoinBase<FuseHashJoin> {
     FuseHashJoin() {}
 
@@ -460,7 +512,7 @@ struct FuseHashJoin : public impl::FuseHashJoinBase<FuseHashJoin> {
         };
 
         const auto fuse = [this, &context](EqualityCross& cross, mlir::RewriterBase& rewriter) {
-            cross._buildsTheLeftFactor = buildsTheLeftFactor(cross, context);
+            chooseBuildFactor(context, cross);
             reportFusion(cross, context);
             fuseHashJoin(cross, rewriter);
         };
@@ -487,9 +539,20 @@ private:
         }
 
         fused << remark::metric("Build", cross._buildsTheLeftFactor ? "left factor" : "right factor");
-        if (context._estimation) {
-            fused << remark::add("the built factor is estimated to make fewer rows");
+        if (!fused || !context._estimation) {
+            return;
         }
+
+        fused << remark::add("the built factor is estimated to make fewer rows");
+
+        std::string estimate;
+        if (!context._forcesHashJoin) {
+            appendProductEstimate(cross, *context._estimation, estimate);
+            estimate += "; ";
+        }
+
+        appendBuildEstimate(cross, estimate);
+        fused << remark::detail::Remark::Arg(REMARK_ESTIMATE_KEY, estimate);
     }
 
     // Once the worklist rewrites nothing, an equality left across a cross product is one the
@@ -503,12 +566,25 @@ private:
             matchAConjunct(filter, [this, &filter, &context, &readAlone, reason](Value conjunct) {
                 EqualityCross cross;
                 if (matchEqualityConjunct(filter, conjunct, readAlone, cross) && prefersTheProduct(cross, context)) {
-                    remarkMissed(*this, cross._product, "KeptCrossProduct") << remark::reason(reason);
+                    reportKeptProduct(cross, context, reason);
                 }
 
                 return false;
             });
         });
+    }
+
+    void reportKeptProduct(const EqualityCross& cross, const DBPassContext& context, const char* reason) {
+        remark::detail::InFlightRemark kept = remarkMissed(*this, cross._product, "KeptCrossProduct");
+        kept << remark::reason(reason);
+
+        if (!kept || !context._usesHashJoin) {
+            return;
+        }
+
+        std::string estimate;
+        appendProductEstimate(cross, *context._estimation, estimate);
+        kept << remark::detail::Remark::Arg(REMARK_ESTIMATE_KEY, estimate);
     }
 };
 
