@@ -1,5 +1,6 @@
 #include "ListBuffer.h"
 
+#include <algorithm>
 #include <ranges>
 #include <type_traits>
 #include <vector>
@@ -132,6 +133,11 @@ ListView ListBuffer<N>::writeElements(const Elements& elements) {
 
 template <size_t N>
 ListView ListBuffer<N>::copy(ListView list) {
+    const auto holdsItsValueInline = [](CellView element) { return holdsItsValue(element.getTag()); };
+    if (std::ranges::all_of(list, holdsItsValueInline)) {
+        return writeElements(list.elements());
+    }
+
     std::vector<ListItemVariant> elements;
     elements.reserve(list.size());
 

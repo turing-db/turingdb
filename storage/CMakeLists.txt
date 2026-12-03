@@ -5,6 +5,7 @@ set(storage_sources
         GraphPath.cpp
         CellOrder.cpp
         CorruptEncodingException.cpp
+        CellTag.cpp
         QueryTypeName.cpp
 
         buffers/BufferChunk.cpp
