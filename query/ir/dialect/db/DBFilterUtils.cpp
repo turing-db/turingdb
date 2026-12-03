@@ -4,7 +4,9 @@
 
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
 
+#include "IRConstantColumn.h"
 #include "NullLiteralType.h"
 #include "DBPassUtils.h"
 #include "DBRowCone.h"
@@ -150,15 +152,19 @@ bool mlir::db::keepsTheSourceRows(Operation& op) {
     ExplorePaths exploration = dyn_cast<ExplorePaths>(op);
     const bool walksEachSeed = exploration && !exploration.getDistinct();
 
-    return isa<FilterOp>(op) || walksEachSeed || isEdgeHop(&op) || computesPerRow(&op);
+    return isa<FilterOp>(op) || walksEachSeed || isEdgeHop(&op) || computesFromTheRow(&op);
 }
 
 bool mlir::db::rowsReachTheFilter(Operation* source, FilterOp filter, bool (*keepsTheRows)(Operation&)) {
     llvm::SmallPtrSet<Operation*, 16> readers {source};
+    llvm::SmallVector<Value> reads;
 
     for (Operation& op : llvm::make_range(std::next(Block::iterator(source)), Block::iterator(filter.getOperation()))) {
-        const bool readsTheRows = llvm::any_of(op.getOperands(), [&readers](Value operand) {
-            Operation* const def = operand.getDefiningOp();
+        reads.clear();
+        ::db::collectValuesRead(&op, reads);
+
+        const bool readsTheRows = llvm::any_of(reads, [&readers](Value read) {
+            Operation* const def = read.getDefiningOp();
             return def && readers.contains(def);
         });
 
@@ -173,9 +179,11 @@ bool mlir::db::rowsReachTheFilter(Operation* source, FilterOp filter, bool (*kee
         readers.insert(&op);
     }
 
+    Block* const block = source->getBlock();
     for (Operation* const reader : readers) {
         for (Operation* const user : reader->getUsers()) {
-            if (user != filter.getOperation() && !readers.contains(user)) {
+            Operation* const userInTheBlock = block->findAncestorOpInBlock(*user);
+            if (userInTheBlock != filter.getOperation() && !readers.contains(userInTheBlock)) {
                 return false;
             }
         }

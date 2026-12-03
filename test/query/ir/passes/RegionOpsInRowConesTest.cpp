@@ -462,3 +462,45 @@ TEST_F(RegionOpsInRowConesTest, reRootsAPatternHoldingACaseAtTheSeed) {
     EXPECT_EQ(countOps<mlir::db::ScanNodesByLabel>(*module), 1u);
     EXPECT_EQ(countOps<mlir::db::LazyCase>(*module), 1u);
 }
+
+// MATCH (a:Person), (b:Interest) UNWIND CASE WHEN a.hasPhD THEN [a.age] ELSE [a.rank] END AS x
+// RETURN x, a, b, with the branches reading a from above the CASE
+const char* const unwindOfACaseWhoseBranchesReadOneFactor = R"mlir(
+func.func @main() {
+  %p:2 = db.cross_product factor {
+    %a = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+    db.yield %a : !db.column<!storage.node_id>
+  } factor {
+    %b = db.scan_nodes_by_label(["Interest"]) : !db.column<!storage.node_id>
+    db.yield %b : !db.column<!storage.node_id>
+  }
+  %phd = db.get_node_properties(%p#0, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %case = db.lazy_case({%phd}) {
+  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
+    db.case_yield %phdIn : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
+    %age = db.get_node_properties(%p#0, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %ages = db.make_list(%age) : (!db.column<!storage.nullable<i64>>) -> !db.column<!storage.list<!storage.any>>
+    db.case_yield %ages : !db.column<!storage.list<!storage.any>>
+  }, {
+  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
+    %rank = db.get_node_properties(%p#0, "rank") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %ranks = db.make_list(%rank) : (!db.column<!storage.nullable<i64>>) -> !db.column<!storage.list<!storage.any>>
+    db.case_yield %ranks : !db.column<!storage.list<!storage.any>>
+  } : (!db.column<!storage.nullable<i1>>) -> !db.column<!storage.nullable<!storage.list<!storage.any>>>
+  %x, %au, %bu = db.unwind(%case, {%p#0, %p#1}) : (!db.column<!storage.nullable<!storage.list<!storage.any>>>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%x, %au, %bu) : !db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(RegionOpsInRowConesTest, placesAnUnwindOfACaseWhoseBranchesReadTheFactorFromAbove) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(unwindOfACaseWhoseBranchesReadOneFactor);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createPlaceInFactors()));
+
+    llvm::SmallVector<mlir::db::Unwind> unwinds = collect<mlir::db::Unwind>(*module);
+    ASSERT_EQ(unwinds.size(), 1u);
+    EXPECT_TRUE(unwinds.front()->getParentOfType<mlir::db::CrossProduct>());
+}

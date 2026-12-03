@@ -969,7 +969,7 @@ struct ExploreListPredicate {
 };
 
 bool keepsTheWalkedRows(Operation& op) {
-    return isa<FilterOp, ExpandPath, ListPredicate>(op) || computesPerRow(&op);
+    return isa<FilterOp, ExpandPath, ListPredicate>(op) || computesFromTheRow(&op);
 }
 
 // Whether the body reads only the element, constants and carried columns holding one value per
@@ -1128,7 +1128,7 @@ Value cloneElementTest(ListPredicate predicate, Value element, llvm::ArrayRef<Va
     }
 
     for (Operation& op : body.without_terminator()) {
-        rewriter.clone(op, mapping);
+        cloneInferringType(op, mapping, rewriter);
     }
 
     ComprehensionYield yield = cast<ComprehensionYield>(body.getTerminator());

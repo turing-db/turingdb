@@ -67,6 +67,11 @@ bool computesAValuePerRow(Operation* op);
 
 void cloneRowCone(llvm::ArrayRef<Operation*> ops, mlir::IRMapping& mapping, mlir::RewriterBase& rewriter);
 
+// Clones @param op as rewriter.clone does. An op typed from its operands whose type no longer
+// holds of the values @param mapping gives it, such as a function of a list element typed none
+// now reading an edge, takes the type those values infer.
+Operation* cloneInferringType(Operation& op, mlir::IRMapping& mapping, mlir::RewriterBase& rewriter);
+
 void eraseUnusedRowCone(llvm::ArrayRef<Operation*> ops, mlir::RewriterBase& rewriter);
 
 // Moves the ops after @param anchor in its block that compute @param values to just before
