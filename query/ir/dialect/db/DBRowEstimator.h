@@ -19,7 +19,6 @@
 #include "CardinalityEstimation.h"
 #include "metadata/GraphMetadata.h"
 #include "metadata/LabelSet.h"
-#include "views/GraphView.h"
 
 #include "DBColumnElement.h"
 #include "DBOps.h"
@@ -107,7 +106,8 @@ Operation* findTypedHop(Value edgeTypes, llvm::function_ref<Value(Value)> nodeOf
 
 class RowEstimator {
 public:
-    explicit RowEstimator(const ::db::GraphView& view);
+    explicit RowEstimator(const ::db::CardinalityEstimation& estimation);
+    explicit RowEstimator(const ::db::CardinalityEstimation&& estimation) = delete;
 
     double getNodeCount() const { return _nodeCount; }
     double getEdgeCount() const { return _edgeCount; }
@@ -164,7 +164,7 @@ private:
     static constexpr uint64_t DEGREE_PRODUCTS_KEY = 1;
 
     const ::db::GraphMetadata& _metadata;
-    ::db::CardinalityEstimation _estimation;
+    const ::db::CardinalityEstimation& _estimation;
     double _nodeCount {0};
     double _edgeCount {0};
     mutable std::map<StatisticKey, double> _statistics;

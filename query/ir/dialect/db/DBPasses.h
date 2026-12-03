@@ -5,7 +5,7 @@
 #include "DBDialect.h"
 
 namespace db {
-class GraphView;
+class CardinalityEstimation;
 }
 
 namespace mlir::db {
@@ -16,20 +16,12 @@ namespace mlir::db {
 #define GEN_PASS_REGISTRATION
 #include "DBPasses.h.inc"
 
-// What a pass reads from outside the IR. fuse_hash_join reads the graph: a cross product cut
-// by an equality is not always dearer than the join that replaces it, and which one wins
-// depends on the graph rather than on the program, so the cost model needs the graph the
-// query reads. _forcesHashJoin fuses every cut the pass matches whatever it estimates, and
-// clearing _usesHashJoin fuses none - the two overrides the v2 planner carries as well.
-// With no graph there is nothing to estimate, so every match fuses. count_from_metadata
-// reads _hasPendingWrites: the query then sees writes the graph's counts leave out.
-// fuse_scan_edges_by_endpoint_label reads the graph to walk the index of the end with fewer nodes.
-// reroot_pattern_at_cheapest_node reads it to start a pattern from the node making the fewest rows,
-// and to choose where the walk crosses in the rows a filter joins it to.
-// stage_filter_conjuncts reads it for the share of rows each conjunct of a filter keeps, and with
-// no graph splits no filter.
+// What a pass reads from outside the IR. _estimation answers the graph's counts; with none,
+// fuse_hash_join fuses every match and stage_filter_conjuncts splits no filter. _forcesHashJoin
+// and clearing _usesHashJoin are the v2 planner's two overrides. _hasPendingWrites tells
+// count_from_metadata that the query sees writes the graph's counts leave out.
 struct DBPassContext {
-    const ::db::GraphView* _view {nullptr};
+    const ::db::CardinalityEstimation* _estimation {nullptr};
     bool _forcesHashJoin {false};
     bool _usesHashJoin {true};
     bool _hasPendingWrites {false};

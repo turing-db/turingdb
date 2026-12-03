@@ -21,6 +21,7 @@
 #include "StorageDialect.h"
 
 #include "CypherAST.h"
+#include "CardinalityEstimation.h"
 #include "CypherAnalyzer.h"
 #include "CypherParser.h"
 #include "Graph.h"
@@ -75,7 +76,8 @@ protected:
         module = mlir::ModuleOp::create(mlir::UnknownLoc::get(&_context));
         mlir::ModuleOp moduleOp = module.get();
 
-        const mlir::db::DBPassContext passContext {._view = withCounts ? &view : nullptr};
+        const CardinalityEstimation estimation(view);
+        const mlir::db::DBPassContext passContext {._estimation = withCounts ? &estimation : nullptr};
         DBProgramGenerator generator(&moduleOp, nullptr, passContext);
         generator.generate(&ast);
     }

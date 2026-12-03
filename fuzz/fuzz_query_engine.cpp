@@ -32,6 +32,7 @@
 
 #include "CypherParser.h"
 #include "CypherAST.h"
+#include "CardinalityEstimation.h"
 #include "CypherAnalyzer.h"
 
 #include "DBDialect.h"
@@ -149,7 +150,8 @@ int fuzzOne(const char* data, size_t size) {
     mlir::OwningOpRef<mlir::ModuleOp> owningModule = mlir::ModuleOp::create(builder.getUnknownLoc());
     mlir::ModuleOp module = owningModule.get();
 
-    const mlir::db::DBPassContext passContext {&view};
+    const CardinalityEstimation estimation(view);
+    const mlir::db::DBPassContext passContext {&estimation};
 
     db::DBProgramGenerator generator(&module, nullptr, passContext);
     try {
