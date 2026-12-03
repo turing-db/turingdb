@@ -2,6 +2,8 @@
 
 #include <span>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 
 #include "mlir/IR/Block.h"
 #include "mlir/IR/Builders.h"
@@ -14,6 +16,8 @@
 
 #include "DBOps.h"
 #include "DBTypes.h"
+
+#include "VariableDependencyGraph.h"
 
 #include "QueryCommand.h"
 #include "SinglePartQuery.h"
@@ -91,15 +95,64 @@ void DBProgramGenerator::generateUnionSegment(const NextSegmentStmt* segment) {
 }
 
 // What a branch returns replaces the row, so a name the row held and the branch returns
-// again is bound afresh rather than beside the input it came from
+// again is bound afresh rather than beside the input it came from. Branches that carry their
+// rows read the rows in flight themselves, each over the rows its condition picks; the
+// others run in a CALL, one input row at a time.
 void DBProgramGenerator::generateConditionalSegment(const NextSegmentStmt* segment) {
-    SubqueryResults results;
-    emitCallSubquery(segment->getBody(), results);
+    const CallSubqueryStmt* body = segment->getBody();
 
-    appendRedeclaredImports(segment->redeclaredImports(), results._returned);
+    llvm::SmallVector<PublishedColumn> returned;
+    CarriedEntities returnedEntities;
 
-    rebindScope(results._returned);
-    bindReturnedEntities(results._returnedEntities);
+    if (bodyCarriesRows(body->getBody())) {
+        generateCarriedConditional(body->getBody(), returned, returnedEntities);
+    } else {
+        SubqueryResults results;
+        emitCallSubquery(body, results);
+
+        returned = std::move(results._returned);
+        returnedEntities = std::move(results._returnedEntities);
+    }
+
+    appendRedeclaredImports(segment->redeclaredImports(), returned);
+
+    rebindScope(returned);
+    bindReturnedEntities(returnedEntities);
+}
+
+void DBProgramGenerator::generateCarriedConditional(const RegularQuery* body,
+                                                    llvm::SmallVectorImpl<PublishedColumn>& returned,
+                                                    CarriedEntities& returnedEntities) {
+    llvm::SmallVector<PublishedColumn> scopeColumns;
+    collectPublishedColumns(scopeColumns);
+
+    llvm::SmallVector<PublishedColumn> inputs;
+    llvm::SmallVector<PublishedColumn> constants;
+    splitConstantColumns(scopeColumns, inputs, constants);
+
+    llvm::SmallVector<mlir::Value> inputColumns;
+    for (const PublishedColumn& input : inputs) {
+        inputColumns.push_back(input._column);
+    }
+
+    BodyScopes scopes;
+    collectBodyScopes(body, inputs, inputColumns, mlir::Value(), constants, /*bindsHidden=*/false, scopes);
+
+    PartScope outerPart = std::move(_part);
+    VariableDependencyGraph outerGraph = std::move(_vdg);
+
+    std::unordered_set<std::string_view> outerImportedCSVRows;
+    std::swap(_importedCSVRows, outerImportedCSVRows);
+
+    const RunConstantMap outerRunConstants = _runConstants;
+
+    generateSubqueryBody(body, scopes, /*answersRows=*/false, /*carriesScope=*/true, returned, returnedEntities);
+
+    _part = std::move(outerPart);
+    _vdg = std::move(outerGraph);
+
+    std::swap(_importedCSVRows, outerImportedCSVRows);
+    _runConstants = outerRunConstants;
 }
 
 // The segment after this one starts from a single row, so this one is the body of a

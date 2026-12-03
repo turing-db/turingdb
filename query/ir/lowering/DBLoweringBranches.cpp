@@ -169,20 +169,12 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
     mlir::MLIRContext* const context = _builder.getContext();
     const nl::ChunkType maskType = nl::ChunkType::get(context, storage::BoolType::get(context));
 
-    mlir::Block* const root = _rootBlock;
+    mlir::Block* const previousRoot = _rootBlock;
     mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
     const mlir::Value previousInnermostCardinality = _innermostCardinality;
     mlir::Block* const previousConstantComputationBlock = _constantComputationBlock;
 
     const bool returning = conditional.getNumResults() > 0;
-
-    mlir::Value state;
-    if (returning) {
-        _builder.setInsertionPointToStart(root);
-        state = _builder.create<nl::RowBuffer>(loc).getState();
-    }
-
-    _constantComputationBlock = root;
 
     llvm::SmallVector<mlir::Value, 4> readColumns;
     collectRowColumnsReadByBranches(conditional, readColumns);
@@ -197,6 +189,19 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
     llvm::SmallVector<mlir::Value, 8> reaching(outerChunks.begin(), outerChunks.end());
     mlir::Value reachingCardinality = reaching.empty() ? mlir::Value() : reaching.front();
     const bool carriesScope = conditional.getCarriesScope() && !reaching.empty();
+
+    // A WHEN carrying its scope runs over the step binding the rows it reads, as the body of
+    // a CALL carrying its scope does, so its loops and its buffer start again for each step
+    mlir::Block* const root = carriesScope ? deepestOwnerBlock(outerChunks, previousRoot) : previousRoot;
+    _rootBlock = root;
+
+    mlir::Value state;
+    if (returning) {
+        _builder.setInsertionPointToStart(root);
+        state = _builder.create<nl::RowBuffer>(loc).getState();
+    }
+
+    _constantComputationBlock = root;
 
     const mlir::MutableArrayRef<mlir::Region> regions = conditional.getBranches();
     const size_t conditionCount = regions.size() / 2;
@@ -248,10 +253,12 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
         _innermostCardinality = previousInnermostCardinality;
 
         setInsertionInto(root);
+        _rootBlock = previousRoot;
         return;
     }
 
     drainCollectedBranches(collects, state, root, conditional.getOperation());
+    _rootBlock = previousRoot;
 }
 
 void DBLowering::lowerConditionalBranch(mlir::Region& branch,

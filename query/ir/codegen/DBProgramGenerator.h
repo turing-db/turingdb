@@ -645,6 +645,12 @@ private:
     // branches generated under @param scopes, and fills @param yielded with its results
     // under the names and declarations the body returns them as. With @param answersRows,
     // a single query of the body returning nothing yields a column of its rows.
+    // Emits a WHEN whose branches carry their rows as a db.conditional over the rows in flight,
+    // its results the columns the branches return
+    void generateCarriedConditional(const RegularQuery* body,
+                                    llvm::SmallVectorImpl<PublishedColumn>& returned,
+                                    CarriedEntities& returnedEntities);
+
     void generateSubqueryBody(const RegularQuery* body,
                               const BodyScopes& scopes,
                               bool answersRows,

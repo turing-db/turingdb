@@ -119,6 +119,13 @@ TEST_F(ConditionalCarriedRowsTest, runsTheWhenOfANextSegmentOverTheWholeTable) {
     StringRowSink sink;
     explain("EXPLAIN (codegen, nl) " + query, sink);
 
+    // The branches read the rows in flight, and what they return replaces them: no CALL
+    // hands the rows back
+    const std::string_view codegen = dumpOf(sink, "codegen");
+    EXPECT_TRUE(contains(codegen, "db.conditional carries_scope")) << codegen;
+    EXPECT_FALSE(contains(codegen, "db.call_subquery")) << codegen;
+    EXPECT_FALSE(contains(codegen, "`hidden_")) << codegen;
+
     const std::string_view nlProgram = dumpOf(sink, "nl");
     EXPECT_FALSE(contains(nlProgram, "nl.each_row")) << nlProgram;
 
