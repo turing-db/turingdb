@@ -18,8 +18,9 @@
 
 using namespace turing::test;
 
-// A CASE conjunct's branches read columns from above the CASE. A stage running the CASE after
-// another stage's filter reads them on that filter's rows, and pays for what the branches compute.
+// A list predicate's body may read columns from above the predicate. A stage running it after
+// another stage's filter reads them on that filter's rows. A stage running a CASE pays for what
+// its branches compute.
 class StagePlannerRegionReadsTest : public ::testing::Test {
 protected:
     StagePlannerRegionReadsTest() {
@@ -32,10 +33,10 @@ protected:
         return mlir::parseSourceString<mlir::ModuleOp>(programText, mlir::ParserConfig(&_context));
     }
 
-    // Plans the one filter of @param module, with @param caseSelectivity for the CASE conjunct
-    // and @param otherSelectivity for the others
+    // Plans the one filter of @param module, with @param bodySelectivity for the conjunct
+    // computed by an op holding a body and @param otherSelectivity for the others
     static bool plan(mlir::ModuleOp module,
-                     double caseSelectivity,
+                     double bodySelectivity,
                      double otherSelectivity,
                      mlir::db::DBStagePlanner::FilterStages& stages) {
         llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(module);
@@ -43,8 +44,9 @@ protected:
             return false;
         }
 
-        const auto selectivityOf = [caseSelectivity, otherSelectivity](mlir::Value predicate) {
-            return predicate.getDefiningOp<mlir::db::LazyCase>() ? caseSelectivity : otherSelectivity;
+        const auto selectivityOf = [bodySelectivity, otherSelectivity](mlir::Value predicate) {
+            mlir::Operation* const def = predicate.getDefiningOp();
+            return def && def->getNumRegions() > 0 ? bodySelectivity : otherSelectivity;
         };
 
         const mlir::db::DBWrittenOrder writtenOrder;
@@ -56,46 +58,37 @@ protected:
     mlir::MLIRContext _context;
 };
 
-// MATCH (s)-->(t) WHERE s.age > 10 AND CASE WHEN s:Founder THEN t.age > 3 ELSE false END
-// RETURN s, with the branch reading t from above the CASE
-const char* const branchReadingAHopColumn = R"mlir(
+// MATCH (s)-->(t) WHERE s.age > 10 AND any(y IN [1, 3] WHERE y < t.age) RETURN s, with the
+// predicate's body reading t from above it
+const char* const bodyReadingAHopColumn = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
   %s, %e, %et, %t = db.get_out_edges(%a, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
   %ten = db.constant(10 : i64)
-  %three = db.constant(3 : i64)
-  %no = db.constant(false)
+  %ys = db.constant([1, 3])
   %sAge = db.get_node_properties(%s, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
   %older = db.gt %sAge, %ten : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
-  %labels = db.get_node_label_set(%s) : (!db.column<!storage.node_id>) -> !db.column<!storage.labelset_id>
-  %founder = db.check_label_constraint(%labels, ["Founder"]) {nullable} : (!db.column<!storage.labelset_id>) -> !db.column<!storage.bool>
-  %case = db.lazy_case({%founder}) {
-  ^bb0(%founderIn: !db.column<!storage.bool>):
-    db.case_yield %founderIn : !db.column<!storage.bool>
-  }, {
-  ^bb0(%founderIn: !db.column<!storage.bool>):
+  %ok = db.list_predicate(%ys, {}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
     %tAge = db.get_node_properties(%t, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
-    %tOlder = db.gt %tAge, %three : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
-    db.case_yield %tOlder : !db.column<!storage.bool>
-  }, {
-  ^bb0(%founderIn: !db.column<!storage.bool>):
-    db.case_yield %no : !db.column<i1>
-  } : (!db.column<!storage.bool>) -> !db.column<!storage.nullable<i1>>
-  %mask = db.and %older, %case : (!db.column<!storage.bool>, !db.column<!storage.nullable<i1>>) -> !db.column<!storage.bool>
+    %below = db.lt %y, %tAge : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
+  %mask = db.and %older, %ok : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>
   %sf = db.filter(%mask, {%s}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
   db.output(%sf) : !db.column<!storage.node_id>
   return
 }
 )mlir";
 
-TEST_F(StagePlannerRegionReadsTest, carriesAColumnABranchReadsAcrossTheStageFilter) {
-    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(branchReadingAHopColumn);
+TEST_F(StagePlannerRegionReadsTest, carriesAColumnABodyReadsAcrossTheStageFilter) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(bodyReadingAHopColumn);
     ASSERT_TRUE(module);
 
     mlir::db::DBStagePlanner::FilterStages stages;
     ASSERT_TRUE(plan(*module, 0.99, 0.01, stages));
     ASSERT_EQ(stages._conjuncts.size(), 2u);
-    ASSERT_TRUE(stages._conjuncts.back().getDefiningOp<mlir::db::LazyCase>());
+    ASSERT_TRUE(stages._conjuncts.back().getDefiningOp<mlir::db::ListPredicate>());
 
     llvm::SmallVector<mlir::db::GetOutEdges> hops = collect<mlir::db::GetOutEdges>(*module);
     ASSERT_EQ(hops.size(), 1u);
@@ -104,47 +97,38 @@ TEST_F(StagePlannerRegionReadsTest, carriesAColumnABranchReadsAcrossTheStageFilt
     EXPECT_TRUE(llvm::is_contained(stages._carried, hopTarget));
 }
 
-// The same CASE, with t.age read above the CASE and read by its branch alone
-const char* const branchReadingAPropertyOfTheHop = R"mlir(
+// The same predicate, with t.age read above it and read by its body alone
+const char* const bodyReadingAPropertyOfTheHop = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
   %s, %e, %et, %t = db.get_out_edges(%a, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
   %ten = db.constant(10 : i64)
-  %three = db.constant(3 : i64)
-  %no = db.constant(false)
+  %ys = db.constant([1, 3])
   %sAge = db.get_node_properties(%s, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
   %older = db.gt %sAge, %ten : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
-  %labels = db.get_node_label_set(%s) : (!db.column<!storage.node_id>) -> !db.column<!storage.labelset_id>
-  %founder = db.check_label_constraint(%labels, ["Founder"]) {nullable} : (!db.column<!storage.labelset_id>) -> !db.column<!storage.bool>
   %tAge = db.get_node_properties(%t, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
-  %case = db.lazy_case({%founder}) {
-  ^bb0(%founderIn: !db.column<!storage.bool>):
-    db.case_yield %founderIn : !db.column<!storage.bool>
-  }, {
-  ^bb0(%founderIn: !db.column<!storage.bool>):
-    %tOlder = db.gt %tAge, %three : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
-    db.case_yield %tOlder : !db.column<!storage.bool>
-  }, {
-  ^bb0(%founderIn: !db.column<!storage.bool>):
-    db.case_yield %no : !db.column<i1>
-  } : (!db.column<!storage.bool>) -> !db.column<!storage.nullable<i1>>
-  %mask = db.and %older, %case : (!db.column<!storage.bool>, !db.column<!storage.nullable<i1>>) -> !db.column<!storage.bool>
+  %ok = db.list_predicate(%ys, {}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
+    %below = db.lt %y, %tAge : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
+  %mask = db.and %older, %ok : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>
   %sf = db.filter(%mask, {%s}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
   db.output(%sf) : !db.column<!storage.node_id>
   return
 }
 )mlir";
 
-// Nothing but the branch reads t.age, so the stage computing the CASE reads it too, on the rows
-// the first stage keeps
-TEST_F(StagePlannerRegionReadsTest, readsInTheCaseStageAPropertyOnlyABranchReads) {
-    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(branchReadingAPropertyOfTheHop);
+// Nothing but the body reads t.age, so the stage computing the predicate reads it too, on the
+// rows the first stage keeps
+TEST_F(StagePlannerRegionReadsTest, readsInThePredicateStageAPropertyOnlyItsBodyReads) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(bodyReadingAPropertyOfTheHop);
     ASSERT_TRUE(module);
 
     mlir::db::DBStagePlanner::FilterStages stages;
     ASSERT_TRUE(plan(*module, 0.99, 0.01, stages));
     ASSERT_EQ(stages._conjuncts.size(), 2u);
-    ASSERT_TRUE(stages._conjuncts.back().getDefiningOp<mlir::db::LazyCase>());
+    ASSERT_TRUE(stages._conjuncts.back().getDefiningOp<mlir::db::ListPredicate>());
 
     llvm::SmallVector<mlir::db::GetNodeProperties> reads = collect<mlir::db::GetNodeProperties>(*module);
     ASSERT_EQ(reads.size(), 2u);

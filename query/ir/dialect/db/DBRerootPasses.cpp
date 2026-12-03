@@ -212,7 +212,7 @@ bool isComputedFromTheSeed(Value ids, const PatternJunction& junction, Operation
 
             const size_t resultIndex = cast<OpResult>(current).getResultNumber();
             worklist.push_back(carrying.getColumnsToFilter()[resultIndex]);
-        } else if (!computesFromTheRow(def)) {
+        } else if (!computesFromTheRow(def) || raisesOnSomeRows(def)) {
             return false;
         } else {
             ::db::collectValuesRead(def, worklist);
@@ -227,10 +227,14 @@ bool isComputedFromTheSeed(Value ids, const PatternJunction& junction, Operation
 bool readsTheJunctionRowWise(const PatternJunction& junction, FilterOp filter) {
     llvm::SmallPtrSet<Operation*, 16> readers;
     Operation* const junctionOp = junction._op;
+    llvm::SmallVector<Value> reads;
 
     for (Operation& op : llvm::make_range(std::next(Block::iterator(junctionOp)), Block::iterator(filter.getOperation()))) {
-        const bool readsTheRows = llvm::any_of(op.getOperands(), [&readers, junctionOp](Value operand) {
-            Operation* const def = operand.getDefiningOp();
+        reads.clear();
+        ::db::collectValuesRead(&op, reads);
+
+        const bool readsTheRows = llvm::any_of(reads, [&readers, junctionOp](Value read) {
+            Operation* const def = read.getDefiningOp();
             return def == junctionOp || (def && readers.contains(def));
         });
 
@@ -246,9 +250,11 @@ bool readsTheJunctionRowWise(const PatternJunction& junction, FilterOp filter) {
     }
 
     readers.insert(junctionOp);
+    Block* const block = junctionOp->getBlock();
     for (Operation* const reader : readers) {
         for (Operation* const user : reader->getUsers()) {
-            if (user != filter.getOperation() && !readers.contains(user)) {
+            Operation* const userInTheBlock = block->findAncestorOpInBlock(*user);
+            if (userInTheBlock != filter.getOperation() && !readers.contains(userInTheBlock)) {
                 return false;
             }
         }
@@ -582,8 +588,10 @@ struct ListedEdgesPattern {
 // the pattern's columns alone, so the rows rebuilt for the filter replace them all
 bool endsAtTheFilter(const SeedPattern& pattern, llvm::ArrayRef<Operation*> patternOps, FilterOp filter) {
     for (Operation* const patternOp : patternOps) {
+        Block* const block = patternOp->getBlock();
         for (Operation* const user : patternOp->getUsers()) {
-            if (user != filter.getOperation() && !pattern._ops.contains(user)) {
+            Operation* const userInTheBlock = block->findAncestorOpInBlock(*user);
+            if (userInTheBlock != filter.getOperation() && !pattern._ops.contains(userInTheBlock)) {
                 return false;
             }
         }
@@ -842,6 +850,10 @@ bool matchJoinConjunct(Value conjunct,
         if (llvm::is_contained(junction._otherResults, climbed)) {
             readsTheOtherSide = true;
         } else if (const Value patternColumn = junctionSource(junction, climbed)) {
+            if (raisesInThePattern(patternColumn, pattern)) {
+                return false;
+            }
+
             collectPatternInputs(patternColumn, pattern, join._patternInputs);
         } else if (!isDefinedAhead(input, junction._op)) {
             return false;
@@ -1145,8 +1157,9 @@ void rerootAtCheapestNode(CheapestRoot& match, mlir::RewriterBase& rewriter) {
 
         rewriter.eraseOp(junctionOp);
     } else {
-        const auto readOutsideThePattern = [&pattern](OpOperand& use) {
-            return !pattern._ops.contains(use.getOwner());
+        Block* const block = pattern._root->getBlock();
+        const auto readOutsideThePattern = [&pattern, block](OpOperand& use) {
+            return !pattern._ops.contains(block->findAncestorOpInBlock(*use.getOwner()));
         };
 
         for (Operation* const op : match._orderedOps) {

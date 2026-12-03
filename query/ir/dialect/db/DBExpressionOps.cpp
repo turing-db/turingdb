@@ -129,6 +129,14 @@ LogicalResult verifyCarriedRegions(Operation* op, MutableArrayRef<Region> region
         llvm::append_range(forwardedTypes, yield.getForwarded().getTypes());
     }
 
+    llvm::SmallVector<Value> reads;
+    ::db::collectValuesRead(op, reads);
+    for (const Value read : llvm::drop_begin(reads, op->getNumOperands())) {
+        if (!::db::yieldsConstantColumn(read) && !::db::readsNoRow(read)) {
+            return op->emitOpError("a region reads a column from above that the op does not carry");
+        }
+    }
+
     return success();
 }
 

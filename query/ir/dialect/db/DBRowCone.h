@@ -32,6 +32,11 @@ bool computesPerRow(Operation* op);
 // or a list comprehension, is one when every op its body holds is one.
 bool computesFromTheRow(Operation* op);
 
+// An op running a body once per element of a list, or holding one. Its cost per row grows with
+// the list, which the stage planner's row costs do not count, so the passes moving a predicate
+// onto other rows leave it on the rows it was written on.
+bool repeatsABodyPerElement(Operation* op);
+
 // Gathers the mask's compute cone, the ops @param joinsTheCone accepts, and the external
 // columns feeding it. Valid even when the cone spans blocks.
 void collectConePostOrder(Value mask,

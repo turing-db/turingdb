@@ -24,8 +24,10 @@ size_t eventRank(const WalkEvent& event) {
     return 2;
 }
 
-bool raisesOnSomeRow(Value mask, const SeedPattern& pattern) {
-    llvm::SmallVector<Value> pending {mask};
+}
+
+bool mlir::db::raisesInThePattern(Value value, const SeedPattern& pattern) {
+    llvm::SmallVector<Value> pending {value};
     llvm::DenseSet<Value> visited;
 
     while (!pending.empty()) {
@@ -45,8 +47,6 @@ bool raisesOnSomeRow(Value mask, const SeedPattern& pattern) {
     }
 
     return false;
-}
-
 }
 
 void mlir::db::readProductJunction(CrossProduct product, bool patternOnTheLeft, PatternJunction& junction) {
@@ -106,8 +106,10 @@ bool mlir::db::unwindsOverThePatternAlone(const PatternJunction& junction,
     }
 
     for (Operation* const patternOp : orderedOps) {
+        Block* const block = patternOp->getBlock();
         for (Operation* const user : patternOp->getUsers()) {
-            if (user != junction._op && !pattern._ops.contains(user)) {
+            Operation* const userInTheBlock = block->findAncestorOpInBlock(*user);
+            if (userInTheBlock != junction._op && !pattern._ops.contains(userInTheBlock)) {
                 return false;
             }
         }
@@ -205,9 +207,13 @@ Operation* mlir::db::findPatternRoot(Value column) {
 void mlir::db::collectPatternOps(Operation* root, Operation* end, SeedPattern& pattern) {
     pattern._root = root;
 
+    llvm::SmallVector<Value> reads;
     for (Operation& op : llvm::make_range(Block::iterator(root), Block::iterator(end))) {
-        const bool readsThePattern = llvm::any_of(op.getOperands(), [&pattern](Value operand) {
-            Operation* const def = operand.getDefiningOp();
+        reads.clear();
+        ::db::collectValuesRead(&op, reads);
+
+        const bool readsThePattern = llvm::any_of(reads, [&pattern](Value read) {
+            Operation* const def = read.getDefiningOp();
             return def && pattern._ops.contains(def);
         });
 
@@ -380,7 +386,7 @@ bool mlir::db::planWalk(const SeedPattern& pattern,
             const bool unapplied = !appliedFilters.contains(filter.getOperation());
             const bool applicable = unapplied
                                  && readsBound(mask)
-                                 && (!raisesOnSomeRow(mask, pattern) || holdsWhatPrecedes(filter));
+                                 && (!raisesInThePattern(mask, pattern) || holdsWhatPrecedes(filter));
             if (applicable) {
                 checks.push_back(WalkEvent {._kind = WalkEvent::Kind::Filter, ._filter = filter});
                 appliedFilters.insert(filter.getOperation());

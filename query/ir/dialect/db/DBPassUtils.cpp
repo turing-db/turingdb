@@ -171,21 +171,6 @@ void mlir::db::cloneRowCone(llvm::ArrayRef<Operation*> ops, mlir::IRMapping& map
     }
 }
 
-Operation* mlir::db::cloneInferringType(Operation& op, mlir::IRMapping& mapping, mlir::RewriterBase& rewriter) {
-    Operation* const cloned = rewriter.clone(op, mapping);
-    if (!cloned->hasTrait<OpTrait::InferColumnType>()) {
-        return cloned;
-    }
-
-    const Type inferred = ::db::inferColumnType(cloned->getContext(), cloned->getName().getStringRef(), cloned->getOperands());
-    Value result = cloned->getResult(0);
-    if (!::db::areCompatibleColumnTypes(TypeRange {inferred}, TypeRange {result.getType()})) {
-        result.setType(inferred);
-    }
-
-    return cloned;
-}
-
 void mlir::db::eraseUnusedRowCone(llvm::ArrayRef<Operation*> ops, mlir::RewriterBase& rewriter) {
     for (Operation* const op : llvm::reverse(ops)) {
         eraseIfUnused(op, rewriter);

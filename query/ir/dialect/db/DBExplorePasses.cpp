@@ -23,6 +23,7 @@
 #include "PathHopArguments.h"
 #include "DBOps.h"
 #include "DBCarriedColumns.h"
+#include "DBColumnElement.h"
 #include "DBCrossProducts.h"
 #include "DBFilterUtils.h"
 #include "DBKnownLabels.h"
@@ -1111,6 +1112,24 @@ unsigned hopArgumentOf(storage::PathExpansionKind expansionKind, size_t step) {
     }
 
     llvm_unreachable("Unknown path expansion kind");
+}
+
+// Clones @param op as rewriter.clone does. An op typed from its operands whose type no longer
+// holds of the values @param mapping gives it, such as a function of a list element typed none
+// now reading an edge, takes the type those values infer.
+Operation* cloneInferringType(Operation& op, mlir::IRMapping& mapping, mlir::RewriterBase& rewriter) {
+    Operation* const cloned = rewriter.clone(op, mapping);
+    if (!cloned->hasTrait<OpTrait::InferColumnType>()) {
+        return cloned;
+    }
+
+    const Type inferred = ::db::inferColumnType(cloned->getContext(), cloned->getName().getStringRef(), cloned->getOperands());
+    Value result = cloned->getResult(0);
+    if (!::db::areCompatibleColumnTypes(TypeRange {inferred}, TypeRange {result.getType()})) {
+        result.setType(inferred);
+    }
+
+    return cloned;
 }
 
 // Clones the predicate's body at the rewriter's insertion point over the element column and

@@ -39,3 +39,17 @@ TEST_F(RerootPastACaseTest, walksOutFromTheSeedPastACaseFilter) {
     const Rows expected {{"Computers"}, {"Ghosts"}};
     EXPECT_EQ(rows, expected);
 }
+
+// No interest's name starts with zzz, so the query as written computes the seed for no row.
+// Re-rooted at the seed, the walk would compute it for every person first, and raise on the
+// division by zero the ones with an age hold: a seed that may raise is not one to walk out from.
+TEST_F(RerootPastACaseTest, leavesARaisingSeedWhereItIsWritten) {
+    const std::string query = "MATCH (s:Person) WITH s MATCH (x)-[:INTERESTED_IN]->(i) "
+                              "WHERE i.name STARTS WITH 'zzz' AND x = CASE WHEN 10 / (s.age - s.age) > 1 THEN s END "
+                              "RETURN i";
+
+    StringRowSink sink;
+    runQuery(query, sink);
+
+    EXPECT_TRUE(sink.getRows().empty());
+}

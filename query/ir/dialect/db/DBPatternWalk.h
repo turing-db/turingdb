@@ -97,6 +97,9 @@ struct WalkEvent {
 // The value a pattern column was bound as, following the ops that only hand it on
 Value patternOrigin(Value column, const SeedPattern& pattern);
 
+// Whether a pattern op that may raise on some row computes @param value
+bool raisesInThePattern(Value value, const SeedPattern& pattern);
+
 void collectPatternInputs(Value value, const SeedPattern& pattern, llvm::SmallPtrSetImpl<void*>& inputs);
 
 Operation* findPatternRoot(Value column);

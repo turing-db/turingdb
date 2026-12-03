@@ -21,8 +21,8 @@
 
 using namespace turing::test;
 
-// A CASE or a coalesce computes its value from the row alone when every op its body holds does,
-// so each pass moving or rebuilding a row computation takes one like any comparison
+// A CASE, a coalesce or a list op computes its value from the row alone when every op its body
+// holds does, so each pass moving or rebuilding a row computation takes one like any comparison
 class RegionOpsInRowConesTest : public ::testing::Test {
 protected:
     RegionOpsInRowConesTest() {
@@ -89,6 +89,37 @@ TEST_F(RegionOpsInRowConesTest, mergesACaseFilterIntoTheFilterBelow) {
     EXPECT_TRUE(filter.getColumnsToFilter().front().getDefiningOp<mlir::db::ScanNodesByLabel>());
 }
 
+// MATCH (n:Person) WHERE n.hasPhD WITH n WHERE any(y IN range(1, 50000) WHERE y < n.age) RETURN n
+const char* const listPredicateFilterOverAFilter = R"mlir(
+func.func @main() {
+  %n = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+  %phd = db.get_node_properties(%n, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %phds = db.filter(%phd, {%n}) : (!db.column<!storage.nullable<i1>>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  %one = db.constant(1 : i64)
+  %many = db.constant(50000 : i64)
+  %ys = db.range(%one, %many) : (!db.column<i64>, !db.column<i64>) -> !db.column<!storage.list<i64>>
+  %ok = db.list_predicate(%ys, {%phds}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>, %nIn: !db.column<!storage.node_id>):
+    %age = db.get_node_properties(%nIn, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %below = db.lt %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
+  %kept = db.filter(%ok, {%phds}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%kept) : !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// The predicate runs its body once per element of each row, a cost the stage planner does not
+// count, so it stays on the rows the filter below keeps
+TEST_F(RegionOpsInRowConesTest, keepsAListPredicateFilterAboveTheFilterBelow) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(listPredicateFilterOverAFilter);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createMergeFilters()));
+
+    EXPECT_EQ(countOps<mlir::db::FilterOp>(*module), 2u);
+}
+
 // MATCH (a:Person), (b:Interest) WHERE CASE WHEN a.hasPhD THEN a.isFrench ELSE false END
 // RETURN a, b
 const char* const caseFilterOverOneFactor = R"mlir(
@@ -133,8 +164,9 @@ TEST_F(RegionOpsInRowConesTest, placesACaseFilterInTheFactorItReads) {
     EXPECT_TRUE(cases.front()->getParentOfType<mlir::db::CrossProduct>());
 }
 
-// The CASE of caseFilterOverOneFactor, with its branch reading a from above the CASE
-const char* const caseBranchReadingOneFactor = R"mlir(
+// MATCH (a:Person), (b:Interest) WHERE any(y IN [30, 32] WHERE y = a.age) RETURN a, b, with the
+// predicate's body reading a from above it
+const char* const listPredicateReadingOneFactor = R"mlir(
 func.func @main() {
   %p:2 = db.cross_product factor {
     %a = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
@@ -143,33 +175,31 @@ func.func @main() {
     %b = db.scan_nodes_by_label(["Interest"]) : !db.column<!storage.node_id>
     db.yield %b : !db.column<!storage.node_id>
   }
-  %phd = db.get_node_properties(%p#0, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
-  %no = db.constant(false)
-  %case = db.lazy_case({%phd}) {
-  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
-    db.case_yield %phdIn : !db.column<!storage.nullable<i1>>
-  }, {
-  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
-    %french = db.get_node_properties(%p#0, "isFrench") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
-    db.case_yield %french : !db.column<!storage.nullable<i1>>
-  }, {
-  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
-    db.case_yield %no : !db.column<i1>
-  } : (!db.column<!storage.nullable<i1>>) -> !db.column<!storage.nullable<i1>>
-  %af, %bf = db.filter(%case, {%p#0, %p#1}) : (!db.column<!storage.nullable<i1>>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  %ys = db.constant([30, 32])
+  %ok = db.list_predicate(%ys, {}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
+    %age = db.get_node_properties(%p#0, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %eq = db.eq %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %eq : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
+  %af, %bf = db.filter(%ok, {%p#0, %p#1}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
   db.output(%af, %bf) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
   return
 }
 )mlir";
 
-TEST_F(RegionOpsInRowConesTest, placesACaseFilterWhoseBranchReadsTheFactorFromAbove) {
-    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(caseBranchReadingOneFactor);
+TEST_F(RegionOpsInRowConesTest, placesAListPredicateFilterWhoseBodyReadsTheFactorFromAbove) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(listPredicateReadingOneFactor);
     ASSERT_TRUE(module);
     ASSERT_TRUE(runPass(*module, mlir::db::createPlaceInFactors()));
 
     llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
     ASSERT_EQ(filters.size(), 1u);
     EXPECT_TRUE(filters.front()->getParentOfType<mlir::db::CrossProduct>());
+
+    llvm::SmallVector<mlir::db::ListPredicate> predicates = collect<mlir::db::ListPredicate>(*module);
+    ASSERT_EQ(predicates.size(), 1u);
+    EXPECT_TRUE(predicates.front()->getParentOfType<mlir::db::CrossProduct>());
 }
 
 // MATCH (a:Person), (b:Interest) UNWIND CASE WHEN a.hasPhD THEN [1, 2] ELSE [3] END AS x
@@ -337,39 +367,40 @@ TEST_F(RegionOpsInRowConesTest, fusesATypedHopWhoseTargetACaseReads) {
     EXPECT_EQ(countOps<mlir::db::GetOutEdges>(*module), 0u);
 }
 
-// The CASE of typedHopBesideACase, with its branches reading b from above the CASE
-const char* const typedHopBesideACaseReadingTheTarget = R"mlir(
+// MATCH (a)-[:KNOWS_WELL]->(b) WHERE any(y IN [30, 32] WHERE y = b.age) RETURN a, b, with the
+// predicate's body reading b from above it
+const char* const typedHopBesideAListPredicateReadingTheTarget = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
   %s, %e, %et, %t = db.get_out_edges(%a, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
   %knows = db.check_edge_type_constraint(%et, ["KNOWS_WELL"]) : (!db.column<!storage.edge_type_id>) -> !db.column<!storage.bool>
-  %no = db.constant(false)
-  %case = db.lazy_case({%knows}) {
-  ^bb0(%knowsIn: !db.column<!storage.bool>):
-    %phd = db.get_node_properties(%t, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
-    db.case_yield %phd : !db.column<!storage.nullable<i1>>
-  }, {
-  ^bb0(%knowsIn: !db.column<!storage.bool>):
-    %french = db.get_node_properties(%t, "isFrench") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
-    db.case_yield %french : !db.column<!storage.nullable<i1>>
-  }, {
-  ^bb0(%knowsIn: !db.column<!storage.bool>):
-    db.case_yield %no : !db.column<i1>
-  } : (!db.column<!storage.bool>) -> !db.column<!storage.nullable<i1>>
-  %mask = db.and %knows, %case : (!db.column<!storage.bool>, !db.column<!storage.nullable<i1>>) -> !db.column<!storage.bool>
+  %ys = db.constant([30, 32])
+  %ok = db.list_predicate(%ys, {}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
+    %age = db.get_node_properties(%t, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %eq = db.eq %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %eq : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
+  %mask = db.and %knows, %ok : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>
   %sf, %ef, %etf, %tf = db.filter(%mask, {%s, %e, %et, %t}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
   db.output(%sf, %tf) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
   return
 }
 )mlir";
 
-TEST_F(RegionOpsInRowConesTest, fusesATypedHopWhoseTargetACaseBranchReadsFromAbove) {
-    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(typedHopBesideACaseReadingTheTarget);
+// The predicate is rebuilt over the target of the typed hop
+TEST_F(RegionOpsInRowConesTest, fusesATypedHopWhoseTargetAListPredicateReadsFromAbove) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(typedHopBesideAListPredicateReadingTheTarget);
     ASSERT_TRUE(module);
     ASSERT_TRUE(runPass(*module, mlir::db::createFuseEdgesByType()));
 
-    EXPECT_EQ(countOps<mlir::db::GetOutEdgesByType>(*module), 1u);
+    llvm::SmallVector<mlir::db::GetOutEdgesByType> hops = collect<mlir::db::GetOutEdgesByType>(*module);
+    ASSERT_EQ(hops.size(), 1u);
     EXPECT_EQ(countOps<mlir::db::GetOutEdges>(*module), 0u);
+
+    llvm::SmallVector<mlir::db::GetNodeProperties> ages = collect<mlir::db::GetNodeProperties>(*module);
+    ASSERT_EQ(ages.size(), 1u);
+    EXPECT_EQ(ages.front().getInputNodes().getDefiningOp(), hops.front().getOperation());
 }
 
 // MATCH (n) WHERE n.age = 32 AND coalesce(n.isFrench, false) RETURN n
@@ -463,9 +494,9 @@ TEST_F(RegionOpsInRowConesTest, reRootsAPatternHoldingACaseAtTheSeed) {
     EXPECT_EQ(countOps<mlir::db::LazyCase>(*module), 1u);
 }
 
-// MATCH (a:Person), (b:Interest) UNWIND CASE WHEN a.hasPhD THEN [a.age] ELSE [a.rank] END AS x
-// RETURN x, a, b, with the branches reading a from above the CASE
-const char* const unwindOfACaseWhoseBranchesReadOneFactor = R"mlir(
+// MATCH (a:Person), (b:Interest) UNWIND [y IN [1, 2] | a.age] AS x RETURN x, a, b, with the
+// comprehension's body reading a from above it
+const char* const unwindOfAComprehensionReadingOneFactor = R"mlir(
 func.func @main() {
   %p:2 = db.cross_product factor {
     %a = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
@@ -474,33 +505,28 @@ func.func @main() {
     %b = db.scan_nodes_by_label(["Interest"]) : !db.column<!storage.node_id>
     db.yield %b : !db.column<!storage.node_id>
   }
-  %phd = db.get_node_properties(%p#0, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
-  %case = db.lazy_case({%phd}) {
-  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
-    db.case_yield %phdIn : !db.column<!storage.nullable<i1>>
-  }, {
-  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
+  %ys = db.constant([1, 2])
+  %ages = db.list_comprehension(%ys, {}) {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
     %age = db.get_node_properties(%p#0, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
-    %ages = db.make_list(%age) : (!db.column<!storage.nullable<i64>>) -> !db.column<!storage.list<!storage.any>>
-    db.case_yield %ages : !db.column<!storage.list<!storage.any>>
-  }, {
-  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
-    %rank = db.get_node_properties(%p#0, "rank") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
-    %ranks = db.make_list(%rank) : (!db.column<!storage.nullable<i64>>) -> !db.column<!storage.list<!storage.any>>
-    db.case_yield %ranks : !db.column<!storage.list<!storage.any>>
-  } : (!db.column<!storage.nullable<i1>>) -> !db.column<!storage.nullable<!storage.list<!storage.any>>>
-  %x, %au, %bu = db.unwind(%case, {%p#0, %p#1}) : (!db.column<!storage.nullable<!storage.list<!storage.any>>>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    db.comprehension_yield %tag, %age : !db.column<!storage.nullable<i64>>
+  } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.list<!storage.any>>
+  %x, %au, %bu = db.unwind(%ages, {%p#0, %p#1}) : (!db.column<!storage.list<!storage.any>>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
   db.output(%x, %au, %bu) : !db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
   return
 }
 )mlir";
 
-TEST_F(RegionOpsInRowConesTest, placesAnUnwindOfACaseWhoseBranchesReadTheFactorFromAbove) {
-    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(unwindOfACaseWhoseBranchesReadOneFactor);
+TEST_F(RegionOpsInRowConesTest, placesAnUnwindOfAComprehensionWhoseBodyReadsTheFactorFromAbove) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(unwindOfAComprehensionReadingOneFactor);
     ASSERT_TRUE(module);
     ASSERT_TRUE(runPass(*module, mlir::db::createPlaceInFactors()));
 
     llvm::SmallVector<mlir::db::Unwind> unwinds = collect<mlir::db::Unwind>(*module);
     ASSERT_EQ(unwinds.size(), 1u);
     EXPECT_TRUE(unwinds.front()->getParentOfType<mlir::db::CrossProduct>());
+
+    llvm::SmallVector<mlir::db::ListComprehension> comprehensions = collect<mlir::db::ListComprehension>(*module);
+    ASSERT_EQ(comprehensions.size(), 1u);
+    EXPECT_TRUE(comprehensions.front()->getParentOfType<mlir::db::CrossProduct>());
 }

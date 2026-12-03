@@ -11,9 +11,11 @@
 #include "mlir/IR/ValueRange.h"
 
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "IRConstantColumn.h"
 #include "DBOps.h"
 #include "DBCrossProducts.h"
 #include "DBFilterUtils.h"
@@ -24,7 +26,6 @@
 #include "DBRowEstimator.h"
 #include "DBStagePlanner.h"
 #include "DBWrittenOrder.h"
-#include "IRConstantColumn.h"
 
 namespace mlir::db {
 
@@ -85,30 +86,12 @@ Value scannedAnchorEqualTo(Value anchor, llvm::ArrayRef<ColumnEquality> anchorEq
     return {};
 }
 
-// The column @param input is on the rows @param producer hands on, found by climbing the ops
-// that carry it there. Null where the climb reaches the op binding it before @param producer.
-// A value holding one value for every row, a parameter or a body's row constant, is that
-// column itself wherever it is defined ahead.
-Value columnOnTheRowsOf(Value input, Operation* producer, bool& crossedRowOp) {
-    if (::db::yieldsConstantColumn(input)) {
-        return isDefinedAhead(input, producer) ? input : Value();
-    }
-
-    Value column = input;
-    while (column && column.getDefiningOp() != producer) {
-        LineageStep step;
-        stepTowardLineageAnchor(column, step);
-
-        crossedRowOp = crossedRowOp || step._crossesRowOp;
-        column = step._isAnchor ? Value() : step._next;
-    }
-
-    return column;
-}
-
 // A predicate whose inputs are bound at several ops is bound once the last of them has run: it
 // can be rebuilt on the rows of the one that carries every other input, which this returns
-Operation* bindOnTheRowsOfOneProducer(llvm::ArrayRef<Value> inputs, llvm::SmallVectorImpl<Value>& anchors, bool& crossedRowOp) {
+Operation* bindOnTheRowsOfOneProducer(llvm::ArrayRef<Value> inputs,
+                                      LineageClimbs& climbs,
+                                      llvm::SmallVectorImpl<Value>& anchors,
+                                      bool& crossedRowOp) {
     llvm::SmallSetVector<Operation*, 4> producers;
     for (const Value anchor : anchors) {
         if (anchor) {
@@ -121,7 +104,7 @@ Operation* bindOnTheRowsOfOneProducer(llvm::ArrayRef<Value> inputs, llvm::SmallV
         bool crossed = false;
 
         for (const Value input : inputs) {
-            const Value column = columnOnTheRowsOf(input, producer, crossed);
+            const Value column = climbs.columnOnTheRowsOf(input, producer, crossed);
             if (!column) {
                 break;
             }
@@ -171,7 +154,8 @@ bool matchPushablePredicate(FilterOp filter,
     }
 
     pushable._cone = collectMaskCone(filter.getMask());
-    if (pushable._cone._inputs.empty()) {
+    const bool repeatsABody = llvm::any_of(pushable._cone._ops, repeatsABodyPerElement);
+    if (pushable._cone._inputs.empty() || repeatsABody) {
         return false;
     }
 
@@ -184,8 +168,9 @@ bool matchPushablePredicate(FilterOp filter,
         pushable._anchors.push_back(inputAnchor);
     }
 
-    // An equality of two node columns stays where it is: the climbs of the filters below it
-    // read it to hold their columns to a scan, and the join and reroot passes match it there
+    // Over the rows of an op that only carries its inputs, an equality of two node columns stays
+    // where it is: the climbs of the filters below it read it to hold their columns to a scan,
+    // and the join and reroot passes match it there
     llvm::SmallVector<ColumnEquality, 2> columnEqualities;
     collectColumnEqualities(filter, columnEqualities);
 
@@ -195,7 +180,10 @@ bool matchPushablePredicate(FilterOp filter,
     } else if (!columnEqualities.empty()) {
         return false;
     } else {
-        pushable._producer = bindOnTheRowsOfOneProducer(pushable._cone._inputs.getArrayRef(), pushable._anchors, crossedRowOp);
+        pushable._producer = bindOnTheRowsOfOneProducer(pushable._cone._inputs.getArrayRef(),
+                                                        climbs,
+                                                        pushable._anchors,
+                                                        crossedRowOp);
     }
 
     if (!pushable._producer) {
@@ -228,7 +216,7 @@ void pushDownPredicate(FilterOp filter, const PushablePredicate& pushable, mlir:
         }
     }
 
-    // Rebuild the mask over the anchor version of each column, right after they are bound.
+    // Rebuild the mask over each input's column on the producer's rows, right after the producer.
     mlir::IRMapping mapping;
     for (const auto [input, anchor] : llvm::zip_equal(cone._inputs, pushable._anchors)) {
         mapping.map(input, anchor);
@@ -313,8 +301,8 @@ struct StackedFilters {
 };
 
 // Whether @param conjunct can be computed ahead of the lower filter instead: every op computing
-// it @param between the two filters is a row computation that raises on no row, and an `and`
-// joining it to @param lowerMask raises on no row either
+// it @param between the two filters is a row computation that raises on no row and repeats no
+// body per element, and an `and` joining it to @param lowerMask raises on no row either
 bool computesAheadOf(Value conjunct, Value lowerMask, const llvm::SmallPtrSetImpl<Operation*>& between) {
     if (!AndOp::isSpeculatableOver(lowerMask, conjunct)) {
         return false;
@@ -328,7 +316,7 @@ bool computesAheadOf(Value conjunct, Value lowerMask, const llvm::SmallPtrSetImp
 
         if (boundAhead || !visited.insert(def).second) {
             continue;
-        } else if (!computesFromTheRow(def) || raisesOnSomeRows(def)) {
+        } else if (!computesFromTheRow(def) || raisesOnSomeRows(def) || repeatsABodyPerElement(def)) {
             return false;
         }
 
