@@ -18,6 +18,7 @@
 
 #include "DBOps.h"
 #include "DBPassPipeline.h"
+#include "DBPlannerInstrumentation.h"
 #include "DBTypes.h"
 #include "StorageTypes.h"
 #include "ExplainReport.h"
@@ -137,6 +138,7 @@ void DBProgramGenerator::runExplainedPasses() {
         mlir::PassManager passManager(_mlirCtxt);
         passManager.enableVerifier(false);
         passManager.addPass(std::move(pass));
+        passManager.addInstrumentation(std::make_unique<mlir::db::DBPlannerInstrumentation>(&_passContext, passIndex));
 
         if (mlir::failed(passManager.run(*_module))) {
             throw FatalException("DB pass pipeline failed");
