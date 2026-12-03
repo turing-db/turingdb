@@ -20,10 +20,19 @@ target_link_libraries(turing_testutils_s
 target_include_directories(turing_testutils_s
     PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR})
 
+add_library(turing_graph_testutils_s STATIC GraphTestUtils.cpp)
+
+target_link_libraries(turing_graph_testutils_s
+    PUBLIC  turing_db_storage_s)
+
+target_include_directories(turing_graph_testutils_s
+    PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR})
+
 # Every library a test may call into. A test links turing_test_libs and nothing else,
 # so no test ever holds a second copy of a library next to this one.
 set(TURING_TEST_LIBS
     turing_testutils_s
+    turing_graph_testutils_s
     turing_testenv_s
     turing_ir_test_rows_s
     turing_ir_test_write_query_s

@@ -78,14 +78,6 @@ public:
     [[nodiscard]] size_t getNodeCountMatchingLabelset(const LabelSetHandle& labelset) const;
 
     /**
-     * @brief Returns the number of edges the out-edge (in-edge) index holds under the label
-     * sets matching @p labelset, which is the number of edges a scan of that index walks.
-     * @detail Counts the edges a tombstone deleted, since the walk visits them too.
-     */
-    [[nodiscard]] size_t getOutEdgeCountMatchingLabelset(const LabelSetHandle& labelset) const;
-    [[nodiscard]] size_t getInEdgeCountMatchingLabelset(const LabelSetHandle& labelset) const;
-
-    /**
      * @brief Returns the number of edges, of every type or of @p edgeType, from a node
      * matching @p source to a node matching @p target, none that a tombstone deleted.
      */

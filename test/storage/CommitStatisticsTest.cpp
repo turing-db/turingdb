@@ -20,6 +20,7 @@
 #include "views/GraphView.h"
 #include "writers/GraphWriter.h"
 
+#include "GraphTestUtils.h"
 #include "SimpleGraph.h"
 #include "TuringTest.h"
 
@@ -50,13 +51,6 @@ EndpointCounts countEndpointsOneByOne(const GraphReader& reader, const LabelSet&
     }
 
     return counts;
-}
-
-void collectLabelSets(const GraphMetadata& metadata, std::vector<LabelSet>& labelSets) {
-    labelSets.emplace_back();
-    for (const LabelSetMap::Pair& pair : metadata.labelsets()) {
-        labelSets.push_back(*pair._value);
-    }
 }
 
 void expectStatisticsMatchTheGraph(const GraphReader& reader) {
@@ -167,11 +161,7 @@ TEST_F(CommitStatisticsTest, leavesOutTheNodesAndEdgesATombstoneDeletes) {
     {
         const FrozenCommitTx transaction = _graph->openTransaction();
         const GraphReader reader = transaction.readGraph();
-        for (const EdgeRecord& edge : reader.scanOutEdges()) {
-            if (edge._nodeID == ADAM && edge._otherID == REMY) {
-                adamRemy = edge._edgeID;
-            }
-        }
+        adamRemy = findEdge(reader, ADAM, REMY);
     }
 
     ASSERT_TRUE(adamRemy.isValid());
