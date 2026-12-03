@@ -922,12 +922,13 @@ double mlir::db::estimateFactorRows(Region& factor, const RowEstimator& estimato
     return estimateRegionRows(regionRows.lookup(&factor), costModel);
 }
 
-double mlir::db::estimateWalkCost(const SeedPattern& pattern,
-                                  Value start,
-                                  ArrayAttr startLabels,
-                                  llvm::ArrayRef<WalkEvent> events,
-                                  const JunctionJoins* joins,
-                                  const RowEstimator& estimator) {
+void mlir::db::estimateWalk(const SeedPattern& pattern,
+                            Value start,
+                            ArrayAttr startLabels,
+                            llvm::ArrayRef<WalkEvent> events,
+                            const JunctionJoins* joins,
+                            const RowEstimator& estimator,
+                            WalkEstimate& estimate) {
     const auto nodeOf = [&pattern, joins](Value column) {
         const Value patternColumn = joins ? junctionSource(joins->_junction, climbFilters(column)) : Value();
         return patternOrigin(patternColumn ? patternColumn : column, pattern);
@@ -946,6 +947,8 @@ double mlir::db::estimateWalkCost(const SeedPattern& pattern,
     const bool scansByPropertyValue = startsWithFilter && fusesIntoScanByPropertyValue(events.front()._filter, start, pattern);
 
     double cost = scansByPropertyValue ? 0 : rows;
+    estimate._startRows = rows;
+
     double crossedPatternRows = 0;
     for (size_t index = 0; index < events.size(); index++) {
         const WalkEvent& event = events[index];
@@ -1005,7 +1008,11 @@ double mlir::db::estimateWalkCost(const SeedPattern& pattern,
         if (buildsRows) {
             cost += rows;
         }
+
+        if (index == 0 && scansByPropertyValue) {
+            estimate._startRows = rows;
+        }
     }
 
-    return cost;
+    estimate._cost = cost;
 }

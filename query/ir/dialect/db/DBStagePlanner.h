@@ -54,6 +54,8 @@ public:
     // What computing @param op costs per row, on RowCostOpInterface's scale
     double rowCostOf(Operation* op);
 
+    void getWeighedConjuncts(llvm::SmallVectorImpl<Value>& conjuncts) const;
+
 private:
     struct RankedConjunct {
         Value _value;
