@@ -85,6 +85,7 @@ private:
         std::vector<uint64_t> _edgeTypeWords;
 
         bool readsRepetition() const { return _hopFilter && _hopFilter->readsRepetition(); }
+        bool readsSeedRow() const { return _hopFilter && _hopFilter->readsSeedRow(); }
     };
 
     // The candidates of one node on the path, a range of the candidate stacks. The held edges
@@ -143,6 +144,28 @@ private:
         void clear();
         bool insert(uint64_t key);
         bool contains(uint64_t key) const;
+        void grow();
+    };
+
+    // The rows each walk finished in the chunk being filled emitted, keyed by its seed and the
+    // end the seed's row asks for, so a seed that comes again in the chunk takes them instead
+    // of walking again. A slot counts only while its stamp is the generation, which a clear bumps.
+    struct WalkMemo {
+        struct Slot {
+            uint64_t _seed {0};
+            uint64_t _end {0};
+            size_t _begin {0};
+            size_t _count {0};
+            uint32_t _stamp {0};
+        };
+
+        std::vector<Slot> _slots;
+        uint32_t _generation {1};
+        size_t _used {0};
+
+        void clear();
+        void remember(uint64_t seed, uint64_t end, size_t begin, size_t count);
+        const Slot* find(uint64_t seed, uint64_t end) const;
         void grow();
     };
 
@@ -282,6 +305,13 @@ private:
     bool _keysDepth {false};
     KeySet _emittedEnds;
     ExpansionMemo _expansions;
+
+    // Off when a hop filter reads the seed's row, which the walk memo does not key
+    bool _replaysWalks {false};
+    // Set while the current walk started in the chunk being filled, at row _walkBegin of it
+    bool _walkInChunk {false};
+    size_t _walkBegin {0};
+    WalkMemo _walks;
     std::vector<Dependency> _dependencies;
 
     size_t _seedCursor {0};
@@ -326,6 +356,11 @@ private:
     void dependOnBlockedEdge(EdgeID edge, NodeID node, uint64_t depth, size_t position);
     void dependOn(const DependencyList& dependencies, EdgeID arrival);
     void emit(size_t seedRow, NodeID target, PathRef path);
+    uint64_t walkEndOf(size_t seedRow) const;
+    void rememberWalk();
+    // Emits again the rows a walk from the row's seed to its end emitted in this chunk, when
+    // there is one and its rows fit
+    bool replayWalk(size_t seedRow, size_t maxCount);
 
     void acquireArena();
     void releaseArena();

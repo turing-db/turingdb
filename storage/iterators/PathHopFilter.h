@@ -35,6 +35,10 @@ public:
     // Whether the predicate reads the nodes and edges a frame gives of its repetition, which
     // makes what a node expands to depend on how the walk reached it
     virtual bool readsRepetition() const;
+
+    // Whether the predicate reads a column of the row the walk left from, which makes the
+    // walk depend on that row and not on its seed alone
+    virtual bool readsSeedRow() const;
 };
 
 }

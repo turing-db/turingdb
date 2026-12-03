@@ -239,6 +239,75 @@ bool PathExplorator::KeySet::contains(uint64_t key) const {
     return false;
 }
 
+void PathExplorator::WalkMemo::clear() {
+    _used = 0;
+    _generation++;
+
+    if (_generation != 0) {
+        return;
+    }
+
+    for (Slot& slot : _slots) {
+        slot._stamp = 0;
+    }
+    _generation = 1;
+}
+
+void PathExplorator::WalkMemo::grow() {
+    const size_t slotCount = _slots.empty() ? initialKeySetSlots : _slots.size() * 2;
+    std::vector<Slot> slots(slotCount);
+    _slots.swap(slots);
+
+    const size_t carried = _used;
+    _used = 0;
+
+    for (size_t slot = 0; slot < slots.size() && _used < carried; slot++) {
+        const Slot& held = slots[slot];
+        if (held._stamp == _generation) {
+            remember(held._seed, held._end, held._begin, held._count);
+        }
+    }
+}
+
+void PathExplorator::WalkMemo::remember(uint64_t seed, uint64_t end, size_t begin, size_t count) {
+    if ((_used + 1) * 2 >= _slots.size()) {
+        grow();
+    }
+
+    const size_t mask = _slots.size() - 1;
+    size_t slot = scatter(seed ^ scatter(end)) & mask;
+
+    while (_slots[slot]._stamp == _generation) {
+        if (_slots[slot]._seed == seed && _slots[slot]._end == end) {
+            return;
+        }
+
+        slot = (slot + 1) & mask;
+    }
+
+    _slots[slot] = Slot {._seed = seed, ._end = end, ._begin = begin, ._count = count, ._stamp = _generation};
+    _used++;
+}
+
+const PathExplorator::WalkMemo::Slot* PathExplorator::WalkMemo::find(uint64_t seed, uint64_t end) const {
+    if (_slots.empty()) {
+        return nullptr;
+    }
+
+    const size_t mask = _slots.size() - 1;
+    size_t slot = scatter(seed ^ scatter(end)) & mask;
+
+    while (_slots[slot]._stamp == _generation) {
+        if (_slots[slot]._seed == seed && _slots[slot]._end == end) {
+            return &_slots[slot];
+        }
+
+        slot = (slot + 1) & mask;
+    }
+
+    return nullptr;
+}
+
 void PathExplorator::ExpansionMemo::clear() {
     _used = 0;
     _dependencyLists.clear();
@@ -626,6 +695,10 @@ void PathExplorator::fill(size_t maxCount) {
         retainWalkedPath();
     }
 
+    _replaysWalks = std::ranges::none_of(_steps, &Step::readsSeedRow);
+    _walks.clear();
+    _walkInChunk = false;
+
     resizeOutputs(maxCount);
     _written = 0;
 
@@ -634,8 +707,16 @@ void PathExplorator::fill(size_t maxCount) {
     while (_written < maxCount) {
         if (_active) {
             step();
+            if (!_active) {
+                rememberWalk();
+            }
         } else if (_seedCursor < inputSize) {
-            startSeed(_seedCursor);
+            if (!replayWalk(_seedCursor, maxCount)) {
+                startSeed(_seedCursor);
+                if (!_active) {
+                    rememberWalk();
+                }
+            }
             _seedCursor++;
         } else {
             break;
@@ -653,6 +734,8 @@ void PathExplorator::startSeed(size_t row) {
     }
 
     _seedRow = row;
+    _walkInChunk = true;
+    _walkBegin = _written;
     _pathEdgeTable.clear();
     _pathEdges.clear();
     _pathNodes.clear();
@@ -1029,6 +1112,48 @@ void PathExplorator::emit(size_t seedRow, NodeID target, PathRef path) {
     }
 
     _written++;
+}
+
+uint64_t PathExplorator::walkEndOf(size_t seedRow) const {
+    return _endNodes ? (*_endNodes)[seedRow].getValue() : 0;
+}
+
+void PathExplorator::rememberWalk() {
+    if (!_replaysWalks || !_walkInChunk) {
+        return;
+    }
+
+    const NodeID seed = (*_input)[_seedRow];
+    _walks.remember(seed.getValue(), walkEndOf(_seedRow), _walkBegin, _written - _walkBegin);
+}
+
+bool PathExplorator::replayWalk(size_t seedRow, size_t maxCount) {
+    if (!_replaysWalks) {
+        return false;
+    }
+
+    const NodeID seed = (*_input)[seedRow];
+    const WalkMemo::Slot* walk = _walks.find(seed.getValue(), walkEndOf(seedRow));
+    if (!walk || walk->_count > maxCount - _written) {
+        return false;
+    }
+
+    const size_t begin = walk->_begin;
+    const size_t count = walk->_count;
+
+    std::fill_n(_indices->begin() + _written, count, seedRow);
+
+    if (_targets) {
+        std::copy_n(_targets->begin() + begin, count, _targets->begin() + _written);
+    }
+
+    if (_paths) {
+        std::copy_n(_paths->begin() + begin, count, _paths->begin() + _written);
+    }
+
+    _written += count;
+
+    return true;
 }
 
 void PathExplorator::acquireArena() {
