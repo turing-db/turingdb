@@ -9,7 +9,6 @@
 #include "DBColumnElement.h"
 #include "DBColumnChecks.h"
 #include "DBRegionColumns.h"
-#include "DBRowCosts.h"
 #include "DBSpeculation.h"
 #include "IRConstantColumn.h"
 #include "IRLiteralList.h"
@@ -555,18 +554,18 @@ Speculation::Speculatability PowOp::getSpeculatability() {
     return speculatableOverNumbers(getOperation());
 }
 
-double StartsWithOp::getRowCost() {
-    return STRING_TEST_ROW_COST;
+double StartsWithOp::getRowCost(const CostModelSettings& costModel) {
+    return costModel._stringTestRowCost;
 }
 
-double EndsWithOp::getRowCost() {
-    return STRING_TEST_ROW_COST;
+double EndsWithOp::getRowCost(const CostModelSettings& costModel) {
+    return costModel._stringTestRowCost;
 }
 
-double ContainsOp::getRowCost() {
-    return STRING_TEST_ROW_COST;
+double ContainsOp::getRowCost(const CostModelSettings& costModel) {
+    return costModel._stringTestRowCost;
 }
 
-double InOp::getRowCost() {
-    return MEMBERSHIP_TEST_ROW_COST;
+double InOp::getRowCost(const CostModelSettings& costModel) {
+    return costModel._membershipTestRowCost;
 }

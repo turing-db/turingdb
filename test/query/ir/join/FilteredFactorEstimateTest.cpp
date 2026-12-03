@@ -160,7 +160,7 @@ TEST_F(FilteredFactorEstimateTest, buildsTheSideAFilteredHopMakesMoreRowsThan) {
     ASSERT_TRUE(module);
 
     const CardinalityEstimation estimation(view);
-    const mlir::db::DBPassContext passContext {._estimation = &estimation, ._hashJoinMode = mlir::db::HashJoinMode::ALWAYS};
+    const mlir::db::DBPassContext passContext {._estimation = &estimation, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}};
     mlir::PassManager passManager(&_context);
     passManager.addPass(mlir::db::createFuseHashJoin(&passContext));
     ASSERT_TRUE(mlir::succeeded(passManager.run(module.get())));

@@ -451,7 +451,7 @@ struct StageFilterConjuncts : public impl::StageFilterConjunctsBase<StageFilterC
             writtenOrder.build(root);
         }
 
-        const RowEstimator estimator(*_context->_estimation);
+        const RowEstimator estimator(*_context->_estimation, _context->_settings._costModel);
         WalkKnowledge knowledge;
         root->walk([&estimator, &knowledge](Operation* op) {
             const std::optional<double> seeded = estimateSourceRows(op, estimator, knowledge);
@@ -471,7 +471,7 @@ struct StageFilterConjuncts : public impl::StageFilterConjunctsBase<StageFilterC
             return estimator.getPredicateSelectivity(predicate, nodeOf, knowledge);
         };
 
-        DBStagePlanner planner(&writtenOrder);
+        DBStagePlanner planner(&writtenOrder, _context->_settings._costModel);
         std::deque<DBStagePlanner::FilterStages> plans;
         for (const FilterOp filter : candidates) {
             DBStagePlanner::FilterStages& stages = plans.emplace_back();

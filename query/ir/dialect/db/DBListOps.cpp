@@ -6,7 +6,6 @@
 #include "DBHeldTags.h"
 #include "DBColumnChecks.h"
 #include "DBRegionColumns.h"
-#include "DBRowCosts.h"
 #include "DBSpeculation.h"
 #include "IRRange.h"
 
@@ -345,22 +344,22 @@ Speculation::Speculatability ContainerIndex::getSpeculatability() {
     return speculatableWhen(readsAKey);
 }
 
-double MakeList::getRowCost() {
-    return CONTAINER_BUILD_ROW_COST;
+double MakeList::getRowCost(const CostModelSettings& costModel) {
+    return costModel._containerBuildRowCost;
 }
 
-double MakeMap::getRowCost() {
-    return CONTAINER_BUILD_ROW_COST;
+double MakeMap::getRowCost(const CostModelSettings& costModel) {
+    return costModel._containerBuildRowCost;
 }
 
-double MergeMaps::getRowCost() {
-    return CONTAINER_BUILD_ROW_COST;
+double MergeMaps::getRowCost(const CostModelSettings& costModel) {
+    return costModel._containerBuildRowCost;
 }
 
-double Range::getRowCost() {
-    return CONTAINER_BUILD_ROW_COST;
+double Range::getRowCost(const CostModelSettings& costModel) {
+    return costModel._containerBuildRowCost;
 }
 
-double ListSlice::getRowCost() {
-    return CONTAINER_BUILD_ROW_COST;
+double ListSlice::getRowCost(const CostModelSettings& costModel) {
+    return costModel._containerBuildRowCost;
 }
