@@ -299,6 +299,10 @@ public:
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
 
+    // The numbers the last assign gave the rows' values of that key, or null for a key keyed
+    // by its bytes
+    const NLNumberedKey* getNumberedKey(size_t keyIndex) const { return _numberedKeys[keyIndex].get(); }
+
 private:
     std::vector<NLKeyAppendFunction> _keyAppends;
     std::vector<std::unique_ptr<NLNumberedKey>> _numberedKeys;
@@ -332,6 +336,10 @@ public:
     static void buildRowGroupKey(NLGroupHashKey& key);
 
     size_t getGroupCount() const { return _groupCount; }
+
+    // The numbers the last assign gave the values of that key, or null when the table keys
+    // them by their bytes
+    const NLNumberedKey* getNumberedKey(size_t keyIndex) const;
 
     void clear();
 

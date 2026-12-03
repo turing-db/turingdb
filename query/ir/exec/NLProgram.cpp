@@ -637,15 +637,49 @@ void NLGroupTable::addKeyColumn(const NLGroupHashKey& hashKey, const KeyColumn& 
     _hashTable.addKey(hashKey);
     _keyColumns.push_back(key);
     _keyInputs.push_back(key._input);
+    _numberGroups.emplace_back();
 }
 
 void NLGroupTable::assign(size_t rowCount) {
     _hashTable.assign(_keyInputs, rowCount);
 
     const std::vector<size_t>& newGroupRows = _hashTable.getNewGroupRows();
+    const size_t keyCount = _keyColumns.size();
 
-    for (const KeyColumn& key : _keyColumns) {
-        key._gatherAppend(key._input, newGroupRows, key._buffer, _keyValues);
+    for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
+        const KeyColumn& key = _keyColumns[keyIndex];
+
+        findHeldGroups(keyIndex);
+        key._gatherAppend(key._input, newGroupRows, _heldGroups, key._buffer, _keyValues);
+    }
+}
+
+// A number first comes with a value no earlier row held, which creates a group: the groups
+// that come later with the number take that group's copy of the value
+void NLGroupTable::findHeldGroups(size_t keyIndex) {
+    _heldGroups.clear();
+
+    const NLNumberedKey* numberedKey = _hashTable.getNumberedKey(keyIndex);
+    if (!numberedKey) {
+        return;
+    }
+
+    const std::vector<size_t>& newGroupRows = _hashTable.getNewGroupRows();
+    std::vector<size_t>& numberGroups = _numberGroups[keyIndex];
+    size_t group = _hashTable.getGroupCount() - newGroupRows.size();
+
+    for (const size_t row : newGroupRows) {
+        const uint64_t number = numberedKey->getNumber(row);
+
+        if (number < numberGroups.size()) {
+            _heldGroups.push_back(numberGroups[number]);
+        } else {
+            bioassert(number == numberGroups.size(), "A value takes the next number the first time it comes");
+            numberGroups.push_back(group);
+            _heldGroups.push_back(NLGroupAssignment::NO_GROUP);
+        }
+
+        group++;
     }
 }
 
@@ -664,6 +698,10 @@ void NLGroupTable::gatherKeys(const ColumnVector<size_t>* groups) {
 void NLGroupTable::clear() {
     _hashTable.clear();
     _keyValues.clear();
+
+    for (std::vector<size_t>& numberGroups : _numberGroups) {
+        numberGroups.clear();
+    }
 
     for (const KeyColumn& key : _keyColumns) {
         key._buffer->clear();

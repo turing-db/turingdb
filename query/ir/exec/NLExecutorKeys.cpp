@@ -501,35 +501,48 @@ void distinctKeyAppendOptMapColumn(const Column* column, size_t row, NLSerialize
 template <typename ElementType>
 void groupGatherAppendColumn(const Column* input,
                              const std::vector<size_t>& rows,
+                             std::span<const size_t> heldGroups,
                              Column* buffer,
                              NLValueStore& values) {
     const auto& inputRaw = static_cast<const ColumnVector<ElementType>*>(input)->getRaw();
     auto& bufferRaw = static_cast<ColumnVector<ElementType>*>(buffer)->getRaw();
 
-    for (const size_t row : rows) {
-        bufferRaw.push_back(values.ownElement(inputRaw[row]));
+    const size_t rowCount = rows.size();
+    for (size_t index = 0; index < rowCount; index++) {
+        const size_t heldGroup = heldGroups.empty() ? NLGroupAssignment::NO_GROUP : heldGroups[index];
+
+        if (heldGroup == NLGroupAssignment::NO_GROUP) {
+            bufferRaw.push_back(values.ownElement(inputRaw[rows[index]]));
+        } else {
+            const ElementType held = bufferRaw[heldGroup];
+            bufferRaw.push_back(held);
+        }
     }
 }
 
 template <typename Element>
 void groupGatherAppendOptColumn(const Column* input,
                                 const std::vector<size_t>& rows,
+                                std::span<const size_t> heldGroups,
                                 Column* buffer,
                                 NLValueStore& values) {
     const ColumnOptVector<Element>* typedInput = static_cast<const ColumnOptVector<Element>*>(input);
     ColumnOptVector<Element>* typedBuffer = static_cast<ColumnOptVector<Element>*>(buffer);
     const std::vector<Element>& inputValues = typedInput->getValues();
 
-    if (typedInput->getNullCount() == 0) {
-        for (const size_t row : rows) {
-            typedBuffer->push_back(values.ownElement(inputValues[row]));
-        }
+    const size_t rowCount = rows.size();
+    for (size_t index = 0; index < rowCount; index++) {
+        const size_t row = rows[index];
+        const size_t heldGroup = heldGroups.empty() ? NLGroupAssignment::NO_GROUP : heldGroups[index];
 
-        return;
-    }
-
-    for (const size_t row : rows) {
-        if (typedInput->isValid(row)) {
+        if (heldGroup != NLGroupAssignment::NO_GROUP) {
+            if (typedBuffer->isValid(heldGroup)) {
+                const Element held = typedBuffer->getValues()[heldGroup];
+                typedBuffer->push_back(held);
+            } else {
+                typedBuffer->pushNull();
+            }
+        } else if (typedInput->isValid(row)) {
             typedBuffer->push_back(values.ownElement(inputValues[row]));
         } else {
             typedBuffer->pushNull();
