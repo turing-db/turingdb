@@ -201,3 +201,5 @@ add_call_v3_test(test_query_ir_quantified_hop_pattern_comprehension QuantifiedHo
 
 # A walk whose every hop lands on an end walks no distance index.
 add_turing_test(test_query_ir_explore_every_hop_ends ExploreEveryHopEndsTest.cpp)
+
+add_turing_test(test_query_ir_explore_repeated_seed ExploreRepeatedSeedTest.cpp)

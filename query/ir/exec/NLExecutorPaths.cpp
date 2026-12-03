@@ -434,6 +434,10 @@ public:
         return kept;
     }
 
+    bool readsSeedRow() const override {
+        return !_step->getHopImports().empty();
+    }
+
     bool readsRepetition() const override {
         const std::span<ColumnNodeIDs* const> nodes = _step->getHopNodes();
         const std::span<ColumnEdgeIDs* const> edges = _step->getHopEdges();
