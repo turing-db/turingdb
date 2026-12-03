@@ -280,20 +280,18 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
     mlir::MLIRContext* const context = _builder.getContext();
     const nl::ChunkType maskType = nl::ChunkType::get(context, storage::BoolType::get(context));
 
-    mlir::Block* const root = _rootBlock;
+    mlir::Block* const previousRoot = _rootBlock;
     mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
     const mlir::Value previousInnermostCardinality = _innermostCardinality;
     mlir::Block* const previousConstantComputationBlock = _constantComputationBlock;
 
     const bool returning = conditional.getNumResults() > 0;
 
-    mlir::Value state;
-    if (returning) {
-        _builder.setInsertionPointToStart(root);
-        state = _builder.create<nl::RowBuffer>(loc).getState();
-    }
-
-    _constantComputationBlock = root;
+    // A WHEN carrying its scope is handed its rows as input columns, which every region
+    // reads through its arguments. Another one runs for the one row its regions read where
+    // it is bound, so a column of rows one of them reads from outside stands for that row.
+    const mlir::OperandRange inputColumns = conditional.getInputColumns();
+    const bool carriesScope = !inputColumns.empty();
 
     llvm::SmallVector<mlir::Value, 4> readColumns;
     if (carriesScope) {
@@ -309,6 +307,26 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
 
     llvm::SmallVector<mlir::Value, 8> reaching(outerChunks.begin(), outerChunks.end());
     mlir::Value reachingCardinality = reaching.empty() ? mlir::Value() : reaching.front();
+
+    // A WHEN carrying its scope runs over the step binding the rows it reads, as the body of
+    // a CALL carrying its scope does, so its loops and its buffer start again for each step
+    mlir::Block* const root = carriesScope ? deepestOwnerBlock(outerChunks, previousRoot) : previousRoot;
+    _rootBlock = root;
+
+    mlir::Value state;
+    if (returning) {
+        _builder.setInsertionPointToStart(root);
+        state = _builder.create<nl::RowBuffer>(loc).getState();
+    }
+
+    // The tag is cut with the rows at every condition, so each branch is handed the
+    // positions of the rows it takes, behind their columns
+    if (conditional.tagsRows()) {
+        setInsertionForUnaryOp(reachingCardinality);
+        reaching.push_back(_builder.create<nl::RowTags>(loc, reachingCardinality).getTag());
+    }
+
+    _constantComputationBlock = root;
 
     const mlir::MutableArrayRef<mlir::Region> regions = conditional.getBranches();
     const size_t conditionCount = regions.size() / 2;
@@ -366,10 +384,12 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
         _innermostCardinality = previousInnermostCardinality;
 
         setInsertionInto(root);
+        _rootBlock = previousRoot;
         return;
     }
 
     drainCollectedBranches(collects, state, root, conditional.getOperation());
+    _rootBlock = previousRoot;
 }
 
 void DBLowering::collectRegionColumns(mlir::Region& region,
