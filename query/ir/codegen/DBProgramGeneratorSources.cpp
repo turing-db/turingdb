@@ -53,6 +53,20 @@ namespace {
 // neighbour ID column, the analyzer having rejected every other name.
 constexpr std::string_view vectorSearchScoreYield = "score";
 
+// A list of none may be one whose element type lowering resolves, so the element it unwinds
+// into is left to lowering too
+mlir::Type unwoundColumnElement(mlir::MLIRContext* context, mlir::Type sourceElement) {
+    const auto nullable = mlir::dyn_cast<mlir::storage::NullableType>(sourceElement);
+    const mlir::Type value = nullable ? nullable.getValueType() : sourceElement;
+    const auto list = mlir::dyn_cast<mlir::storage::ListType>(value);
+
+    if (list && mlir::isa<mlir::NoneType>(list.getElementType())) {
+        return mlir::NoneType::get(context);
+    }
+
+    return unwoundElementType(context, sourceElement);
+}
+
 // True when a value is one of `columns` or is computed from one.
 bool readsAnyColumn(mlir::ValueRange values, llvm::ArrayRef<mlir::Value> columns) {
     llvm::DenseSet<mlir::Value> columnSet;
@@ -711,7 +725,7 @@ void DBProgramGenerator::generateUnwind(const UnwindStmt* unwind) {
     // The element column takes the type the source's elements carry. A carried column keeps
     // its own type: the unwind replicates its rows, it never retypes them.
     const mlir::Type sourceElement = mlir::cast<mlir::db::ColumnType>(source.getType()).getType();
-    llvm::SmallVector<mlir::Type> resultTypes {allocColumnType(unwoundElementType(_mlirCtxt, sourceElement))};
+    llvm::SmallVector<mlir::Type> resultTypes {allocColumnType(unwoundColumnElement(_mlirCtxt, sourceElement))};
     for (const mlir::Value column : inFlight._columns) {
         resultTypes.push_back(column.getType());
     }

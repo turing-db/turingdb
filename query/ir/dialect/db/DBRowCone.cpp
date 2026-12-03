@@ -32,6 +32,12 @@ bool isRowComputation(Operation* op) {
     return computesAValue || computesPerRow(op) || isa<Range, MakeList, MakeMap, ListSlice>(op);
 }
 
+// A filter in a body over the elements of a list drops elements of one row's list, and the op
+// still answers one value per row
+bool cutsTheElementsOfARow(Operation* op) {
+    return isa<FilterOp>(op) && isa<ElementBodyOpInterface>(op->getParentOp());
+}
+
 }
 
 bool mlir::db::raisesOnSomeRows(Operation* op) {
@@ -66,7 +72,9 @@ bool mlir::db::computesFromTheRow(Operation* op) {
     }
 
     const WalkResult walked = op->walk([](Operation* nested) {
-        const bool computesInTheBody = nested->hasTrait<OpTrait::IsTerminator>() || isRowComputation(nested);
+        const bool computesInTheBody = nested->hasTrait<OpTrait::IsTerminator>()
+                                    || isRowComputation(nested)
+                                    || cutsTheElementsOfARow(nested);
         return computesInTheBody ? WalkResult::advance() : WalkResult::interrupt();
     });
 

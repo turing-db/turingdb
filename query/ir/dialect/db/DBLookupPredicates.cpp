@@ -25,7 +25,7 @@ namespace {
 // The lookups compare as id() does, which an entity compared to itself agrees with on every
 // value but a double: n = 3.0 holds of no node, id(n) = 3.0 of node 3
 bool mayHoldADouble(Type element) {
-    return isa<Float64Type, storage::AnyType>(element);
+    return isa<Float64Type, storage::AnyType, NoneType>(element);
 }
 
 void addBoundIDs(Value bound, EntityIDList& entityIDs) {

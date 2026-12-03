@@ -291,8 +291,8 @@ func.func @main() {
     %pair = db.concat %prefix, %iname : (!db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.string>>) -> !db.column<!storage.nullable<!storage.string>>
     %sorted:2 = db.sort(%pair, %iname) keys [1] ascending [true] : (!db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.string>>) -> (!db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.string>>)
     db.collect_subquery_yield %sorted#0, {%sorted#0} : !db.column<!storage.nullable<!storage.string>>, {!db.column<!storage.nullable<!storage.string>>}
-  } : (!db.column<!storage.node_id>) -> !db.column<none>
-  db.output(%list) : !db.column<none>
+  } : (!db.column<!storage.node_id>) -> !db.column<!storage.list<none>>
+  db.output(%list) : !db.column<!storage.list<none>>
   return
 }
 )mlir";

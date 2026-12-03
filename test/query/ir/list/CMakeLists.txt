@@ -113,6 +113,8 @@ target_include_directories(test_query_ir_list_comprehension_edge_variable PRIVAT
 # through the interpreter rather than through a query.
 add_ir_tests(test_query_ir_list_comprehension_row_alignment ListComprehensionRowAlignmentTest.cpp)
 
+add_ir_tests(test_query_ir_list_comprehension_result_type ListComprehensionResultTypeTest.cpp)
+
 add_turing_test(test_query_ir_list_comprehension_outer_variable ListComprehensionOuterVariableTest.cpp)
 target_sources(test_query_ir_list_comprehension_outer_variable PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
 target_include_directories(test_query_ir_list_comprehension_outer_variable PRIVATE ${IR_TEST_DIR})

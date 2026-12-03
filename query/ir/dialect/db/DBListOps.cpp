@@ -99,6 +99,10 @@ LogicalResult verifyFoldRegion(Operation* op, Block& block, OperandRange carried
 // The body binds the element, the row tag and one argument per carried column, and ends
 // naming what each element contributes.
 LogicalResult ListComprehension::verify() {
+    if (failed(verifyListResult(getOperation(), getResult()))) {
+        return failure();
+    }
+
     return verifyElementBody(getOperation(), getBody().front(), getColumnsToFilter());
 }
 
@@ -175,6 +179,10 @@ LogicalResult MergeMaps::verify() {
     }
 
     return success();
+}
+
+LogicalResult ListSlice::verify() {
+    return verifyListResult(getOperation(), getResult());
 }
 
 // The integers a range spans ride the list it builds, so the result is a column of them.

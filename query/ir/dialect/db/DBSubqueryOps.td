@@ -24,7 +24,7 @@ def PatternComprehension : TuringOp<"pattern_comprehension", [Pure, DeclareOpInt
           %s, %e, %et, %b, %tag2 = db.get_out_edges(%aIn, {%tag}) : ...
           %name = db.get_node_properties(%b) {property = "name"} : ...
           db.comprehension_yield %tag2, %name : !db.column<none>
-      }) : (!db.column<!storage.node_id>, !db.column<none>) -> !db.column<none>
+      }) : (!db.column<!storage.node_id>, !db.column<none>) -> !db.column<!storage.list<none>>
 
     `input_columns` are every column in flight where the comprehension is read, and the
     region's entry block takes one argument per input column plus a trailing
@@ -40,10 +40,10 @@ def PatternComprehension : TuringOp<"pattern_comprehension", [Pure, DeclareOpInt
     is never computed for, and it cuts the tag alongside the match. The db.comprehension_yield
     names the tag as the pattern left it and the value each match contributes.
 
-    The result's type is the body's to decide and is resolved during lowering, as
-    db.list_comprehension's is: the list is of whatever the body yields. A row the pattern
-    matches nothing for gets the empty list, never a null - a pattern comprehension is the
-    one list-valued expression that cannot be null.
+    The element type of the result's lists is the body's to decide and is resolved during
+    lowering, as db.list_comprehension's is: the list is of whatever the body yields. A row
+    the pattern matches nothing for gets the empty list, never a null - a pattern
+    comprehension is the one list-valued expression that cannot be null.
   }];
 
   let arguments = (ins Variadic<Column>:$input_columns);
@@ -389,11 +389,11 @@ def CollectSubquery : TuringOp<"collect_subquery", [Pure, DeclareOpInterfaceMeth
           %s, %e, %et, %k, %tag2 = db.get_out_edges(%pIn, {%tag}) : ...
           %name = db.get_node_properties(%k) {property = "name"} : ...
           db.collect_subquery_yield tag %tag2, %name, {} : !db.column<none>
-      }) : (!db.column<!storage.node_id>) -> !db.column<none>
+      }) : (!db.column<!storage.node_id>) -> !db.column<!storage.list<none>>
 
-    The result's type is the body's to decide and is resolved during lowering, as
-    db.pattern_comprehension's is: the list is of whatever the body yields. A null the
-    body returns is an element of the list, as it is in Neo4j.
+    The element type of the result's lists is the body's to decide and is resolved during
+    lowering, as db.pattern_comprehension's is: the list is of whatever the body yields. A
+    null the body returns is an element of the list, as it is in Neo4j.
 
     Reading the graph is deterministic and a COLLECT body writes nothing, so it is Pure.
   }];

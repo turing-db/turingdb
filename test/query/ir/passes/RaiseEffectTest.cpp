@@ -39,6 +39,7 @@ protected:
 !lists = !db.column<!storage.list<i64>>
 !i64s = !db.column<i64>
 !any = !db.column<none>
+!slices = !db.column<!storage.nullable<!storage.list<none>>>
 
 func.func @main(%bool: !bools, %string: !strings, %cell: !cells, %integer: !integers,
                 %real: !reals, %list: !lists) {
@@ -109,11 +110,11 @@ TEST_F(RaiseEffectTest, keepsAFunctionThatMayRaise) {
 }
 
 TEST_F(RaiseEffectTest, keepsAListOpThatMayRaise) {
-    EXPECT_FALSE(isDead("%r = db.list_slice(%list, from %cell) : (!lists, !cells) -> !any"));
+    EXPECT_FALSE(isDead("%r = db.list_slice(%list, from %cell) : (!lists, !cells) -> !slices"));
     EXPECT_FALSE(isDead("%r = db.range(%integer, %integer) : (!integers, !integers) -> !lists"));
     EXPECT_FALSE(isDead("%r = db.percentile_cont(%list, %real) : (!lists, !reals) -> !any"));
 
-    EXPECT_TRUE(isDead("%r = db.list_slice(%list, from %integer) : (!lists, !integers) -> !any"));
+    EXPECT_TRUE(isDead("%r = db.list_slice(%list, from %integer) : (!lists, !integers) -> !slices"));
     EXPECT_TRUE(isDead("%r = db.range(%zero, %three) : (!i64s, !i64s) -> !lists"));
 }
 
