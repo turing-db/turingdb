@@ -4,7 +4,9 @@
 
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
 
+#include "IRConstantColumn.h"
 #include "NullLiteralType.h"
 #include "DBPassUtils.h"
 #include "DBRowCone.h"
@@ -117,12 +119,14 @@ bool mlir::db::readsOnlyIntoTheFilter(Operation* op, FilterOp filter) {
     llvm::SmallVector<Operation*> pending(op->getUsers().begin(), op->getUsers().end());
     llvm::SmallPtrSet<Operation*, 16> visited;
     while (!pending.empty()) {
-        Operation* const reader = pending.pop_back_val();
-        if (reader == filterOp || !visited.insert(reader).second) {
+        Operation* const reader = block->findAncestorOpInBlock(*pending.pop_back_val());
+        if (!reader) {
+            return false;
+        } else if (reader == filterOp || !visited.insert(reader).second) {
             continue;
         }
 
-        const bool computesTheMask = reader->getBlock() == block && computesFromTheRow(reader) && !reader->use_empty();
+        const bool computesTheMask = computesFromTheRow(reader) && !reader->use_empty();
         if (!computesTheMask) {
             return false;
         }
@@ -153,10 +157,14 @@ bool mlir::db::keepsTheSourceRows(Operation& op) {
 
 bool mlir::db::rowsReachTheFilter(Operation* source, FilterOp filter, bool (*keepsTheRows)(Operation&)) {
     llvm::SmallPtrSet<Operation*, 16> readers {source};
+    llvm::SmallVector<Value> reads;
 
     for (Operation& op : llvm::make_range(std::next(Block::iterator(source)), Block::iterator(filter.getOperation()))) {
-        const bool readsTheRows = llvm::any_of(op.getOperands(), [&readers](Value operand) {
-            Operation* const def = operand.getDefiningOp();
+        reads.clear();
+        ::db::collectValuesRead(&op, reads);
+
+        const bool readsTheRows = llvm::any_of(reads, [&readers](Value read) {
+            Operation* const def = read.getDefiningOp();
             return def && readers.contains(def);
         });
 
@@ -171,9 +179,11 @@ bool mlir::db::rowsReachTheFilter(Operation* source, FilterOp filter, bool (*kee
         readers.insert(&op);
     }
 
+    Block* const block = source->getBlock();
     for (Operation* const reader : readers) {
         for (Operation* const user : reader->getUsers()) {
-            if (user != filter.getOperation() && !readers.contains(user)) {
+            Operation* const userInTheBlock = block->findAncestorOpInBlock(*user);
+            if (userInTheBlock != filter.getOperation() && !readers.contains(userInTheBlock)) {
                 return false;
             }
         }

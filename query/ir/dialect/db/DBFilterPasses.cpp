@@ -15,6 +15,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "IRConstantColumn.h"
 #include "DBOps.h"
 #include "DBCrossProducts.h"
 #include "DBFilterUtils.h"
@@ -234,9 +235,14 @@ void pushDownPredicate(FilterOp filter, const PushablePredicate& pushable, mlir:
     FilterOp pushed = builder.create<FilterOp>(loc, resultTypes, clonedMask, liveColumns);
     boundaryReaders.insert(pushed.getOperation());
 
+    Block* const block = anchorProducer->getBlock();
+    const auto readPastTheBoundary = [block, &boundaryReaders](OpOperand& use) {
+        return !boundaryReaders.contains(block->findAncestorOpInBlock(*use.getOwner()));
+    };
+
     // Replace live columns with filtered versions
     for (size_t i {0}; mlir::Value liveCol : liveColumns) {
-        liveCol.replaceAllUsesExcept(pushed.getResult(i++), boundaryReaders);
+        liveCol.replaceUsesWithIf(pushed.getResult(i++), readPastTheBoundary);
     }
 
     // Remove original filter
@@ -308,7 +314,7 @@ bool computesAheadOf(Value conjunct, Value lowerMask, const llvm::SmallPtrSetImp
             return false;
         }
 
-        llvm::append_range(pending, def->getOperands());
+        ::db::collectValuesRead(def, pending);
     }
 
     return true;

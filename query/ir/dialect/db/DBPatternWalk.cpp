@@ -1,5 +1,7 @@
 #include "DBPatternWalk.h"
 
+#include "IRConstantColumn.h"
+
 using namespace mlir;
 using namespace mlir::db;
 
@@ -39,7 +41,7 @@ bool raisesOnSomeRow(Value mask, const SeedPattern& pattern) {
             return true;
         }
 
-        llvm::append_range(pending, def->getOperands());
+        ::db::collectValuesRead(def, pending);
     }
 
     return false;
@@ -104,8 +106,10 @@ bool mlir::db::unwindsOverThePatternAlone(const PatternJunction& junction,
     }
 
     for (Operation* const patternOp : orderedOps) {
+        Block* const block = patternOp->getBlock();
         for (Operation* const user : patternOp->getUsers()) {
-            if (user != junction._op && !pattern._ops.contains(user)) {
+            Operation* const userInTheBlock = block->findAncestorOpInBlock(*user);
+            if (userInTheBlock != junction._op && !pattern._ops.contains(userInTheBlock)) {
                 return false;
             }
         }
@@ -160,7 +164,7 @@ void mlir::db::collectPatternInputs(Value value, const SeedPattern& pattern, llv
 
         Operation* const def = current.getDefiningOp();
         if (def && pattern._ops.contains(def) && computesPerRow(def)) {
-            llvm::append_range(worklist, def->getOperands());
+            ::db::collectValuesRead(def, worklist);
             continue;
         }
 
@@ -203,9 +207,13 @@ Operation* mlir::db::findPatternRoot(Value column) {
 void mlir::db::collectPatternOps(Operation* root, Operation* end, SeedPattern& pattern) {
     pattern._root = root;
 
+    llvm::SmallVector<Value> reads;
     for (Operation& op : llvm::make_range(Block::iterator(root), Block::iterator(end))) {
-        const bool readsThePattern = llvm::any_of(op.getOperands(), [&pattern](Value operand) {
-            Operation* const def = operand.getDefiningOp();
+        reads.clear();
+        ::db::collectValuesRead(&op, reads);
+
+        const bool readsThePattern = llvm::any_of(reads, [&pattern](Value read) {
+            Operation* const def = read.getDefiningOp();
             return def && pattern._ops.contains(def);
         });
 
@@ -470,15 +478,18 @@ Value PatternReplay::materialize(Value value) {
         }
 
         if (computing) {
-            bool operandsPending = false;
-            for (const Value operand : llvm::reverse(computing->getOperands())) {
-                if (!materialized.contains(operand)) {
-                    worklist.push_back(operand);
-                    operandsPending = true;
+            llvm::SmallVector<Value> reads;
+            ::db::collectValuesRead(computing, reads);
+
+            bool readsPending = false;
+            for (const Value read : llvm::reverse(reads)) {
+                if (!materialized.contains(read)) {
+                    worklist.push_back(read);
+                    readsPending = true;
                 }
             }
 
-            if (operandsPending) {
+            if (readsPending) {
                 continue;
             }
 
