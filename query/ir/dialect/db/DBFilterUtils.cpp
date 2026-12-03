@@ -152,7 +152,7 @@ bool mlir::db::keepsTheSourceRows(Operation& op) {
     ExplorePaths exploration = dyn_cast<ExplorePaths>(op);
     const bool walksEachSeed = exploration && !exploration.getDistinct();
 
-    return isa<FilterOp>(op) || walksEachSeed || isEdgeHop(&op) || computesPerRow(&op);
+    return isa<FilterOp>(op) || walksEachSeed || isEdgeHop(&op) || computesFromTheRow(&op);
 }
 
 bool mlir::db::rowsReachTheFilter(Operation* source, FilterOp filter, bool (*keepsTheRows)(Operation&)) {
