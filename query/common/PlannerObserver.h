@@ -21,7 +21,7 @@ public:
     virtual ~PlannerObserver();
 
     virtual void onPassStarted(const PlannerPass& pass);
-    virtual void onPassEnded(const PlannerPass& pass, std::chrono::nanoseconds duration, bool changedTheIR);
+    virtual void onPassEnded(const PlannerPass& pass, std::chrono::nanoseconds duration, bool changedTheIR, std::string_view moduleAfter);
 };
 
 }

@@ -25,6 +25,7 @@ set(cg_sources
   DBProgramGeneratorSubqueryExpressions.cpp
   DBProgramGeneratorWrites.cpp
   DBSystemProgramGenerator.cpp
+  PlannerReport.cpp
 )
 
 add_library(turing_db_ir_codegen_s STATIC ${cg_sources})
@@ -39,6 +40,7 @@ target_link_libraries(turing_db_ir_codegen_s
   turing_db_import_common_s
   turing_db_io_fs_s
   turing_vector_s
+  nlohmann_json::nlohmann_json
 )
 
 target_include_directories(turing_db_ir_codegen_s PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

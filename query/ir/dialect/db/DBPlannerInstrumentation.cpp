@@ -64,5 +64,5 @@ void DBPlannerInstrumentation::endPass(Operation* op) {
     ::db::ExplainReport::renderModule(op, _moduleAfter);
     const bool changedTheIR = _moduleAfter != _moduleBefore;
 
-    observer->onPassEnded(_pass, duration, changedTheIR);
+    observer->onPassEnded(_pass, duration, changedTheIR, _moduleAfter);
 }
