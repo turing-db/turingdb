@@ -13,6 +13,8 @@
 
 #include "ProcedureManager.h"
 
+#include "DBPasses.h"
+
 #include "StringRowSink.h"
 #include "TuringTest.h"
 
@@ -44,7 +46,7 @@ protected:
     void dbProgram(std::string_view query, std::string& program);
     void nlProgram(std::string_view query, std::string& program);
 
-    void runQuery(std::string_view query, StringRowSink& sink, bool forcesJoin = true);
+    void runQuery(std::string_view query, StringRowSink& sink, mlir::db::HashJoinMode mode = mlir::db::HashJoinMode::ALWAYS);
 
     void expectCount(std::string_view query, size_t expected);
     void expectRows(std::string_view query, const Rows& expected);
@@ -59,7 +61,7 @@ protected:
     void generate(std::string_view query,
                   const db::GraphView& view,
                   mlir::ModuleOp module,
-                  bool forcesJoin);
+                  mlir::db::HashJoinMode mode);
 
     void lower(const db::GraphView& view, mlir::ModuleOp module, mlir::ModuleOp nlModule);
 

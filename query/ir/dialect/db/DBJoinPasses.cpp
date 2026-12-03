@@ -233,12 +233,8 @@ std::optional<uint64_t> limitOverTheCut(const EqualityCross& match) {
 // which form to run: this is the v2 planner's verdict (ReadStmtGenerator::
 // shouldPlaceValueHashJoin), answered by the same CardinalityEstimation over the node
 // counts of each side's labels.
-bool prefersTheProduct(const EqualityCross& match, const DBPassContext& context) {
-    if (context._forcesHashJoin) {
-        return false;
-    } else if (!context._usesHashJoin) {
-        return true;
-    } else if (!context._estimation) {
+bool costsLessAsTheProduct(const EqualityCross& match, const DBPassContext& context) {
+    if (!context._estimation) {
         return false;
     }
 
@@ -254,6 +250,22 @@ bool prefersTheProduct(const EqualityCross& match, const DBPassContext& context)
     keySideLabels(match._right, leftFactorColumns, metadata, rightLabels);
 
     return estimation.shouldPreferCartesian(leftLabels, rightLabels, limitOverTheCut(match));
+}
+
+bool prefersTheProduct(const EqualityCross& match, const DBPassContext& context) {
+    switch (context._hashJoinMode) {
+        case HashJoinMode::ALWAYS:
+            return false;
+        break;
+        case HashJoinMode::NEVER:
+            return true;
+        break;
+        case HashJoinMode::COST_BASED:
+            return costsLessAsTheProduct(match, context);
+        break;
+    }
+
+    return false;
 }
 
 // Which way round the two sides go into the join, whose right factor is the built one. The
