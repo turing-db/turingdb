@@ -105,6 +105,7 @@ void DBPassPipeline::run(mlir::ModuleOp module, const mlir::db::DBPassContext& p
 
     mlir::LogicalResult result = mlir::failure();
     try {
+        const mlir::db::DBPlannerRemarkScope remarks(module.getContext(), passContext._observer, _instrumentation->getPass());
         result = _passManager.run(module);
     } catch (...) {
         _passContext = mlir::db::DBPassContext {};
