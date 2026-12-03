@@ -708,11 +708,6 @@ struct RerootPatternAtEdgeIDs : public impl::RerootPatternAtEdgeIDsBase<RerootPa
     }
 };
 
-// The estimate counts rows and edges read rather than time, and a walk off the written root
-// reads the nodes after its first hop out of their order, so a pattern moves off the root
-// the query wrote only when another start costs this much less
-constexpr double REROOT_GAIN_FACTOR = 1.3;
-
 // A pattern rooted at a scan up to the first op reading it that is not rebuilt with it, and
 // the walk out of the node making the fewest rows, scanned by the labels its filters ask for.
 // A walk crossing the other side of its junction in partway rebuilds the junction there.
@@ -888,7 +883,7 @@ bool matchJunctionJoins(const CheapestRoot& match,
             return false;
         }
 
-        joins._crossedRows = estimateUnwoundRows(unwind);
+        joins._crossedRows = estimateUnwoundRows(unwind, estimator.getCostModel());
     } else {
         return false;
     }
@@ -918,7 +913,7 @@ bool matchJunctionJoins(const CheapestRoot& match,
         return static_cast<bool>(conjunct.first.getDefiningOp<EqOp>());
     });
 
-    const bool usesHashJoin = context._hashJoinMode != HashJoinMode::NEVER;
+    const bool usesHashJoin = context._settings._hashJoinMode != HashJoinMode::NEVER;
 
     for (const auto& [conjunct, filter] : conjuncts) {
         JoinConjunct& join = joins._joins.emplace_back();
@@ -1051,7 +1046,7 @@ bool matchCheapestRoot(Operation* scan, const RowEstimator& estimator, const DBP
 
     const llvm::ArrayRef<WalkEvent> writtenWalk = joins ? crossedWritten : written;
 
-    double cheapest = estimateWalkCost(pattern, root, rootLabels, writtenWalk, joins, estimator) / REROOT_GAIN_FACTOR;
+    double cheapest = estimateWalkCost(pattern, root, rootLabels, writtenWalk, joins, estimator) / context._settings._costModel._rerootGainFactor;
     bool foundCheaper = false;
 
     const auto considerWalk = [&](Value candidate, ArrayAttr startLabels, llvm::ArrayRef<WalkEvent> events) {
@@ -1186,7 +1181,7 @@ struct RerootPatternAtCheapestNode : public impl::RerootPatternAtCheapestNodeBas
             return;
         }
 
-        const RowEstimator estimator(*_context->_estimation);
+        const RowEstimator estimator(*_context->_estimation, _context->_settings._costModel);
 
         const DBPassContext& context = *_context;
         runWorklist<ScanNodes, ScanNodesByLabel>(getOperation(), [&estimator, &context](Operation* op, mlir::RewriterBase& rewriter) {

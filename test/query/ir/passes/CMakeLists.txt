@@ -220,6 +220,8 @@ add_ir_tests(test_query_ir_stage_filter_conjuncts StageFilterConjunctsTest.cpp)
 
 add_ir_tests(test_query_ir_stage_filter_conjuncts_cypher StageFilterConjunctsCypherTest.cpp)
 
+add_ir_tests(test_query_ir_cost_model_settings CostModelSettingsTest.cpp)
+
 add_ir_tests(test_query_ir_push_down_label_and_type_tests PushDownLabelAndTypeTestsTest.cpp)
 
 add_ir_tests(test_query_ir_push_down_label_and_type_tests_cypher PushDownLabelAndTypeTestsCypherTest.cpp)
@@ -237,3 +239,5 @@ add_ir_tests(test_query_ir_hoist_repeated_region_invariant_ops HoistRepeatedRegi
 add_ir_tests(test_query_ir_container_index_speculatability ContainerIndexSpeculatabilityTest.cpp)
 
 add_ir_tests(test_query_ir_row_estimator_temporary RowEstimatorTemporaryTest.cpp)
+
+add_ir_tests(test_query_ir_stage_planner_temporary StagePlannerTemporaryTest.cpp)

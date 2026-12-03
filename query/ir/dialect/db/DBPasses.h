@@ -2,6 +2,7 @@
 
 #include "mlir/Pass/Pass.h"
 
+#include "DBCostModelSettings.h"
 #include "DBDialect.h"
 
 namespace db {
@@ -22,14 +23,21 @@ enum class HashJoinMode {
     NEVER,
 };
 
+// The choices a developer makes for a run of the planner, as opposed to the facts the engine
+// supplies. ALWAYS fuses every match whatever it estimates, and NEVER fuses none, with a graph
+// or without.
+struct PlannerSettings {
+    HashJoinMode _hashJoinMode {HashJoinMode::COST_BASED};
+    CostModelSettings _costModel;
+};
+
 // What a pass reads from outside the IR. _estimation answers the graph's counts; with none,
 // COST_BASED fuse_hash_join fuses every match and stage_filter_conjuncts splits no filter.
-// ALWAYS fuses every match whatever it estimates, and NEVER fuses none, with a graph or without.
 // _hasPendingWrites tells count_from_metadata that the query sees writes the graph's counts leave out.
 struct DBPassContext {
     const ::db::CardinalityEstimation* _estimation {nullptr};
-    HashJoinMode _hashJoinMode {HashJoinMode::COST_BASED};
     bool _hasPendingWrites {false};
+    PlannerSettings _settings;
 };
 
 std::unique_ptr<Pass> createFuseScanEdgesByEndpointLabel(const DBPassContext* context);
