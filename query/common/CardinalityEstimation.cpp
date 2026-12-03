@@ -1,6 +1,6 @@
 #include "CardinalityEstimation.h"
 
-#include "reader/GraphReader.h"
+#include "versioning/CommitStatistics.h"
 
 using namespace db;
 
@@ -40,22 +40,13 @@ size_t CardinalityEstimation::estimateNodeCount(const LabelSet& labelset) const 
         return count;
     }
 
-    GraphReader reader(_graphView);
-    if (labelset.empty()) {
-        return reader.getNodeCount();
-    }
-    return reader.getNodeCountMatchingLabelset(labelset.handle());
+    CommitStatistics& statistics = _graphView.statistics();
+
+    return statistics.countNodes(_graphView.dataparts(), _graphView.tombstones(), labelset.handle());
 }
 
 size_t CardinalityEstimation::estimateEdgeCount() const {
-    size_t count = 0;
-    if (findEdgeOverride(LabelSet {}, std::nullopt, LabelSet {}, count)) {
-        return count;
-    }
-
-    GraphReader reader(_graphView);
-
-    return reader.getEdgeCount();
+    return estimateEdgeCount(LabelSet {}, LabelSet {});
 }
 
 size_t CardinalityEstimation::estimateEdgeCount(const LabelSet& source, const LabelSet& target) const {
@@ -64,9 +55,9 @@ size_t CardinalityEstimation::estimateEdgeCount(const LabelSet& source, const La
         return count;
     }
 
-    GraphReader reader(_graphView);
+    CommitStatistics& statistics = _graphView.statistics();
 
-    return reader.getEdgeCount(source.handle(), target.handle());
+    return statistics.countEdges(_graphView.dataparts(), _graphView.tombstones(), source.handle(), target.handle());
 }
 
 size_t CardinalityEstimation::estimateEdgeCount(const LabelSet& source, EdgeTypeID edgeType, const LabelSet& target) const {
@@ -75,17 +66,17 @@ size_t CardinalityEstimation::estimateEdgeCount(const LabelSet& source, EdgeType
         return count;
     }
 
-    GraphReader reader(_graphView);
+    CommitStatistics& statistics = _graphView.statistics();
 
-    return reader.getEdgeCount(source.handle(), edgeType, target.handle());
+    return statistics.countEdges(_graphView.dataparts(), _graphView.tombstones(), source.handle(), edgeType, target.handle());
 }
 
 size_t CardinalityEstimation::estimateDegreeProducts(const LabelSet& labels,
                                                      const DegreeSelection& first,
                                                      const DegreeSelection& second) const {
-    GraphReader reader(_graphView);
+    CommitStatistics& statistics = _graphView.statistics();
 
-    return reader.sumDegreeProducts(labels.handle(), first, second);
+    return statistics.sumDegreeProducts(_graphView.dataparts(), _graphView.tombstones(), labels.handle(), first, second);
 }
 
 size_t CardinalityEstimation::estimateOutEdgeCount(const LabelSet& labelset) const {
@@ -94,9 +85,9 @@ size_t CardinalityEstimation::estimateOutEdgeCount(const LabelSet& labelset) con
         return count;
     }
 
-    GraphReader reader(_graphView);
+    CommitStatistics& statistics = _graphView.statistics();
 
-    return reader.getOutEdgeCountMatchingLabelset(labelset.handle());
+    return statistics.countOutEdges(_graphView.dataparts(), _graphView.tombstones(), labelset.handle());
 }
 
 size_t CardinalityEstimation::estimateInEdgeCount(const LabelSet& labelset) const {
@@ -105,9 +96,9 @@ size_t CardinalityEstimation::estimateInEdgeCount(const LabelSet& labelset) cons
         return count;
     }
 
-    GraphReader reader(_graphView);
+    CommitStatistics& statistics = _graphView.statistics();
 
-    return reader.getInEdgeCountMatchingLabelset(labelset.handle());
+    return statistics.countInEdges(_graphView.dataparts(), _graphView.tombstones(), labelset.handle());
 }
 
 bool CardinalityEstimation::isOverridden(const LabelSet& labels) const {

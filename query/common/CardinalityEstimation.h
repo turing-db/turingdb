@@ -32,8 +32,7 @@ public:
     // @p first selects times their degree in the edges @p second selects.
     size_t estimateDegreeProducts(const LabelSet& labels, const DegreeSelection& first, const DegreeSelection& second) const;
 
-    // The edges a scan of the out-edge (in-edge) index walks under a label set: those of the
-    // nodes matching it, deleted ones included.
+    // The edges from (to) a node carrying every label of @p labelset, deleted ones left out.
     size_t estimateOutEdgeCount(const LabelSet& labelset) const;
     size_t estimateInEdgeCount(const LabelSet& labelset) const;
 
