@@ -60,7 +60,8 @@ public:
      */
     ListView insert(std::span<const ListItemVariant> elements);
 
-    /// As @ref insert, for elements whose payloads already live in this container's buffers
+    /// As @ref insert, leaving the payloads where the elements view them: the view returned
+    /// is valid for as long as they are, which this container's own buffers are
     ListView insertOwned(std::span<const ListItemVariant> elements);
 
     /// Stores an already-owned view, as returned by @ref insert, as the next value

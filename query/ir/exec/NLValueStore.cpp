@@ -97,6 +97,12 @@ CellView NLValueStore::ownCell(ListBuffer<>::ListItemVariant& item) {
     return getLists().insert(std::span<const ListBuffer<>::ListItemVariant> {&item, 1}).front();
 }
 
+CellView NLValueStore::cellOf(const ListBuffer<>::ListItemVariant& item) {
+    _valueCount++;
+
+    return getLists().insertOwned(std::span<const ListBuffer<>::ListItemVariant> {&item, 1}).front();
+}
+
 void NLValueStore::ownColumnRows(Column* column, size_t firstRow) {
     dispatchViewColumn(column, Overloaded {
         [&]<typename ElementType>(const ColumnConst<ElementType>*) {
