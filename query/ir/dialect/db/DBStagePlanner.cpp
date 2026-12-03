@@ -51,6 +51,12 @@ bool DBStagePlanner::plan(FilterOp filter, llvm::function_ref<double(Value)> sel
     return true;
 }
 
+void DBStagePlanner::getWeighedConjuncts(llvm::SmallVectorImpl<Value>& conjuncts) const {
+    for (const RankedConjunct& conjunct : _conjuncts) {
+        conjuncts.push_back(conjunct._value);
+    }
+}
+
 // The conjuncts of @param mask, left to right, and the `and`s joining them. An `and` with a reader
 // besides the filter is computed on every row whatever the filter keeps, so it is one conjunct.
 void DBStagePlanner::collectConjunction(Value mask) {

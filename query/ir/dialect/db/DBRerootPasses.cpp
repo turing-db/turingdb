@@ -1,7 +1,11 @@
 #include "DBPasses.h"
 
+#include <math.h>
+#include <stdint.h>
+
 #include <algorithm>
 #include <memory>
+#include <string>
 
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/IRMapping.h"
@@ -14,6 +18,8 @@
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/FormatVariadic.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include "DBColumnElement.h"
 #include "DBOps.h"
@@ -725,6 +731,8 @@ struct CheapestRoot {
     ArrayAttr _labels;
     llvm::SmallVector<WalkEvent> _events;
     JunctionJoins _joins;
+    WalkEstimate _written;
+    WalkEstimate _cheapest;
     bool _crossesJunction {false};
     bool _weighed {false};
 };
@@ -1053,15 +1061,15 @@ bool matchCheapestRoot(Operation* scan, const RowEstimator& estimator, const DBP
 
     const llvm::ArrayRef<WalkEvent> writtenWalk = joins ? crossedWritten : written;
 
-    double cheapest = estimateWalkCost(pattern, root, rootLabels, writtenWalk, joins, estimator) / REROOT_GAIN_FACTOR;
-    bool foundCheaper = false;
+    estimateWalk(pattern, root, rootLabels, writtenWalk, joins, estimator, match._written);
 
     const auto considerWalk = [&](Value candidate, ArrayAttr startLabels, llvm::ArrayRef<WalkEvent> events) {
-        const double cost = estimateWalkCost(pattern, candidate, startLabels, events, joins, estimator);
-        if (cost < cheapest) {
-            cheapest = cost;
-            foundCheaper = true;
+        WalkEstimate estimate;
+        estimateWalk(pattern, candidate, startLabels, events, joins, estimator, estimate);
 
+        const bool isCheapest = !match._start || estimate._cost < match._cheapest._cost;
+        if (isCheapest) {
+            match._cheapest = estimate;
             match._start = candidate;
             match._labels = startLabels;
             match._events.assign(events.begin(), events.end());
@@ -1112,6 +1120,7 @@ bool matchCheapestRoot(Operation* scan, const RowEstimator& estimator, const DBP
         }
     }
 
+    const bool foundCheaper = match._start && match._cheapest._cost < match._written._cost / REROOT_GAIN_FACTOR;
     if (foundCheaper && joins) {
         settleCross(match);
     }
@@ -1175,6 +1184,20 @@ void rerootAtCheapestNode(CheapestRoot& match, mlir::RewriterBase& rewriter) {
     }
 }
 
+void appendWalkEstimate(ArrayAttr startLabels, const WalkEstimate& estimate, std::string& text) {
+    appendLabels(startLabels, text);
+    text += ": ";
+    appendCount(estimate._startRows, "row", text);
+
+    llvm::raw_string_ostream stream(text);
+    stream << llvm::formatv(", cost {0:N}", static_cast<uint64_t>(llround(estimate._cost)));
+}
+
+ArrayAttr getWrittenStartLabels(const CheapestRoot& match) {
+    ScanNodesByLabel rootScan = dyn_cast<ScanNodesByLabel>(match._pattern._root);
+    return rootScan ? rootScan.getLabels() : ArrayAttr();
+}
+
 struct RerootPatternAtCheapestNode : public impl::RerootPatternAtCheapestNodeBase<RerootPatternAtCheapestNode> {
     RerootPatternAtCheapestNode() {}
 
@@ -1214,9 +1237,21 @@ private:
         remark::detail::InFlightRemark rerooted = remarkPassed(*this, match._pattern._root, "Rerooted");
         rerooted << remark::reason("the walk is estimated cheaper from another node of the pattern");
 
+        if (!rerooted) {
+            return;
+        }
+
         if (match._labels) {
             rerooted << remark::detail::Remark::Arg("StartLabels", Attribute(match._labels));
         }
+
+        std::string estimate = "started at ";
+        appendWalkEstimate(match._labels, match._cheapest, estimate);
+        estimate += ", against ";
+        appendWalkEstimate(getWrittenStartLabels(match), match._written, estimate);
+        estimate += " as written";
+
+        rerooted << remark::detail::Remark::Arg(REMARK_ESTIMATE_KEY, estimate);
     }
 
     // Once the worklist rewrites nothing, every pattern it weighed is rooted at its cheapest node
@@ -1232,9 +1267,30 @@ private:
             CheapestRoot match;
             const bool foundCheaper = matchCheapestRoot(scan, estimator, context, match);
             if (match._weighed && !foundCheaper) {
-                remarkMissed(*this, scan, "KeptRoot") << remark::reason("no node of the pattern is cheaper to start the walk from");
+                reportKeptRoot(scan, match);
             }
         }
+    }
+
+    void reportKeptRoot(Operation* scan, const CheapestRoot& match) {
+        remark::detail::InFlightRemark kept = remarkMissed(*this, scan, "KeptRoot");
+        kept << remark::reason("no node of the pattern makes the walk {0:F1} times cheaper to start from", REROOT_GAIN_FACTOR);
+
+        if (!kept) {
+            return;
+        }
+
+        std::string estimate = "started at ";
+        appendWalkEstimate(getWrittenStartLabels(match), match._written, estimate);
+
+        const bool startsElsewhere = match._start && match._start != scan->getResult(0);
+        if (startsElsewhere) {
+            estimate += ", against ";
+            appendWalkEstimate(match._labels, match._cheapest, estimate);
+            estimate += " at the cheapest start";
+        }
+
+        kept << remark::detail::Remark::Arg(REMARK_ESTIMATE_KEY, estimate);
     }
 };
 

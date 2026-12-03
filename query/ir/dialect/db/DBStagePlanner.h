@@ -49,6 +49,8 @@ public:
     // @param selectivityOf gives the share of the rows it tests a predicate keeps
     bool plan(FilterOp filter, llvm::function_ref<double(Value)> selectivityOf, FilterStages& stages);
 
+    void getWeighedConjuncts(llvm::SmallVectorImpl<Value>& conjuncts) const;
+
 private:
     struct RankedConjunct {
         Value _value;
