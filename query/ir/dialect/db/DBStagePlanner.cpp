@@ -302,6 +302,19 @@ void DBStagePlanner::fillStages(FilterOp filter, FilterStages& stages) {
 double DBStagePlanner::rowCostOf(Operation* op) {
     if (::db::yieldsConstantColumn(op->getResult(0), _constantColumns)) {
         return 0;
+    }
+
+    double cost = 0;
+    op->walk([this, &cost](Operation* nested) {
+        cost += ownRowCostOf(nested);
+    });
+
+    return cost;
+}
+
+double DBStagePlanner::ownRowCostOf(Operation* op) {
+    if (op->getNumResults() == 0 || ::db::yieldsConstantColumn(op->getResult(0), _constantColumns)) {
+        return 0;
     } else if (RowCostOpInterface costed = dyn_cast<RowCostOpInterface>(op)) {
         return costed.getRowCost();
     }

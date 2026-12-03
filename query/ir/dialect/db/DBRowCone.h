@@ -24,10 +24,18 @@ bool raisesOnSomeRows(Operation* op);
 // deduplicated before it yields the same set after it.
 bool isRowWiseOp(Operation* op);
 
-// A row-wise op a re-rooted pattern recomputes over its new rows rather than carrying
+// An op computing one value per row from that row's columns, named op by op.
+// computesFromTheRow takes every op that does.
 bool computesPerRow(Operation* op);
 
+// An op computing a value from the row alone. An op with a body, such as a CASE, a coalesce
+// or a list comprehension, is one when every op its body holds is one.
 bool computesFromTheRow(Operation* op);
+
+// An op running a body once per element of a list, or holding one. Its cost per row grows with
+// the list, which the stage planner's row costs do not count, so push_down_filters and
+// merge_filters leave it on the rows it was written on.
+bool repeatsABodyPerElement(Operation* op);
 
 // Gathers the mask's compute cone, the ops @param joinsTheCone accepts, and the external
 // columns feeding it. Valid even when the cone spans blocks.

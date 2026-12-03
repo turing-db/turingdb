@@ -693,6 +693,56 @@ TEST_F(PushDownFilterTest, sinksAPredicateOverAColumnCarriedThroughTheHop) {
     EXPECT_EQ(limit->getOperand(0).getDefiningOp(), secondHop.getOperation());
 }
 
+// MATCH (p)-->(f)-[*0..1]->(l) WHERE CASE WHEN f:Founder THEN f.age > 3 ELSE false END RETURN l,
+// with the constants the branches read defined after the walk, outside the CASE
+const char* const hopPredicateHoldingACase = R"mlir(
+func.func @main() {
+  %p = db.scan_nodes() : !db.column<!storage.node_id>
+  %s, %e, %et, %f = db.get_out_edges(%p, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %wf, %l, %path = db.explore_paths(%f, {}) forward hops 0 to 1 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)
+  %three = db.constant(3 : i64)
+  %no = db.constant(false)
+  %labels = db.get_node_label_set(%wf) : (!db.column<!storage.node_id>) -> !db.column<!storage.labelset_id>
+  %founder = db.check_label_constraint(%labels, ["Founder"]) {nullable} : (!db.column<!storage.labelset_id>) -> !db.column<!storage.bool>
+  %case = db.lazy_case({%wf, %founder}) {
+  ^bb0(%fIn: !db.column<!storage.node_id>, %founderIn: !db.column<!storage.bool>):
+    db.case_yield %founderIn : !db.column<!storage.bool>
+  }, {
+  ^bb0(%fIn: !db.column<!storage.node_id>, %founderIn: !db.column<!storage.bool>):
+    %age = db.get_node_properties(%fIn, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %older = db.gt %age, %three : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
+    db.case_yield %older : !db.column<!storage.bool>
+  }, {
+  ^bb0(%fIn: !db.column<!storage.node_id>, %founderIn: !db.column<!storage.bool>):
+    db.case_yield %no : !db.column<i1>
+  } : (!db.column<!storage.node_id>, !db.column<!storage.bool>) -> !db.column<!storage.nullable<i1>>
+  %lf = db.filter(%case, {%l}) : (!db.column<!storage.nullable<i1>>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%lf) : !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// The CASE computes from f alone and raises on no row, so it runs on the hop's rows like any
+// other comparison, with the constants its branches read
+TEST_F(PushDownFilterTest, sinksAPredicateHoldingACase) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(hopPredicateHoldingACase);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPushDown(*module));
+    ASSERT_TRUE(mlir::succeeded(mlir::verify(*module)));
+
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+    mlir::db::FilterOp filter = filters.front();
+
+    llvm::SmallVector<mlir::db::ExplorePaths> walks = collect<mlir::db::ExplorePaths>(*module);
+    ASSERT_EQ(walks.size(), 1u);
+    mlir::db::ExplorePaths walk = walks.front();
+
+    EXPECT_TRUE(filter.getOperation()->isBeforeInBlock(walk.getOperation()));
+    EXPECT_EQ(walk->getOperand(0).getDefiningOp(), filter.getOperation());
+    EXPECT_TRUE(filter.getMask().getDefiningOp<mlir::db::LazyCase>());
+}
+
 // MATCH (a)-->(t)-->(f)-[*0..40]->(l) WHERE l.depart < a.limit RETURN l: the walk binds l
 const char* const walkEndPredicateOverACarriedColumn = R"mlir(
 func.func @main() {
@@ -721,5 +771,92 @@ TEST_F(PushDownFilterTest, leavesAPredicateOverTheWalksEndAfterTheWalk) {
     llvm::SmallVector<mlir::db::ExplorePaths> walks = collect<mlir::db::ExplorePaths>(*module);
     ASSERT_EQ(walks.size(), 1u);
 
+    EXPECT_TRUE(walks.front().getOperation()->isBeforeInBlock(filters.front().getOperation()));
+}
+
+// MATCH (p)-->(f) WITH f, any(y IN [1, 3] WHERE y < f.rank) AS ok MATCH (f)-[*0..1]->(l)
+// WHERE f.age > 3 RETURN l, ok, with the predicate's body reading f from above it
+const char* const walkCarryingAPredicateReadingTheHop = R"mlir(
+func.func @main() {
+  %p = db.scan_nodes() : !db.column<!storage.node_id>
+  %s, %e, %et, %f = db.get_out_edges(%p, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %ys = db.constant([1, 3])
+  %ok = db.list_predicate(%ys, {}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
+    %rank = db.get_node_properties(%f, "rank") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %below = db.lt %y, %rank : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
+  %wf, %l, %path, %wok = db.explore_paths(%f, {%ok}) forward hops 0 to 1 : (!db.column<!storage.node_id>, !db.column<!storage.bool>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>, !db.column<!storage.bool>)
+  %three = db.constant(3 : i64)
+  %age = db.get_node_properties(%wf, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %older = db.gt %age, %three : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
+  %lf, %okf = db.filter(%older, {%l, %wok}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.bool>) -> (!db.column<!storage.node_id>, !db.column<!storage.bool>)
+  db.output(%lf, %okf) : !db.column<!storage.node_id>, !db.column<!storage.bool>
+  return
+}
+)mlir";
+
+// The filter lands on the hop's rows, ahead of the predicate, which then reads f on the rows it
+// keeps rather than on every row of the hop
+TEST_F(PushDownFilterTest, feedsTheSunkFilterToABodyReadingTheHopFromAbove) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(walkCarryingAPredicateReadingTheHop);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPushDown(*module));
+    ASSERT_TRUE(mlir::succeeded(mlir::verify(*module)));
+
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+    mlir::Operation* const filterOp = filters.front().getOperation();
+
+    llvm::SmallVector<mlir::db::ListPredicate> predicates = collect<mlir::db::ListPredicate>(*module);
+    ASSERT_EQ(predicates.size(), 1u);
+    EXPECT_TRUE(filterOp->isBeforeInBlock(predicates.front().getOperation()));
+
+    llvm::SmallVector<mlir::db::GetNodeProperties> ranks;
+    for (mlir::db::GetNodeProperties read : collect<mlir::db::GetNodeProperties>(*module)) {
+        if (read.getProperty() == "rank") {
+            ranks.push_back(read);
+        }
+    }
+
+    ASSERT_EQ(ranks.size(), 1u);
+    EXPECT_EQ(ranks.front().getInputNodes().getDefiningOp(), filterOp);
+}
+
+// MATCH (p)-->(f)-[*0..1]->(l) WHERE any(y IN range(1, 50000) WHERE y < f.rank) RETURN l
+const char* const walkEndPredicateRepeatingABody = R"mlir(
+func.func @main() {
+  %p = db.scan_nodes() : !db.column<!storage.node_id>
+  %s, %e, %et, %f = db.get_out_edges(%p, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %wf, %l, %path = db.explore_paths(%f, {}) forward hops 0 to 1 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)
+  %one = db.constant(1 : i64)
+  %many = db.constant(50000 : i64)
+  %ys = db.range(%one, %many) : (!db.column<i64>, !db.column<i64>) -> !db.column<!storage.list<i64>>
+  %ok = db.list_predicate(%ys, {%wf}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>, %fIn: !db.column<!storage.node_id>):
+    %rank = db.get_node_properties(%fIn, "rank") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %below = db.lt %y, %rank : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
+  %lf = db.filter(%ok, {%l}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%lf) : !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// The predicate runs its body once per element of each row, a cost the stage planner does not
+// count, so it stays on the rows it was written on
+TEST_F(PushDownFilterTest, leavesAPredicateRepeatingABodyWhereItIsWritten) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(walkEndPredicateRepeatingABody);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPushDown(*module));
+    ASSERT_TRUE(mlir::succeeded(mlir::verify(*module)));
+
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+
+    llvm::SmallVector<mlir::db::ExplorePaths> walks = collect<mlir::db::ExplorePaths>(*module);
+    ASSERT_EQ(walks.size(), 1u);
     EXPECT_TRUE(walks.front().getOperation()->isBeforeInBlock(filters.front().getOperation()));
 }

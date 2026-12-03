@@ -8,12 +8,29 @@ using namespace mlir::db;
 
 namespace {
 
-// One suspended operand loop of the cone walk: the op whose operands are being
-// visited, and how many of them are done.
+// One suspended read loop of the cone walk: the op whose reads are being visited, and how
+// many of them are done. An op with a body also reads what the body reads from above it.
 struct ConeFrame {
     Operation* _op {nullptr};
-    unsigned _nextOperand {0};
+    unsigned _nextRead {0};
+    llvm::SmallVector<Value, 0> _bodyOpReads;
 };
+
+void pushConeFrame(Operation* op, llvm::SmallVectorImpl<ConeFrame>& stack) {
+    ConeFrame& frame = stack.emplace_back();
+    frame._op = op;
+
+    if (op->getNumRegions() != 0) {
+        ::db::collectValuesRead(op, frame._bodyOpReads);
+    }
+}
+
+bool isRowComputation(Operation* op) {
+    const bool computesAValue = op->hasTrait<OpTrait::ConstantLike>()
+                                || op->hasTrait<OpTrait::ConstantThroughOperands>();
+
+    return computesAValue || computesPerRow(op) || isa<Range, MakeList, MakeMap, ListSlice>(op);
+}
 
 }
 
@@ -42,14 +59,27 @@ bool mlir::db::computesPerRow(Operation* op) {
 }
 
 bool mlir::db::computesFromTheRow(Operation* op) {
-    if (op->getNumRegions() != 0) {
+    if (!isRowComputation(op)) {
         return false;
+    } else if (op->getNumRegions() == 0) {
+        return true;
     }
 
-    const bool computesAValue = op->hasTrait<OpTrait::ConstantLike>()
-                                || op->hasTrait<OpTrait::ConstantThroughOperands>();
+    const WalkResult walked = op->walk([](Operation* nested) {
+        const bool computesInTheBody = nested->hasTrait<OpTrait::IsTerminator>() || isRowComputation(nested);
+        return computesInTheBody ? WalkResult::advance() : WalkResult::interrupt();
+    });
 
-    return computesAValue || computesPerRow(op) || isa<Range, MakeList, MakeMap, ListSlice>(op);
+    return !walked.wasInterrupted();
+}
+
+bool mlir::db::repeatsABodyPerElement(Operation* op) {
+    const WalkResult walked = op->walk([](Operation* nested) {
+        const bool perElement = isa<ListComprehension, ListPredicate, Reduce, AllReduce>(nested);
+        return perElement ? WalkResult::interrupt() : WalkResult::advance();
+    });
+
+    return walked.wasInterrupted();
 }
 
 void mlir::db::collectRowCone(llvm::ArrayRef<Value> roots, Block* block, MaskCone& cone) {
@@ -80,18 +110,21 @@ void mlir::db::collectConePostOrder(Value mask,
         return;
     }
 
-    llvm::SmallVector<ConeFrame> stack {ConeFrame {maskDef, 0}};
+    llvm::SmallVector<ConeFrame> stack;
+    pushConeFrame(maskDef, stack);
     while (!stack.empty()) {
         ConeFrame& frame = stack.back();
+        const ValueRange reads = frame._op->getNumRegions() == 0 ? ValueRange(frame._op->getOperands())
+                                                                 : ValueRange(frame._bodyOpReads);
 
-        if (frame._nextOperand == frame._op->getNumOperands()) {
+        if (frame._nextRead == reads.size()) {
             cone._ops.push_back(frame._op);
             stack.pop_back();
             continue;
         }
 
-        const Value operand = frame._op->getOperand(frame._nextOperand);
-        frame._nextOperand++;
+        const Value operand = reads[frame._nextRead];
+        frame._nextRead++;
 
         Operation* const operandDef = operand.getDefiningOp();
         if (!operandDef || !joinsTheCone(operandDef)) {
@@ -104,7 +137,7 @@ void mlir::db::collectConePostOrder(Value mask,
         // chain is singly-used throughout and never touches the set at all.
         const bool reachableOnce = operandDef->getNumResults() == 1 && operand.hasOneUse();
         if (reachableOnce || visited.insert(operandDef).second) {
-            stack.push_back(ConeFrame {operandDef, 0});
+            pushConeFrame(operandDef, stack);
         }
     }
 }

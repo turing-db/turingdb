@@ -105,6 +105,7 @@ private:
     void chooseStageStarts(size_t columnCount);
     void fillStages(FilterOp filter, FilterStages& stages);
     double rowCostOf(Operation* op);
+    double ownRowCostOf(Operation* op);
 
     llvm::ArrayRef<Operation*> getCone(const RankedConjunct& conjunct) const;
 
