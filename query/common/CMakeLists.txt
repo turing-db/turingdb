@@ -2,6 +2,7 @@
 set(common_sources
     CompilerException.cpp
     CardinalityEstimation.cpp
+    CardinalityOverrides.cpp
     ExplainRequest.cpp
     ParameterMap.cpp
     ParameterValue.cpp
