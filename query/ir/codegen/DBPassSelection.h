@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <span>
 #include <vector>
 
 namespace db {
@@ -15,6 +16,9 @@ public:
 
     bool selectsEveryPass() const;
     bool isSelected(size_t position) const;
+
+    std::span<const size_t> getDisabledPositions() const { return _disabledPositions; }
+    size_t getBisectLimit() const { return _bisectLimit; }
 
 private:
     std::vector<size_t> _disabledPositions;

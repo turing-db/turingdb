@@ -28,6 +28,7 @@
 #include "DBLowering.h"
 #include "DBPassPipeline.h"
 #include "DBPasses.h"
+#include "DBPlannerSettingNames.h"
 #include "DBProgramGenerator.h"
 #include "NLDialect.h"
 #include "PlannerReport.h"
@@ -201,12 +202,15 @@ TEST_F(PlannerReportTest, reportsTheSettingsTheRunUsed) {
     nlohmann::ordered_json json;
     mlir::db::DBPassContext passContext {._hasPendingWrites = true};
     passContext._settings._hashJoinMode = mlir::db::HashJoinMode::NEVER;
+    passContext._settings._costModel._rerootGainFactor = 2.0;
     plan("MATCH (n:Person)-->(m) RETURN m", passContext, json);
 
     const nlohmann::ordered_json& settings = json["settings"];
     EXPECT_EQ(settings["has_estimation"], true);
     EXPECT_EQ(settings["has_pending_writes"], true);
     EXPECT_EQ(settings["hash_join_mode"], "never");
+    EXPECT_EQ(settings["cost_model"]["reroot_gain_factor"], 2.0);
+    EXPECT_EQ(settings["cost_model"].size(), mlir::db::PlannerSettingNames::getCostModelFields().size());
 }
 
 int main(int argc, char** argv) {

@@ -27,6 +27,9 @@ public:
         };
     };
 
+    using NodeCounts = std::unordered_map<LabelSet, size_t>;
+    using EdgeCounts = std::unordered_map<EdgeKey, size_t, EdgeKey::Hash>;
+
     CardinalityOverrides();
     ~CardinalityOverrides();
 
@@ -42,9 +45,12 @@ public:
 
     bool namesLabelSet(const LabelSet& labels) const;
 
+    const NodeCounts& getNodeCounts() const { return _nodeCounts; }
+    const EdgeCounts& getEdgeCounts() const { return _edgeCounts; }
+
 private:
-    std::unordered_map<LabelSet, size_t> _nodeCounts;
-    std::unordered_map<EdgeKey, size_t, EdgeKey::Hash> _edgeCounts;
+    NodeCounts _nodeCounts;
+    EdgeCounts _edgeCounts;
     std::unordered_map<LabelSet, size_t> _outIndexedEdgeCounts;
     std::unordered_map<LabelSet, size_t> _inIndexedEdgeCounts;
 };

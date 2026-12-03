@@ -28,3 +28,15 @@ add_shell_test(test_tools_shell_parameter ShellParameterTest.cpp)
 add_turing_test(test_tools_turingdb_version TuringDBVersionTest.cpp)
 add_dependencies(test_tools_turingdb_version turingdb)
 target_compile_definitions(test_tools_turingdb_version PRIVATE TURINGDB_BINARY="$<TARGET_FILE:turingdb>")
+
+add_turing_test(test_tools_turingdb_plan PlanToolTest.cpp)
+target_sources(test_tools_turingdb_plan PRIVATE
+    ${CMAKE_SOURCE_DIR}/tools/turingdb-plan/PlanTool.cpp
+    ${CMAKE_SOURCE_DIR}/tools/turingdb-plan/PlanOverridesReader.cpp)
+target_include_directories(test_tools_turingdb_plan PRIVATE ${CMAKE_SOURCE_DIR}/tools/turingdb-plan)
+
+add_turing_test(test_tools_turingdb_plan_cost_setting PlanToolCostSettingTest.cpp)
+target_sources(test_tools_turingdb_plan_cost_setting PRIVATE
+    ${CMAKE_SOURCE_DIR}/tools/turingdb-plan/PlanTool.cpp
+    ${CMAKE_SOURCE_DIR}/tools/turingdb-plan/PlanOverridesReader.cpp)
+target_include_directories(test_tools_turingdb_plan_cost_setting PRIVATE ${CMAKE_SOURCE_DIR}/tools/turingdb-plan)
