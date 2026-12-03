@@ -80,9 +80,9 @@ protected:
         return triggered;
     }
 
-    // Every op of kind @tparam Op runs after the last hop of its block, or none does
+    // Every op of kind @tparam Op runs after the last hop of its block
     template <typename Op>
-    void expectAfterEveryHop(std::string_view query, bool afterEveryHop = true) {
+    void expectAfterEveryHop(std::string_view query) {
         mlir::OwningOpRef<mlir::ModuleOp> module;
         dbModule(query, module);
 
@@ -104,7 +104,7 @@ protected:
         render(module.get(), program);
 
         EXPECT_GT(ops, 0u) << query << "\n" << program;
-        EXPECT_EQ(opsAfterEveryHop, afterEveryHop ? ops : 0) << query << "\n" << program;
+        EXPECT_EQ(opsAfterEveryHop, ops) << query << "\n" << program;
     }
 };
 
@@ -148,15 +148,15 @@ TEST_F(FilterMigrationTest, testsTwoConjunctsAfterASparseHop) {
     expectCount(query, countSeededTriggers());
 }
 
-// The estimate does not count the elements a list predicate runs its body over, so it stays on
-// the rows it was written on
-TEST_F(FilterMigrationTest, keepsAListPredicateOnItsRows) {
+// A list predicate runs its body once per element of its list, which the row costs count, so
+// it moves as any other conjunct
+TEST_F(FilterMigrationTest, testsAListPredicateAfterASparseHop) {
     addEvents();
 
     const std::string_view query = "MATCH (a:Event)-[:PRECEDES]->(b:Event) WHERE a.x IN [3, 7, 11, 15, 19] "
                                    "WITH a, b WHERE none(x IN [a] WHERE x = b) "
                                    "MATCH (b)-[:TRIGGERS]->(t:Event) RETURN count(*)";
-    expectAfterEveryHop<mlir::db::ListPredicate>(query, false);
+    expectAfterEveryHop<mlir::db::ListPredicate>(query);
     expectCount(query, countSeededTriggers());
 }
 

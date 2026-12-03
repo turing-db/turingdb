@@ -73,14 +73,6 @@ bool mlir::db::computesFromTheRow(Operation* op) {
     return !walked.wasInterrupted();
 }
 
-bool mlir::db::repeatsABodyPerElement(Operation* op) {
-    const WalkResult walked = op->walk([](Operation* nested) {
-        return isa<ElementBodyOpInterface>(nested) ? WalkResult::interrupt() : WalkResult::advance();
-    });
-
-    return walked.wasInterrupted();
-}
-
 void mlir::db::collectRowCone(llvm::ArrayRef<Value> roots, Block* block, MaskCone& cone) {
     const auto computedInTheBlock = [block](Operation* op) {
         return op->getBlock() == block && computesFromTheRow(op) && !raisesOnSomeRows(op);

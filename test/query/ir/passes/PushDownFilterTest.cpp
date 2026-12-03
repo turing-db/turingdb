@@ -845,9 +845,9 @@ func.func @main() {
 }
 )mlir";
 
-// The predicate runs its body once per element of each row, so it stays on the rows it was
-// written on
-TEST_F(PushDownFilterTest, leavesAPredicateRepeatingABodyWhereItIsWritten) {
+// The predicate reads f alone, so it runs its body on each of the hop's rows rather than on
+// each of the walk's paths
+TEST_F(PushDownFilterTest, sinksAPredicateRepeatingABody) {
     const mlir::OwningOpRef<mlir::ModuleOp> module = parse(walkEndPredicateRepeatingABody);
     ASSERT_TRUE(module);
     ASSERT_TRUE(runPushDown(*module));
@@ -855,8 +855,13 @@ TEST_F(PushDownFilterTest, leavesAPredicateRepeatingABodyWhereItIsWritten) {
 
     llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
     ASSERT_EQ(filters.size(), 1u);
+    mlir::db::FilterOp filter = filters.front();
 
     llvm::SmallVector<mlir::db::ExplorePaths> walks = collect<mlir::db::ExplorePaths>(*module);
     ASSERT_EQ(walks.size(), 1u);
-    EXPECT_TRUE(walks.front().getOperation()->isBeforeInBlock(filters.front().getOperation()));
+    mlir::db::ExplorePaths walk = walks.front();
+
+    EXPECT_TRUE(filter.getOperation()->isBeforeInBlock(walk.getOperation()));
+    EXPECT_EQ(walk->getOperand(0).getDefiningOp(), filter.getOperation());
+    EXPECT_TRUE(filter.getMask().getDefiningOp<mlir::db::ListPredicate>());
 }

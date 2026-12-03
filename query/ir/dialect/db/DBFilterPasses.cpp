@@ -154,8 +154,7 @@ bool matchPushablePredicate(FilterOp filter,
     }
 
     pushable._cone = collectMaskCone(filter.getMask());
-    const bool repeatsABody = llvm::any_of(pushable._cone._ops, repeatsABodyPerElement);
-    if (pushable._cone._inputs.empty() || repeatsABody) {
+    if (pushable._cone._inputs.empty()) {
         return false;
     }
 
@@ -296,8 +295,8 @@ struct StackedFilters {
 };
 
 // Whether @param conjunct can be computed ahead of the lower filter instead: every op computing
-// it @param between the two filters is a row computation that raises on no row and repeats no
-// body per element, and an `and` joining it to @param lowerMask raises on no row either
+// it @param between the two filters is a row computation that raises on no row, and an `and`
+// joining it to @param lowerMask raises on no row either
 bool computesAheadOf(Value conjunct, Value lowerMask, const llvm::SmallPtrSetImpl<Operation*>& between) {
     if (!AndOp::isSpeculatableOver(lowerMask, conjunct)) {
         return false;
@@ -311,7 +310,7 @@ bool computesAheadOf(Value conjunct, Value lowerMask, const llvm::SmallPtrSetImp
 
         if (boundAhead || !visited.insert(def).second) {
             continue;
-        } else if (!computesFromTheRow(def) || raisesOnSomeRows(def) || repeatsABodyPerElement(def)) {
+        } else if (!computesFromTheRow(def) || raisesOnSomeRows(def)) {
             return false;
         }
 
