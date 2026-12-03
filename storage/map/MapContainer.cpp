@@ -54,9 +54,13 @@ MapView MapContainer::insert(std::span<const MapKeyValuePair> entries) {
 }
 
 MapView MapContainer::insertOwned(std::span<MapKeyValuePair> entries) {
-    std::stable_sort(entries.begin(), entries.end(), [](const MapKeyValuePair& lhs, const MapKeyValuePair& rhs) {
+    const auto byKey = [](const MapKeyValuePair& lhs, const MapKeyValuePair& rhs) {
         return lhs.key < rhs.key;
-    });
+    };
+
+    if (!std::is_sorted(entries.begin(), entries.end(), byKey)) {
+        std::stable_sort(entries.begin(), entries.end(), byKey);
+    }
 
     return _maps->insert(entries);
 }
@@ -81,10 +85,10 @@ MapView MapContainer::copy(MapView map) {
     entries.reserve(map.size());
 
     for (const MapEntryView entry : map) {
-        entries.push_back(ownedEntry(entry));
+        entries.push_back(own(ownedEntry(entry)));
     }
 
-    return insert(entries);
+    return insertOwned(entries);
 }
 
 MapContainer::MapKeyValuePair MapContainer::ownedEntry(MapEntryView entry) {
