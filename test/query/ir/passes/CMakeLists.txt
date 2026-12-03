@@ -234,6 +234,8 @@ add_ir_tests(test_query_ir_stage_planner_element_body_cost StagePlannerElementBo
 
 add_call_v3_test(test_query_ir_element_body_staging ElementBodyStagingTest.cpp)
 
+add_call_v3_test(test_query_ir_string_match_selectivity StringMatchSelectivityTest.cpp)
+
 add_ir_tests(test_query_ir_region_ops_in_row_cones RegionOpsInRowConesTest.cpp)
 
 add_call_v3_test(test_query_ir_reroot_past_a_case RerootPastACaseTest.cpp)

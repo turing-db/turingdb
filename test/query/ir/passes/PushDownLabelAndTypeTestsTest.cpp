@@ -424,7 +424,7 @@ TEST_F(PushDownLabelAndTypeTestsTest, hopsByTypeAndLabelInEveryOrder) {
     expectOnePlan(queries);
 
     for (const std::string_view query : queries) {
-        expectSeedsFilteredBeforeTheWalk<mlir::db::GetEdges>(query);
+        expectTestedBeforeTheWalk<mlir::db::GetEdges>(query);
         expectOps<mlir::db::CheckEdgeTypeConstraint, mlir::db::CheckLabelConstraint>(query, 0);
     }
 }
