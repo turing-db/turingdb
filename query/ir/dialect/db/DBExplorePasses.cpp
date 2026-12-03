@@ -150,62 +150,18 @@ CheckLabelConstraint endLabelCheckOf(Value conjunct, BlockArgument end) {
     return readsTheEnd && isConjunction ? check : CheckLabelConstraint {};
 }
 
-// The conjuncts of a hop region's yield, and the `and` ops joining them, each read by its
-// parent alone, listed parent first
-void collectHopConjuncts(Value mask, llvm::SmallVectorImpl<Value>& conjuncts, llvm::SmallVectorImpl<AndOp>& joins) {
-    llvm::SmallVector<Value> pending {mask};
-    while (!pending.empty()) {
-        const Value conjunct = pending.pop_back_val();
-
-        AndOp conjunction = conjunct.getDefiningOp<AndOp>();
-        if (conjunction && conjunct.hasOneUse()) {
-            joins.push_back(conjunction);
-            pending.push_back(conjunction.getRhs());
-            pending.push_back(conjunction.getLhs());
-        } else {
-            conjuncts.push_back(conjunct);
-        }
-    }
-}
-
-void setHopMask(Region& hop, Yield yield, llvm::ArrayRef<Value> residual, mlir::RewriterBase& rewriter) {
-    if (residual.empty()) {
-        rewriter.eraseBlock(&hop.front());
-        return;
-    }
-
-    rewriter.setInsertionPoint(yield);
-    const Type boolType = boolColumnType(rewriter.getContext());
-
-    Value mask = residual.front();
-    for (const Value conjunct : llvm::drop_begin(residual)) {
-        mask = rewriter.create<AndOp>(yield.getLoc(), boolType, mask, conjunct).getResult();
-    }
-
-    rewriter.modifyOpInPlace(yield, [&yield, mask]() {
-        yield->setOperand(0, mask);
-    });
-}
-
 // The labels the hop region of a step asks of the hop's end node join the step's labels. The
 // region keeps its other conjuncts, and goes when there is none left.
 bool fuseStepHopLabels(ExplorePaths exploration, size_t step, llvm::SmallVectorImpl<Attribute>& labels, mlir::RewriterBase& rewriter) {
-    Region& hop = exploration.getHops()[step];
-    if (hop.empty()) {
-        return false;
-    }
-
-    Block& block = hop.front();
-    Yield yield = dyn_cast<Yield>(block.getTerminator());
-    if (!yield || yield->getNumOperands() != 1) {
+    Yield yield = hopPredicateYield(exploration, step);
+    if (!yield) {
         return false;
     }
 
     llvm::SmallVector<Value> conjuncts;
-    llvm::SmallVector<AndOp> joins;
-    collectHopConjuncts(yield->getOperand(0), conjuncts, joins);
+    collectHopConjuncts(yield->getOperand(0), conjuncts);
 
-    const BlockArgument end = block.getArgument(hopEndArgument(step));
+    const BlockArgument end = yield->getBlock()->getArgument(hopEndArgument(step));
 
     llvm::SmallVector<CheckLabelConstraint> checks;
     llvm::SmallVector<Value> residual;
@@ -229,20 +185,7 @@ bool fuseStepHopLabels(ExplorePaths exploration, size_t step, llvm::SmallVectorI
         }
     }
 
-    setHopMask(hop, yield, residual, rewriter);
-    if (residual.empty()) {
-        return true;
-    }
-
-    for (AndOp join : joins) {
-        rewriter.eraseOp(join);
-    }
-
-    for (CheckLabelConstraint check : checks) {
-        Operation* const labelSet = check.getLabelsetIds().getDefiningOp();
-        rewriter.eraseOp(check);
-        eraseIfUnused(labelSet, rewriter);
-    }
+    keepHopConjuncts(exploration, step, residual, rewriter);
 
     return true;
 }
@@ -267,11 +210,6 @@ void fuseHopLabels(ExplorePaths exploration, mlir::RewriterBase& rewriter) {
     }
 
     exploration.setHopLabelsAttr(rewriter.getArrayAttr(stepLabels));
-
-    const bool hasPredicate = hasHopPredicate(exploration.getHops());
-    if (!hasPredicate) {
-        exploration.getHopImportsMutable().clear();
-    }
 }
 
 struct FuseExploreHopLabels : public impl::FuseExploreHopLabelsBase<FuseExploreHopLabels> {
@@ -1346,20 +1284,19 @@ void hoistConjunct(ExplorePaths exploration,
 // the walk drops a prefix as soon as it fails
 void hoistHopConjuncts(ExplorePaths exploration, mlir::RewriterBase& rewriter) {
     const size_t lastStep = exploration.getStepCount() - 1;
-    Region& lastHop = exploration.getHops()[lastStep];
-    if (lastStep == 0 || lastHop.empty()) {
+    if (lastStep == 0) {
         return;
     }
 
-    Block& lastBlock = lastHop.front();
-    Yield yield = dyn_cast<Yield>(lastBlock.getTerminator());
-    if (!yield || yield->getNumOperands() != 1) {
+    Yield yield = hopPredicateYield(exploration, lastStep);
+    if (!yield) {
         return;
     }
+
+    Block& lastBlock = *yield->getBlock();
 
     llvm::SmallVector<Value> conjuncts;
-    llvm::SmallVector<AndOp> joins;
-    collectHopConjuncts(yield->getOperand(0), conjuncts, joins);
+    collectHopConjuncts(yield->getOperand(0), conjuncts);
 
     const size_t lastWalkArguments = hopWalkArgumentCount(lastStep);
 
@@ -1380,21 +1317,7 @@ void hoistHopConjuncts(ExplorePaths exploration, mlir::RewriterBase& rewriter) {
         return;
     }
 
-    setHopMask(lastHop, yield, residual, rewriter);
-    if (residual.empty()) {
-        return;
-    }
-
-    llvm::SmallVector<Operation*> computed;
-    for (Operation& op : lastBlock.without_terminator()) {
-        computed.push_back(&op);
-    }
-
-    for (Operation* const op : llvm::reverse(computed)) {
-        if (op->use_empty()) {
-            rewriter.eraseOp(op);
-        }
-    }
+    keepHopConjuncts(exploration, lastStep, residual, rewriter);
 }
 
 struct HoistHopConjuncts : public impl::HoistHopConjunctsBase<HoistHopConjuncts> {

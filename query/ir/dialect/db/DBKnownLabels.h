@@ -21,7 +21,8 @@ bool readEdgeScanLabels(Operation* op, EdgeScanLabels& scanLabels);
 void addSharedLabelNames(ArrayAttr alternatives, llvm::DenseSet<Attribute>& labels);
 
 // The labels every node of a column carries, known from where its rows come from: the
-// by-label read that made them and each label filter they passed on the way.
+// by-label read that made them and each label filter they passed on the way, or, for a node
+// a hop region reads, the hop labels the walk reached it by.
 void collectKnownLabels(Value column, llvm::DenseSet<Attribute>& labels);
 
 }

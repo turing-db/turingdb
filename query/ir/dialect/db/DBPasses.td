@@ -99,7 +99,7 @@ def FuseEdgesByEndpointLabel : Pass<"fuse_edges_by_endpoint_label"> {
 }
 
 def RemoveRedundantLabelChecks : Pass<"remove_redundant_label_checks"> {
-    let summary = "Remove a label filter over nodes already known to carry every label it asks for";
+    let summary = "Remove a label check, in a filter or a hop predicate, over nodes already known to carry every label it asks for";
     let dependentDialects = ["mlir::db::DB"];
 }
 

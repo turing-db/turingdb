@@ -4,6 +4,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 
 #include "IRConstantColumn.h"
+#include "PathHopArguments.h"
 #include "DBColumnElement.h"
 #include "DBRowCone.h"
 #include "BoundEntityIDs.h"
@@ -298,6 +299,74 @@ void mlir::db::takeHopRegions(ExplorePaths from, ExplorePaths to) {
 
     for (size_t step = 0; step < fromHops.size(); step++) {
         toHops[step].takeBody(fromHops[step]);
+    }
+}
+
+Yield mlir::db::hopPredicateYield(ExplorePaths exploration, size_t step) {
+    Region& hop = exploration.getHops()[step];
+    if (hop.empty()) {
+        return {};
+    }
+
+    Yield yield = dyn_cast<Yield>(hop.front().getTerminator());
+    const bool yieldsOneMask = yield && yield->getNumOperands() == 1;
+
+    return yieldsOneMask ? yield : Yield {};
+}
+
+void mlir::db::collectHopConjuncts(Value mask, llvm::SmallVectorImpl<Value>& conjuncts) {
+    llvm::SmallVector<Value> pending {mask};
+    while (!pending.empty()) {
+        const Value conjunct = pending.pop_back_val();
+
+        AndOp conjunction = conjunct.getDefiningOp<AndOp>();
+        if (conjunction && conjunct.hasOneUse()) {
+            pending.push_back(conjunction.getRhs());
+            pending.push_back(conjunction.getLhs());
+        } else {
+            conjuncts.push_back(conjunct);
+        }
+    }
+}
+
+void mlir::db::keepHopConjuncts(ExplorePaths exploration, size_t step, llvm::ArrayRef<Value> kept, mlir::RewriterBase& rewriter) {
+    const MutableArrayRef<Region> hops = exploration.getHops();
+    Block& block = hops[step].front();
+
+    if (kept.empty()) {
+        rewriter.eraseBlock(&block);
+
+        if (!hasHopPredicate(hops)) {
+            rewriter.modifyOpInPlace(exploration, [&exploration]() {
+                exploration.getHopImportsMutable().clear();
+            });
+        }
+
+        return;
+    }
+
+    Yield yield = cast<Yield>(block.getTerminator());
+    rewriter.setInsertionPoint(yield);
+    const Type boolType = boolColumnType(rewriter.getContext());
+
+    Value mask = kept.front();
+    for (const Value conjunct : llvm::drop_begin(kept)) {
+        mask = rewriter.create<AndOp>(yield.getLoc(), boolType, mask, conjunct).getResult();
+    }
+
+    rewriter.modifyOpInPlace(yield, [&yield, mask]() {
+        yield->setOperand(0, mask);
+    });
+
+    llvm::SmallVector<Operation*> computed;
+    for (Operation& op : block.without_terminator()) {
+        computed.push_back(&op);
+    }
+
+    for (Operation* const op : llvm::reverse(computed)) {
+        if (op->use_empty()) {
+            rewriter.eraseOp(op);
+        }
     }
 }
 
