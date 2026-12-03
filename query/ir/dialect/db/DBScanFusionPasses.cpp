@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
 
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Operation.h"
@@ -539,22 +540,6 @@ struct FuseScanInEdgesByLabel : public impl::FuseScanInEdgesByLabelBase<FuseScan
     }
 };
 
-// The index a scan labelled on both ends walks: the one holding fewer edges under its end's
-// labels, the source's on a tie. With no graph to count, the one the scan already walks.
-bool indexesByTarget(const EdgeScanLabels& scanLabels, const DBPassContext& context) {
-    if (!context._estimation) {
-        return scanLabels._indexedByTarget;
-    }
-
-    const ::db::CardinalityEstimation& estimation = *context._estimation;
-    const ::db::GraphMetadata& metadata = estimation.getMetadata();
-
-    const size_t sourceEdges = estimateIndexedEdges(scanLabels._source, false, metadata, estimation);
-    const size_t targetEdges = estimateIndexedEdges(scanLabels._target, true, metadata, estimation);
-
-    return targetEdges < sourceEdges;
-}
-
 // An edge scan whose rows are then cut down to the edges one endpoint of which carries a
 // set of labels: the scan reading that endpoint by those labels as well, which never builds
 // the rows the filter goes on to drop.
@@ -564,9 +549,46 @@ struct EndpointLabelledEdgeScan {
     Operation* _scan {nullptr};
     EdgeScanLabels _scanLabels;
     llvm::SmallVector<Attribute, 4> _endLabels;
+    size_t _sourceEdges {0};
+    size_t _targetEdges {0};
     bool _labelledTarget {false};
     bool _endWasLabelled {false};
 };
+
+// The index a scan labelled on both ends walks: the one holding fewer edges under its end's
+// labels, the source's on a tie. With no graph to count, the one the scan already walks.
+void chooseIndex(const DBPassContext& context, EndpointLabelledEdgeScan& labelledScan) {
+    if (!context._estimation) {
+        return;
+    }
+
+    const ::db::CardinalityEstimation& estimation = *context._estimation;
+    const ::db::GraphMetadata& metadata = estimation.getMetadata();
+
+    EdgeScanLabels& scanLabels = labelledScan._scanLabels;
+    labelledScan._sourceEdges = estimateIndexedEdges(scanLabels._source, false, metadata, estimation);
+    labelledScan._targetEdges = estimateIndexedEdges(scanLabels._target, true, metadata, estimation);
+
+    scanLabels._indexedByTarget = labelledScan._targetEdges < labelledScan._sourceEdges;
+}
+
+void appendIndexEstimate(const EndpointLabelledEdgeScan& labelledScan, std::string& text) {
+    const auto appendIndex = [&text](llvm::StringRef index, ArrayAttr labels, size_t edges) {
+        text += index;
+        appendLabels(labels, text);
+        text += ": ";
+        appendCount(edges, "edge", text);
+    };
+
+    const EdgeScanLabels& scanLabels = labelledScan._scanLabels;
+    if (scanLabels._indexedByTarget) {
+        appendIndex("in-edges of ", scanLabels._target, labelledScan._targetEdges);
+        appendIndex(" against out-edges of ", scanLabels._source, labelledScan._sourceEdges);
+    } else {
+        appendIndex("out-edges of ", scanLabels._source, labelledScan._sourceEdges);
+        appendIndex(" against in-edges of ", scanLabels._target, labelledScan._targetEdges);
+    }
+}
 
 bool matchEndpointLabelledEdgeScanConjunct(Value conjunct, EndpointLabelledEdgeScan& labelledScan) {
     CheckLabelConstraint check = conjunct.getDefiningOp<CheckLabelConstraint>();
@@ -666,7 +688,7 @@ void fuseScanEdgesByEndpointLabel(EndpointLabelledEdgeScan& labelledScan,
 
     const bool labelsBothEnds = scanLabels._source && scanLabels._target;
     if (labelsBothEnds) {
-        scanLabels._indexedByTarget = indexesByTarget(scanLabels, context);
+        chooseIndex(context, labelledScan);
     }
 
     if (labelledScan._endWasLabelled && !labelsBothEnds) {
@@ -693,6 +715,11 @@ struct FuseScanEdgesByEndpointLabel : public impl::FuseScanEdgesByEndpointLabelB
     void runOnOperation() override {
         const DBPassContext& context = *_context;
         const auto fuse = [this, &context](EndpointLabelledEdgeScan& labelledScan, mlir::RewriterBase& rewriter) {
+            if (!hasRemarkEngine(getOperation())) {
+                fuseScanEdgesByEndpointLabel(labelledScan, context, rewriter);
+                return;
+            }
+
             remark::detail::InFlightRemark fused = remarkPassed(*this, labelledScan._scan, "FusedEndpointLabels");
             fuseScanEdgesByEndpointLabel(labelledScan, context, rewriter);
 
@@ -704,8 +731,12 @@ struct FuseScanEdgesByEndpointLabel : public impl::FuseScanEdgesByEndpointLabelB
                 fused << remark::metric("Index", scanLabels._indexedByTarget ? "in-edges by target labels" : "out-edges by source labels");
             }
 
-            if (labelsBothEnds && context._estimation) {
+            if (fused && labelsBothEnds && context._estimation) {
                 fused << remark::add("the scan walks the index holding fewer edges");
+
+                std::string estimate;
+                appendIndexEstimate(labelledScan, estimate);
+                fused << remark::detail::Remark::Arg(REMARK_ESTIMATE_KEY, estimate);
             }
         };
 

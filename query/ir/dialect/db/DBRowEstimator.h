@@ -289,6 +289,12 @@ std::optional<double> estimateRowMultiplier(Operation* op, const RowEstimator& e
 // level cannot count - a procedure, a load - counts as an uncountable source's rows.
 double estimateFactorRows(Region& factor, const RowEstimator& estimator);
 
+// The rows the scan of a walk's first node makes, and the work the whole walk does
+struct WalkEstimate {
+    double _startRows {0};
+    double _cost {0};
+};
+
 // The work a walk does: the rows each op it emits builds, the scan of its first node, then
 // each filter and each hop, and the edges each hop reads. A property equality in the first
 // filter makes that scan and filter one scan by property value, which emits only the rows
@@ -298,11 +304,12 @@ double estimateFactorRows(Region& factor, const RowEstimator& estimator);
 // makes of the product and the equality right after it, which reads each side once. An
 // equality of a key of each side keeps one pair in as many as the distinct keys of the side
 // holding more, as PostgreSQL estimates a join of columns it holds no statistics of.
-double estimateWalkCost(const SeedPattern& pattern,
-                        Value start,
-                        ArrayAttr startLabels,
-                        llvm::ArrayRef<WalkEvent> events,
-                        const JunctionJoins* joins,
-                        const RowEstimator& estimator);
+void estimateWalk(const SeedPattern& pattern,
+                  Value start,
+                  ArrayAttr startLabels,
+                  llvm::ArrayRef<WalkEvent> events,
+                  const JunctionJoins* joins,
+                  const RowEstimator& estimator,
+                  WalkEstimate& estimate);
 
 }

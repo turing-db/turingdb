@@ -3,6 +3,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/IRMapping.h"
@@ -472,6 +473,41 @@ void stageConjuncts(const DBStagePlanner::FilterStages& stages, mlir::RewriterBa
     eraseUnusedRowCone(moved, rewriter);
 }
 
+void appendConjunctShare(Value conjunct, llvm::function_ref<double(Value)> selectivityOf, std::string& text) {
+    Operation* const def = conjunct.getDefiningOp();
+    text += def ? def->getName().getStringRef() : llvm::StringRef("a column");
+    text += " keeps ";
+    appendShare(selectivityOf(conjunct), text);
+}
+
+void appendConjunctShares(llvm::ArrayRef<Value> conjuncts, llvm::function_ref<double(Value)> selectivityOf, std::string& text) {
+    for (size_t index = 0; index < conjuncts.size(); index++) {
+        if (index > 0) {
+            text += ", ";
+        }
+
+        appendConjunctShare(conjuncts[index], selectivityOf, text);
+    }
+}
+
+void appendStagesEstimate(const DBStagePlanner::FilterStages& stages,
+                          llvm::function_ref<double(Value)> selectivityOf,
+                          std::string& text) {
+    const llvm::ArrayRef<Value> conjuncts = stages._conjuncts;
+
+    size_t begin = 0;
+    for (size_t stage = 0; stage < stages._stageEnds.size(); stage++) {
+        const size_t end = stages._stageEnds[stage]._conjuncts;
+        if (stage > 0) {
+            text += "; ";
+        }
+
+        text += "stage " + std::to_string(stage + 1) + ": ";
+        appendConjunctShares(conjuncts.slice(begin, end - begin), selectivityOf, text);
+        begin = end;
+    }
+}
+
 struct StageFilterConjuncts : public impl::StageFilterConjunctsBase<StageFilterConjuncts> {
     StageFilterConjuncts() {}
 
@@ -538,12 +574,10 @@ struct StageFilterConjuncts : public impl::StageFilterConjunctsBase<StageFilterC
         for (const FilterOp filter : candidates) {
             DBStagePlanner::FilterStages& stages = plans.emplace_back();
             if (!planner.plan(filter, selectivityOf, stages)) {
-                remarkMissed(*this, filter, "KeptOneStage") << remark::reason("no cut between two stages of its conjuncts is both possible and cheaper than one stage");
+                reportOneStage(filter, planner, selectivityOf);
                 plans.pop_back();
             } else {
-                remarkPassed(*this, filter, "StagedConjuncts")
-                    << remark::reason("the cheap and selective conjuncts run first, over the rows the stages before them keep")
-                    << remark::metric("Stages", stages._stageEnds.size());
+                reportStages(stages, selectivityOf);
             }
         }
 
@@ -555,6 +589,44 @@ struct StageFilterConjuncts : public impl::StageFilterConjunctsBase<StageFilterC
 
 private:
     const DBPassContext* _context {&defaultPassContext};
+
+    void reportOneStage(FilterOp filter, const DBStagePlanner& planner, llvm::function_ref<double(Value)> selectivityOf) {
+        if (!hasRemarkEngine(getOperation())) {
+            return;
+        }
+
+        remark::detail::InFlightRemark kept = remarkMissed(*this, filter, "KeptOneStage");
+        kept << remark::reason("no cut between two stages of its conjuncts is both possible and cheaper than one stage");
+
+        if (!kept) {
+            return;
+        }
+
+        llvm::SmallVector<Value, 4> conjuncts;
+        planner.getWeighedConjuncts(conjuncts);
+
+        std::string estimate;
+        appendConjunctShares(conjuncts, selectivityOf, estimate);
+        kept << remark::detail::Remark::Arg(REMARK_ESTIMATE_KEY, estimate);
+    }
+
+    void reportStages(const DBStagePlanner::FilterStages& stages, llvm::function_ref<double(Value)> selectivityOf) {
+        if (!hasRemarkEngine(getOperation())) {
+            return;
+        }
+
+        remark::detail::InFlightRemark staged = remarkPassed(*this, stages._filter, "StagedConjuncts");
+        staged << remark::reason("the cheap and selective conjuncts run first, over the rows the stages before them keep")
+               << remark::metric("Stages", stages._stageEnds.size());
+
+        if (!staged) {
+            return;
+        }
+
+        std::string estimate;
+        appendStagesEstimate(stages, selectivityOf, estimate);
+        staged << remark::detail::Remark::Arg(REMARK_ESTIMATE_KEY, estimate);
+    }
 };
 
 }
