@@ -83,6 +83,7 @@ add_ir_tests(test_query_ir_db_pass_pipeline_reuse DBPassPipelineReuseTest.cpp)
 
 add_ir_tests(test_query_ir_planner_observer PlannerObserverTest.cpp)
 add_ir_tests(test_query_ir_planner_instrumentation PlannerInstrumentationTest.cpp)
+add_ir_tests(test_query_ir_planner_report PlannerReportTest.cpp)
 
 add_ir_tests(test_query_ir_insertion_ordered_map InsertionOrderedMapTest.cpp)
 add_ir_tests(test_query_ir_vector_index_dimension_verifier VectorIndexDimensionVerifierTest.cpp)
