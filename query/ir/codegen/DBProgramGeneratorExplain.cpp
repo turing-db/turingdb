@@ -18,6 +18,7 @@
 
 #include "DBOps.h"
 #include "DBPassPipeline.h"
+#include "DBPlannerInstrumentation.h"
 #include "DBTypes.h"
 #include "StorageTypes.h"
 #include "ExplainReport.h"
@@ -119,9 +120,6 @@ void DBProgramGenerator::runExplainedPasses() {
     std::vector<std::string_view> pipelinePasses;
     DBPassPipeline::fillPassNames(pipelinePasses);
 
-    std::string module;
-    ExplainReport::renderModule(*_module, module);
-
     for (size_t passIndex = 0; passIndex < pipelinePasses.size(); passIndex++) {
         std::unique_ptr<mlir::Pass> pass = DBPassPipeline::createPass(passIndex, &_passContext);
         const std::string_view passName = pipelinePasses[passIndex];
@@ -131,29 +129,29 @@ void DBProgramGenerator::runExplainedPasses() {
             std::string label;
             makePassLabel("before ", passName, run, label);
 
-            _explain->addText(label, module);
+            _explain->addModule(label, *_module);
         }
+
+        std::unique_ptr<mlir::db::DBPlannerInstrumentation> instrumentation = std::make_unique<mlir::db::DBPlannerInstrumentation>(&_passContext, passIndex);
+        instrumentation->trackChanges();
+        const mlir::db::DBPlannerInstrumentation* changeTracker = instrumentation.get();
 
         mlir::PassManager passManager(_mlirCtxt);
         passManager.enableVerifier(false);
         passManager.addPass(std::move(pass));
+        passManager.addInstrumentation(std::move(instrumentation));
 
         if (mlir::failed(passManager.run(*_module))) {
             throw FatalException("DB pass pipeline failed");
         }
 
-        std::string rewritten;
-        ExplainReport::renderModule(*_module, rewritten);
-
-        const bool changedTheModule = rewritten != module;
+        const bool changedTheModule = changeTracker->hasChangedTheIR();
         if (_explain->isPassPrintedAfter(passName) || (printsEveryPass && changedTheModule)) {
             std::string label;
             makePassLabel("after ", passName, run, label);
 
-            _explain->addText(label, rewritten);
+            _explain->addModule(label, *_module);
         }
-
-        module = rewritten;
     }
 }
 

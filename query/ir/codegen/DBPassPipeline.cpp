@@ -1,6 +1,9 @@
 #include "DBPassPipeline.h"
 
 #include <array>
+#include <memory>
+
+#include "DBPlannerInstrumentation.h"
 
 #include "FatalException.h"
 
@@ -88,6 +91,10 @@ DBPassPipeline::DBPassPipeline(mlir::MLIRContext* context)
     for (const DBPassFactory factory : dbPassPipeline) {
         _passManager.addPass(factory(&_passContext));
     }
+
+    std::unique_ptr<mlir::db::DBPlannerInstrumentation> instrumentation = std::make_unique<mlir::db::DBPlannerInstrumentation>(&_passContext, 0);
+    _instrumentation = instrumentation.get();
+    _passManager.addInstrumentation(std::move(instrumentation));
 }
 
 DBPassPipeline::~DBPassPipeline() {
@@ -95,6 +102,7 @@ DBPassPipeline::~DBPassPipeline() {
 
 void DBPassPipeline::run(mlir::ModuleOp module, const mlir::db::DBPassContext& passContext) {
     _passContext = passContext;
+    _instrumentation->restart();
 
     mlir::LogicalResult result = mlir::failure();
     try {

@@ -10,6 +10,10 @@
 
 #include "DBPasses.h"
 
+namespace mlir::db {
+class DBPlannerInstrumentation;
+}
+
 namespace db {
 
 class DBPassPipeline {
@@ -27,6 +31,7 @@ public:
 private:
     mlir::db::DBPassContext _passContext;
     mlir::PassManager _passManager;
+    mlir::db::DBPlannerInstrumentation* _instrumentation {nullptr};
 };
 
 }

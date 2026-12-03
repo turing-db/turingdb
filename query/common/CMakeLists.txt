@@ -6,7 +6,8 @@ set(common_sources
     ExplainRequest.cpp
     ParameterMap.cpp
     ParameterValue.cpp
-    ParameterValueReader.cpp)
+    ParameterValueReader.cpp
+    PlannerObserver.cpp)
 
 add_library(turing_db_query_common_s STATIC ${common_sources})
 
