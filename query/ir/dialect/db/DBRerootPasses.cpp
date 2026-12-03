@@ -23,6 +23,7 @@
 #include "DBPassUtils.h"
 #include "DBPassWorklist.h"
 #include "DBPatternWalk.h"
+#include "DBRemarks.h"
 #include "DBRowCone.h"
 #include "DBRowEstimator.h"
 #include "DBUnwindEqualityCross.h"
@@ -725,6 +726,7 @@ struct CheapestRoot {
     llvm::SmallVector<WalkEvent> _events;
     JunctionJoins _joins;
     bool _crossesJunction {false};
+    bool _weighed {false};
 };
 
 // False when a graph write stands before the end, which the rebuilt pattern would read past
@@ -1033,6 +1035,8 @@ bool matchCheapestRoot(Operation* scan, const RowEstimator& estimator, const DBP
         return false;
     }
 
+    match._weighed = true;
+
     const JunctionJoins* const joins = matchJunctionJoins(match, estimator, context, match._joins) ? &match._joins : nullptr;
 
     const Value root = scan->getResult(0);
@@ -1187,19 +1191,51 @@ struct RerootPatternAtCheapestNode : public impl::RerootPatternAtCheapestNodeBas
         const RowEstimator estimator(*_context->_estimation);
 
         const DBPassContext& context = *_context;
-        runWorklist<ScanNodes, ScanNodesByLabel>(getOperation(), [&estimator, &context](Operation* op, mlir::RewriterBase& rewriter) {
+        runWorklist<ScanNodes, ScanNodesByLabel>(getOperation(), [this, &estimator, &context](Operation* op, mlir::RewriterBase& rewriter) {
             CheapestRoot match;
             if (!matchCheapestRoot(op, estimator, context, match)) {
                 return false;
             }
 
+            reportReroot(match);
             rerootAtCheapestNode(match, rewriter);
             return true;
         });
+
+        if (getContext().getRemarkEngine()) {
+            reportKeptRoots(estimator, context);
+        }
     }
 
 private:
     const DBPassContext* _context {&defaultPassContext};
+
+    void reportReroot(const CheapestRoot& match) {
+        remark::detail::InFlightRemark rerooted = remarkPassed(*this, match._pattern._root, "Rerooted");
+        rerooted << remark::reason("the walk is estimated cheaper from another node of the pattern");
+
+        if (match._labels) {
+            rerooted << remark::detail::Remark::Arg("StartLabels", Attribute(match._labels));
+        }
+    }
+
+    // Once the worklist rewrites nothing, every pattern it weighed is rooted at its cheapest node
+    void reportKeptRoots(const RowEstimator& estimator, const DBPassContext& context) {
+        llvm::SmallVector<Operation*> scans;
+        getOperation()->walk([&scans](Operation* op) {
+            if (isa<ScanNodes, ScanNodesByLabel>(op)) {
+                scans.push_back(op);
+            }
+        });
+
+        for (Operation* const scan : scans) {
+            CheapestRoot match;
+            const bool foundCheaper = matchCheapestRoot(scan, estimator, context, match);
+            if (match._weighed && !foundCheaper) {
+                remarkMissed(*this, scan, "KeptRoot") << remark::reason("no node of the pattern is cheaper to start the walk from");
+            }
+        }
+    }
 };
 
 }

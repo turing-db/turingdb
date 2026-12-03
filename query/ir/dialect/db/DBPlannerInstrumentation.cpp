@@ -1,10 +1,80 @@
 #include "DBPlannerInstrumentation.h"
 
+#include <memory>
+#include <vector>
+
+#include "mlir/IR/MLIRContext.h"
+#include "mlir/IR/Remarks.h"
 #include "mlir/Pass/Pass.h"
 
 #include "DBPasses.h"
+#include "DBRemarks.h"
 
+#include "BioAssert.h"
+
+using namespace mlir;
 using namespace mlir::db;
+
+namespace {
+
+::db::PlannerRemarkKind toPlannerRemarkKind(remark::RemarkKind kind) {
+    switch (kind) {
+        case remark::RemarkKind::RemarkMissed:
+            return ::db::PlannerRemarkKind::Missed;
+        break;
+        case remark::RemarkKind::RemarkFailure:
+            return ::db::PlannerRemarkKind::Failed;
+        break;
+        case remark::RemarkKind::RemarkAnalysis:
+            return ::db::PlannerRemarkKind::Analysis;
+        break;
+        case remark::RemarkKind::RemarkPassed:
+        case remark::RemarkKind::RemarkUnknown:
+            return ::db::PlannerRemarkKind::Passed;
+        break;
+    }
+
+    return ::db::PlannerRemarkKind::Passed;
+}
+
+class DBRemarkStreamer : public remark::detail::MLIRRemarkStreamerBase {
+public:
+    DBRemarkStreamer(::db::PlannerObserver* observer, const ::db::PlannerPass* pass)
+        : _observer(observer),
+        _pass(pass)
+    {
+    }
+
+    void streamOptimizationRemark(const remark::detail::Remark& remark) override {
+        const llvm::StringRef name = remark.getRemarkName();
+
+        ::db::PlannerRemark plannerRemark {
+            ._kind = toPlannerRemarkKind(remark.getRemarkKind()),
+            ._name = std::string_view(name.data(), name.size()),
+        };
+
+        _args.clear();
+        for (const remark::detail::Remark::Arg& arg : remark.getArgs()) {
+            const llvm::StringRef key = arg.key;
+            const std::string_view value = arg.val;
+            if (key == REMARK_OP_KEY) {
+                plannerRemark._op = value;
+            } else if (key != "RemarkId") {
+                _args.push_back({._key = arg.key, ._value = value});
+            }
+        }
+
+        plannerRemark._args = _args;
+        _observer->onRemark(*_pass, plannerRemark);
+    }
+
+private:
+    ::db::PlannerObserver* _observer {nullptr};
+    const ::db::PlannerPass* _pass {nullptr};
+    std::vector<::db::PlannerRemarkArg> _args;
+};
+
+}
 
 DBPlannerInstrumentation::DBPlannerInstrumentation(const DBPassContext* context, size_t firstPosition)
     : _context(context),
@@ -14,6 +84,7 @@ DBPlannerInstrumentation::DBPlannerInstrumentation(const DBPassContext* context,
 }
 
 DBPlannerInstrumentation::~DBPlannerInstrumentation() {
+    stopRemarks();
 }
 
 void DBPlannerInstrumentation::restart() {
@@ -21,6 +92,8 @@ void DBPlannerInstrumentation::restart() {
 }
 
 void DBPlannerInstrumentation::runBeforePass(Pass* pass, Operation* op) {
+    stopRemarks();
+
     ::db::PlannerObserver* observer = _context->_observer;
     if (observer) {
         const llvm::StringRef passName = pass->getArgument();
@@ -37,6 +110,7 @@ void DBPlannerInstrumentation::runBeforePass(Pass* pass, Operation* op) {
     }
 
     if (observer) {
+        startRemarks(op->getContext(), observer);
         _startTime = std::chrono::steady_clock::now();
     }
 }
@@ -55,6 +129,7 @@ bool DBPlannerInstrumentation::isTrackingChanges() const {
 
 void DBPlannerInstrumentation::endPass(Operation* op) {
     _position++;
+    stopRemarks();
 
     ::db::PlannerObserver* observer = _context->_observer;
     std::chrono::steady_clock::time_point endTime;
@@ -72,4 +147,30 @@ void DBPlannerInstrumentation::endPass(Operation* op) {
     }
 
     observer->onPassEnded(_pass, endTime - _startTime, _changedTheIR);
+}
+
+void DBPlannerInstrumentation::startRemarks(MLIRContext* context, ::db::PlannerObserver* observer) {
+    const std::string everyCategory = ".*";
+    const remark::RemarkCategories categories {
+        .passed = everyCategory,
+        .missed = everyCategory,
+        .analysis = everyCategory,
+        .failed = everyCategory,
+    };
+
+    std::unique_ptr<DBRemarkStreamer> streamer = std::make_unique<DBRemarkStreamer>(observer, &_pass);
+    std::unique_ptr<remark::RemarkEmittingPolicyAll> policy = std::make_unique<remark::RemarkEmittingPolicyAll>();
+    const LogicalResult enabled = remark::enableOptimizationRemarks(*context, std::move(streamer), std::move(policy), categories);
+    bioassert(succeeded(enabled), "the remark engine did not start");
+
+    _remarkContext = context;
+}
+
+void DBPlannerInstrumentation::stopRemarks() {
+    if (!_remarkContext) {
+        return;
+    }
+
+    _remarkContext->setRemarkEngine(nullptr);
+    _remarkContext = nullptr;
 }

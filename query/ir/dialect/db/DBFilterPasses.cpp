@@ -20,6 +20,7 @@
 #include "DBLineageClimbs.h"
 #include "DBPassUtils.h"
 #include "DBPassWorklist.h"
+#include "DBRemarks.h"
 #include "DBRowCone.h"
 #include "DBRowEstimator.h"
 #include "DBStagePlanner.h"
@@ -476,7 +477,12 @@ struct StageFilterConjuncts : public impl::StageFilterConjunctsBase<StageFilterC
         for (const FilterOp filter : candidates) {
             DBStagePlanner::FilterStages& stages = plans.emplace_back();
             if (!planner.plan(filter, selectivityOf, stages)) {
+                remarkMissed(*this, filter, "KeptOneStage") << remark::reason("no filter between two stages saves more than it costs");
                 plans.pop_back();
+            } else {
+                remarkPassed(*this, filter, "StagedConjuncts")
+                    << remark::reason("the cheap and selective conjuncts run first, over the rows the stages before them keep")
+                    << remark::metric("Stages", stages._stageEnds.size());
             }
         }
 

@@ -8,12 +8,17 @@
 #include "DBStructuralHash.h"
 #include "PlannerObserver.h"
 
+namespace mlir {
+class MLIRContext;
+}
+
 namespace mlir::db {
 
 struct DBPassContext;
 
 // The position counts from firstPosition, so a pass that EXPLAIN runs in a pass manager of
-// its own reports its place in the full pipeline.
+// its own reports its place in the full pipeline. While an observed pass runs, the context
+// holds a remark engine handing the pass's remarks to the observer.
 class DBPlannerInstrumentation : public PassInstrumentation {
 public:
     DBPlannerInstrumentation(const DBPassContext* context, size_t firstPosition);
@@ -38,9 +43,12 @@ private:
     DBStructuralHash _hashBefore;
     DBStructuralHash _hashAfter;
     std::chrono::steady_clock::time_point _startTime;
+    MLIRContext* _remarkContext {nullptr};
 
     bool isTrackingChanges() const;
     void endPass(Operation* op);
+    void startRemarks(MLIRContext* context, ::db::PlannerObserver* observer);
+    void stopRemarks();
 };
 
 }
