@@ -112,6 +112,10 @@ public:
     ListBuffer<>::ListItemVariant ownItem(const ListBuffer<>::ListItemVariant& item);
     CellView ownCell(ListBuffer<>::ListItemVariant& item);
 
+    // A tagged cell holding the item, its list, map or text left where the item views it: the
+    // cell is valid for as long as what the item views is
+    CellView cellOf(const ListBuffer<>::ListItemVariant& item);
+
     // Copy the views of rows [firstRow, end) of a column in, whatever its kind: a constant
     // is copied whole, and a column of values is left as it is
     void ownColumnRows(Column* column, size_t firstRow);
