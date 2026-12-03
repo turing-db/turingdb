@@ -695,7 +695,7 @@ bool computesFromTheCarriedColumns(FilterOp filter, Value conjunct) {
             return false;
         }
 
-        llvm::append_range(pending, def->getOperands());
+        collectValuesRead(def, pending);
     }
 
     return true;

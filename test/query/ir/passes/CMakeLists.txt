@@ -138,6 +138,8 @@ target_include_directories(test_query_ir_reroot_pattern_at_seed PRIVATE ${IR_TES
 
 add_call_v3_test(test_query_ir_push_down_filters_past_writes PushDownFiltersPastWritesTest.cpp)
 
+add_call_v3_test(test_query_ir_filters_before_the_walk FiltersBeforeTheWalkTest.cpp)
+
 add_call_v3_test(test_query_ir_constant_rows_passes ConstantRowsPassesTest.cpp)
 
 add_call_v3_test(test_query_ir_reuse_label_and_type_reads ReuseLabelAndTypeReadsTest.cpp)

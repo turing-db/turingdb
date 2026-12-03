@@ -24,6 +24,7 @@
 #include "DBRowEstimator.h"
 #include "DBStagePlanner.h"
 #include "DBWrittenOrder.h"
+#include "IRConstantColumn.h"
 
 namespace mlir::db {
 
@@ -34,12 +35,13 @@ namespace mlir::db {
 
 namespace {
 
-// A filter whose mask reads the columns one op makes, such as an edge and its type, and where
-// its mask should be rebuilt: right after that op, over the anchor of each input of the cone,
-// in the order of the inputs.
+// A filter whose mask reads the columns on the rows of one op, such as an edge and its type, or
+// a node it binds and a column carried through it, and where its mask should be rebuilt: right
+// after that op, over each input's column on its rows, in the order of the inputs.
 struct PushablePredicate {
     llvm::SmallVector<Value, 2> _anchors;
     MaskCone _cone;
+    Operation* _producer {nullptr};
 };
 
 bool madeByOneOp(llvm::ArrayRef<Value> anchors) {
@@ -83,6 +85,90 @@ Value scannedAnchorEqualTo(Value anchor, llvm::ArrayRef<ColumnEquality> anchorEq
     return {};
 }
 
+// Whether @param value is defined ahead of @param op, in its block or in a block holding it
+bool definedAhead(Value value, Operation* op) {
+    Operation* const ancestor = value.getParentBlock()->findAncestorOpInBlock(*op);
+    Operation* const def = value.getDefiningOp();
+
+    return ancestor && (!def || def->isBeforeInBlock(ancestor));
+}
+
+// The column @param input is on the rows @param producer hands on, found by climbing the ops
+// that carry it there. Null where the climb reaches the op binding it before @param producer.
+// A value holding one value for every row, a parameter or a body's row constant, is that
+// column itself wherever it is defined ahead.
+Value columnOnTheRowsOf(Value input, Operation* producer, bool& crossedRowOp) {
+    if (::db::yieldsConstantColumn(input)) {
+        return definedAhead(input, producer) ? input : Value();
+    }
+
+    Value column = input;
+    while (column && column.getDefiningOp() != producer) {
+        LineageStep step;
+        stepTowardLineageAnchor(column, step);
+
+        crossedRowOp = crossedRowOp || step._crossesRowOp;
+        column = step._isAnchor ? Value() : step._next;
+    }
+
+    return column;
+}
+
+// A predicate whose inputs are bound at several ops is bound once the last of them has run: it
+// can be rebuilt on the rows of the one that carries every other input, which this returns
+Operation* bindOnTheRowsOfOneProducer(llvm::ArrayRef<Value> inputs, llvm::SmallVectorImpl<Value>& anchors, bool& crossedRowOp) {
+    llvm::SmallSetVector<Operation*, 4> producers;
+    for (const Value anchor : anchors) {
+        if (anchor) {
+            producers.insert(anchor.getDefiningOp());
+        }
+    }
+
+    for (Operation* const producer : producers) {
+        llvm::SmallVector<Value, 2> columns;
+        bool crossed = false;
+
+        for (const Value input : inputs) {
+            const Value column = columnOnTheRowsOf(input, producer, crossed);
+            if (!column) {
+                break;
+            }
+
+            columns.push_back(column);
+        }
+
+        if (columns.size() == inputs.size()) {
+            anchors.assign(columns.begin(), columns.end());
+            crossedRowOp = crossed;
+            return producer;
+        }
+    }
+
+    return nullptr;
+}
+
+// Where the equalities the climbs crossed hold every anchor to a scanned node, the predicate
+// is the scan's to apply
+void holdAnchorsToTheirScan(llvm::SmallVectorImpl<Value>& anchors,
+                            llvm::ArrayRef<ColumnEquality> anchorEqualities,
+                            bool& crossedRowOp) {
+    llvm::SmallVector<Value, 2> equatedAnchors;
+    for (const Value anchor : anchors) {
+        const Value equatedAnchor = scannedAnchorEqualTo(anchor, anchorEqualities);
+        if (!equatedAnchor) {
+            break;
+        }
+
+        equatedAnchors.push_back(equatedAnchor);
+    }
+
+    const bool scansEveryAnchor = equatedAnchors.size() == anchors.size() && madeByOneOp(equatedAnchors);
+    if (scansEveryAnchor) {
+        anchors.assign(equatedAnchors.begin(), equatedAnchors.end());
+        crossedRowOp = true;
+    }
+}
+
 bool matchPushablePredicate(FilterOp filter,
                             const DBWrittenOrder& order,
                             LineageClimbs& climbs,
@@ -98,34 +184,30 @@ bool matchPushablePredicate(FilterOp filter,
     }
 
     bool crossedRowOp = false;
+    bool anchorsEveryInput = true;
     llvm::SmallVector<ColumnEquality, 4> anchorEqualities;
     for (const Value input : pushable._cone._inputs) {
         const Value inputAnchor = climbs.climb(input, crossedRowOp, anchorEqualities);
-        if (!inputAnchor) {
-            return false;
-        }
-
+        anchorsEveryInput = anchorsEveryInput && inputAnchor;
         pushable._anchors.push_back(inputAnchor);
     }
 
-    if (!madeByOneOp(pushable._anchors)) {
+    // An equality of two node columns stays where it is: the climbs of the filters below it
+    // read it to hold their columns to a scan, and the join and reroot passes match it there
+    llvm::SmallVector<ColumnEquality, 2> columnEqualities;
+    collectColumnEqualities(filter, columnEqualities);
+
+    if (anchorsEveryInput && madeByOneOp(pushable._anchors)) {
+        holdAnchorsToTheirScan(pushable._anchors, anchorEqualities, crossedRowOp);
+        pushable._producer = pushable._anchors.front().getDefiningOp();
+    } else if (!columnEqualities.empty()) {
         return false;
+    } else {
+        pushable._producer = bindOnTheRowsOfOneProducer(pushable._cone._inputs.getArrayRef(), pushable._anchors, crossedRowOp);
     }
 
-    llvm::SmallVector<Value, 2> equatedAnchors;
-    for (const Value anchor : pushable._anchors) {
-        const Value equatedAnchor = scannedAnchorEqualTo(anchor, anchorEqualities);
-        if (!equatedAnchor) {
-            break;
-        }
-
-        equatedAnchors.push_back(equatedAnchor);
-    }
-
-    const bool scansEveryAnchor = equatedAnchors.size() == pushable._anchors.size() && madeByOneOp(equatedAnchors);
-    if (scansEveryAnchor) {
-        pushable._anchors = equatedAnchors;
-        crossedRowOp = true;
+    if (!pushable._producer) {
+        return false;
     }
 
     // Crossing only filters leaves the predicate over the rows the anchor produced already:
@@ -138,14 +220,14 @@ bool matchPushablePredicate(FilterOp filter,
     // A filter pushed to just after the anchor's producer cuts the rows of every op between the
     // two, so a write among them would no longer run on the rows the filter drops. A write the
     // producer holds has run on every row by then.
-    return !order.writesBetween(pushable._anchors.front().getDefiningOp(), filter.getOperation());
+    return !order.writesBetween(pushable._producer, filter.getOperation());
 }
 
 void pushDownPredicate(FilterOp filter, const PushablePredicate& pushable, mlir::OpBuilder& builder) {
     const MaskCone& cone = pushable._cone;
     const mlir::Location loc = filter.getLoc();
 
-    Operation* const anchorProducer = pushable._anchors.front().getDefiningOp();
+    Operation* const anchorProducer = pushable._producer;
 
     llvm::SmallVector<mlir::Value> liveColumns;
     for (const mlir::Value result : anchorProducer->getResults()) {
@@ -253,7 +335,7 @@ bool computesAheadOf(Value conjunct, Value lowerMask, const llvm::SmallPtrSetImp
             return false;
         }
 
-        llvm::append_range(pending, def->getOperands());
+        collectValuesRead(def, pending);
     }
 
     return true;

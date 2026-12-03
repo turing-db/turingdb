@@ -7,10 +7,8 @@
 #include "mlir/IR/Operation.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/ValueRange.h"
-#include "mlir/Transforms/RegionUtils.h"
 
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
@@ -187,11 +185,7 @@ bool collectCarriedRowOps(Unwind unwind, ConeCache& cache, llvm::SmallVectorImpl
         }
 
         rowOps.push_back(def);
-        llvm::append_range(pending, def->getOperands());
-
-        llvm::SetVector<Value> readFromAbove;
-        mlir::getUsedValuesDefinedAbove(def->getRegions(), readFromAbove);
-        llvm::append_range(pending, readFromAbove);
+        collectValuesRead(def, pending);
     }
 
     for (Operation* const rowOp : rowOps) {

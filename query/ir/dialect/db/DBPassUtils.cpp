@@ -1,13 +1,11 @@
 #include "DBPassUtils.h"
 
-#include "mlir/Transforms/RegionUtils.h"
-
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 
 #include "IRConstantColumn.h"
 #include "DBColumnElement.h"
+#include "DBRowCone.h"
 #include "BoundEntityIDs.h"
 
 using namespace mlir;
@@ -194,11 +192,7 @@ void mlir::db::hoistDefinitionsAhead(llvm::ArrayRef<Value> values, Operation* an
         }
 
         hoisted.push_back(def);
-        llvm::append_range(pending, def->getOperands());
-
-        llvm::SetVector<Value> readFromAbove;
-        mlir::getUsedValuesDefinedAbove(def->getRegions(), readFromAbove);
-        llvm::append_range(pending, readFromAbove);
+        collectValuesRead(def, pending);
     }
 
     llvm::sort(hoisted, [](Operation* lhs, Operation* rhs) {
@@ -219,9 +213,12 @@ void mlir::db::eraseUnusedRowConeOf(Operation* root, mlir::RewriterBase& rewrite
             continue;
         }
 
+        llvm::SmallVector<Value> reads;
+        collectValuesRead(op, reads);
+
         llvm::SmallVector<Operation*> operandDefs;
-        for (const Value operand : op->getOperands()) {
-            Operation* const def = operand.getDefiningOp();
+        for (const Value read : reads) {
+            Operation* const def = read.getDefiningOp();
             if (def && computesFromTheRow(def)) {
                 operandDefs.push_back(def);
             }

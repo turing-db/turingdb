@@ -376,15 +376,18 @@ Value cloneSeedIDs(Value ids, const PatternJunction& junction, mlir::IRMapping& 
             continue;
         }
 
-        bool operandsPending = false;
-        for (const Value operand : llvm::reverse(def->getOperands())) {
-            if (!seedColumns.contains(operand)) {
-                worklist.push_back(operand);
-                operandsPending = true;
+        llvm::SmallVector<Value> reads;
+        collectValuesRead(def, reads);
+
+        bool readsPending = false;
+        for (const Value read : llvm::reverse(reads)) {
+            if (!seedColumns.contains(read)) {
+                worklist.push_back(read);
+                readsPending = true;
             }
         }
 
-        if (operandsPending) {
+        if (readsPending) {
             continue;
         }
 

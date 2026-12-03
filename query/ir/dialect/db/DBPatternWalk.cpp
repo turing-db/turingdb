@@ -470,15 +470,18 @@ Value PatternReplay::materialize(Value value) {
         }
 
         if (computing) {
-            bool operandsPending = false;
-            for (const Value operand : llvm::reverse(computing->getOperands())) {
-                if (!materialized.contains(operand)) {
-                    worklist.push_back(operand);
-                    operandsPending = true;
+            llvm::SmallVector<Value> reads;
+            collectValuesRead(computing, reads);
+
+            bool readsPending = false;
+            for (const Value read : llvm::reverse(reads)) {
+                if (!materialized.contains(read)) {
+                    worklist.push_back(read);
+                    readsPending = true;
                 }
             }
 
-            if (operandsPending) {
+            if (readsPending) {
                 continue;
             }
 
