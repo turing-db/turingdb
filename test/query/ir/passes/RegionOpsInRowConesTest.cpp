@@ -110,8 +110,8 @@ func.func @main() {
 }
 )mlir";
 
-// The predicate runs its body once per element of each row, a cost the stage planner does not
-// count, so it stays on the rows the filter below keeps
+// The predicate runs its body once per element of each row, so it stays on the rows the filter
+// below keeps
 TEST_F(RegionOpsInRowConesTest, keepsAListPredicateFilterAboveTheFilterBelow) {
     const mlir::OwningOpRef<mlir::ModuleOp> module = parse(listPredicateFilterOverAFilter);
     ASSERT_TRUE(module);

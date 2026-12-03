@@ -23,13 +23,11 @@ std::optional<int64_t> literalInteger(Value value) {
     return integer.getInt();
 }
 
-// A list bound when the query runs has a length no statistic of the graph measures, so it
-// reads at the figure an uncountable source does
 double estimateListedEntities(size_t literalCount, mlir::OperandRange boundIDs, const CostModelSettings& costModel) {
     double listed = static_cast<double>(literalCount);
     for (const Value bound : boundIDs) {
         const bool listsIDs = isa<storage::ListType>(::db::declaredColumnElement(bound));
-        listed += listsIDs ? costModel._uncountableRows : 1.0;
+        listed += listsIDs ? estimateListLength(bound, costModel) : 1.0;
     }
 
     return listed;
@@ -122,25 +120,47 @@ size_t mlir::db::estimateIndexedEdges(ArrayAttr labelNames,
     return estimation.estimateOutEdgeCount(labels);
 }
 
-double mlir::db::estimateUnwoundRows(Unwind unwind, const CostModelSettings& costModel) {
-    Range range = unwind.getSource().getDefiningOp<Range>();
-    if (!range) {
+bool mlir::db::countListElements(Value list, double& count) {
+    Operation* const def = list.getDefiningOp();
+
+    if (ConstantOp constant = dyn_cast_or_null<ConstantOp>(def)) {
+        const ArrayAttr elements = dyn_cast<ArrayAttr>(constant.getValue());
+        if (!elements) {
+            return false;
+        }
+
+        count = static_cast<double>(elements.size());
+        return true;
+    } else if (MakeList built = dyn_cast_or_null<MakeList>(def)) {
+        count = static_cast<double>(built.getElements().size());
+        return true;
+    } else if (Range range = dyn_cast_or_null<Range>(def)) {
+        const Value stepColumn = range.getStep();
+        const std::optional<int64_t> start = literalInteger(range.getStart());
+        const std::optional<int64_t> end = literalInteger(range.getEnd());
+        const std::optional<int64_t> step = stepColumn ? literalInteger(stepColumn) : std::optional<int64_t>(1);
+
+        const bool countsLiterals = start && end && step && *step != 0;
+        if (!countsLiterals) {
+            return false;
+        }
+
+        const double steps = (static_cast<double>(*end) - static_cast<double>(*start)) / static_cast<double>(*step);
+
+        count = steps < 0 ? 0 : floor(steps) + 1;
+        return true;
+    }
+
+    return false;
+}
+
+double mlir::db::estimateListLength(Value list, const CostModelSettings& costModel) {
+    double count = 0;
+    if (!countListElements(list, count)) {
         return costModel._uncountableRows;
     }
 
-    const Value stepColumn = range.getStep();
-    const std::optional<int64_t> start = literalInteger(range.getStart());
-    const std::optional<int64_t> end = literalInteger(range.getEnd());
-    const std::optional<int64_t> step = stepColumn ? literalInteger(stepColumn) : std::optional<int64_t>(1);
-
-    const bool countsLiterals = start && end && step && *step != 0;
-    if (!countsLiterals) {
-        return costModel._uncountableRows;
-    }
-
-    const double steps = (static_cast<double>(*end) - static_cast<double>(*start)) / static_cast<double>(*step);
-
-    return steps < 0 ? 0 : floor(steps) + 1;
+    return count;
 }
 
 void mlir::db::collectEdgeTypes(ArrayAttr names, const ::db::GraphMetadata& metadata, llvm::SmallVectorImpl<::db::EdgeTypeID>& edgeTypes) {
@@ -763,8 +783,7 @@ bool RowEstimator::findSharedNeighbours(Value first, Value second, const WalkKno
 
 double RowEstimator::getMembershipSelectivity(InOp membership, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
     MakeList list = membership.getRhs().getDefiningOp<MakeList>();
-    ConstantOp constant = membership.getRhs().getDefiningOp<ConstantOp>();
-    const ArrayAttr elements = constant ? dyn_cast<ArrayAttr>(constant.getValue()) : ArrayAttr();
+    double elements = 0;
 
     if (list) {
         double missed = 1;
@@ -773,13 +792,13 @@ double RowEstimator::getMembershipSelectivity(InOp membership, llvm::function_re
         }
 
         return 1 - missed;
-    } else if (!elements) {
+    } else if (!countListElements(membership.getRhs(), elements)) {
         return _costModel._membershipSelectivityCeiling;
     }
 
     const double elementShare = getEqualityShare(getDistinctValues(membership.getLhs(), nodeOf, knowledge));
 
-    return std::min(_costModel._membershipSelectivityCeiling, elementShare * static_cast<double>(elements.size()));
+    return std::min(_costModel._membershipSelectivityCeiling, elementShare * elements);
 }
 
 double RowEstimator::getLeafSelectivity(Value predicate, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
@@ -827,7 +846,7 @@ std::optional<double> mlir::db::estimateSourceRows(Operation* op, const RowEstim
 
 std::optional<double> mlir::db::estimateRowMultiplier(Operation* op, const RowEstimator& estimator, WalkKnowledge& knowledge) {
     if (Unwind unwind = dyn_cast<Unwind>(op)) {
-        return estimateUnwoundRows(unwind, estimator.getCostModel());
+        return estimateListLength(unwind.getSource(), estimator.getCostModel());
     } else if (!isEdgeHop(op)) {
         return std::nullopt;
     }

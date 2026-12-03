@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 #include "IRConstantColumn.h"
+
+#include "DBRowEstimator.h"
 
 using namespace mlir;
 using namespace mlir::db;
@@ -295,9 +298,19 @@ double DBStagePlanner::rowCostOf(Operation* op) {
     }
 
     double cost = 0;
-    op->walk([this, &cost](Operation* nested) {
-        cost += ownRowCostOf(nested);
-    });
+    llvm::SmallVector<std::pair<Operation*, double>> pending {{op, 1.0}};
+    while (!pending.empty()) {
+        const auto [current, runsPerRow] = pending.pop_back_val();
+        cost += runsPerRow * ownRowCostOf(current);
+
+        ElementBodyOpInterface elementBody = dyn_cast<ElementBodyOpInterface>(current);
+        const double bodyRunsPerRow = elementBody ? runsPerRow * estimateListLength(elementBody.getElementList(), _costModel) : runsPerRow;
+        for (Region& region : current->getRegions()) {
+            for (Operation& nested : region.getOps()) {
+                pending.emplace_back(&nested, bodyRunsPerRow);
+            }
+        }
+    }
 
     return cost;
 }
