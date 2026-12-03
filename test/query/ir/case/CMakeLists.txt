@@ -67,3 +67,5 @@ target_include_directories(test_query_ir_case_over_schema_id PRIVATE ${IR_TEST_D
 add_turing_test(test_query_ir_schema_id_beside_other_types SchemaIDBesideOtherTypesTest.cpp)
 target_sources(test_query_ir_schema_id_beside_other_types PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
 target_include_directories(test_query_ir_schema_id_beside_other_types PRIVATE ${IR_TEST_DIR})
+
+add_ir_tests(test_query_ir_region_read_from_above RegionReadFromAboveTest.cpp)
