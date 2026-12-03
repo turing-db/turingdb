@@ -31,7 +31,7 @@ struct PatternStep {
 };
 
 // The ops a pattern is built of, from the scan at its root: hops, walks, the filters
-// constraining what they bind, and the row-wise ops those filters read
+// constraining what they bind, and the ops computing from the row that those filters read
 struct SeedPattern {
     Operation* _root {nullptr};
     llvm::SmallPtrSet<Operation*, 32> _ops;
@@ -96,6 +96,9 @@ struct WalkEvent {
 
 // The value a pattern column was bound as, following the ops that only hand it on
 Value patternOrigin(Value column, const SeedPattern& pattern);
+
+// Whether a pattern op that may raise on some row computes @param value
+bool raisesInThePattern(Value value, const SeedPattern& pattern);
 
 void collectPatternInputs(Value value, const SeedPattern& pattern, llvm::SmallPtrSetImpl<void*>& inputs);
 

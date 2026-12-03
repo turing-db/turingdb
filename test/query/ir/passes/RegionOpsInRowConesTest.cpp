@@ -439,6 +439,61 @@ TEST_F(RegionOpsInRowConesTest, fusesAPropertyEqualityAndRebuildsTheCoalesceOver
     ASSERT_EQ(coalesces.size(), 1u);
 }
 
+// MATCH (s:Person {name: 'Remy'}) WITH s MATCH (x)-[:INTERESTED_IN]->(i)
+// WHERE x = s AND CASE WHEN i:Exotic THEN i.isReal ELSE true END RETURN i.name,
+// with the CASE filter placed in the factor of the pattern
+const char* const seedEqualityOverAPatternHoldingACase = R"mlir(
+func.func @main() {
+  %remy = db.constant("Remy" : !storage.string)
+  %p:3 = db.cross_product factor {
+    %s = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+    %name = db.get_node_properties(%s, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
+    %isRemy = db.eq %name, %remy : (!db.column<!storage.nullable<!storage.string>>, !db.column<!storage.string>) -> !db.column<!storage.bool>
+    %sf = db.filter(%isRemy, {%s}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+    db.yield %sf : !db.column<!storage.node_id>
+  } factor {
+    %x = db.scan_nodes() : !db.column<!storage.node_id>
+    %xs, %e, %et, %i = db.get_out_edges(%x, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    %interested = db.check_edge_type_constraint(%et, ["INTERESTED_IN"]) : (!db.column<!storage.edge_type_id>) -> !db.column<!storage.bool>
+    %xf, %if = db.filter(%interested, {%xs, %i}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    %labels = db.get_node_label_set(%if) : (!db.column<!storage.node_id>) -> !db.column<!storage.labelset_id>
+    %exotic = db.check_label_constraint(%labels, ["Exotic"]) {nullable} : (!db.column<!storage.labelset_id>) -> !db.column<!storage.bool>
+    %case = db.lazy_case({%if, %exotic}) {
+    ^bb0(%iIn: !db.column<!storage.node_id>, %exoticIn: !db.column<!storage.bool>):
+      db.case_yield %exoticIn : !db.column<!storage.bool>
+    }, {
+    ^bb0(%iIn: !db.column<!storage.node_id>, %exoticIn: !db.column<!storage.bool>):
+      %real = db.get_node_properties(%iIn, "isReal") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+      db.case_yield %real : !db.column<!storage.nullable<i1>>
+    }, {
+    ^bb0(%iIn: !db.column<!storage.node_id>, %exoticIn: !db.column<!storage.bool>):
+      %yes = db.constant(true)
+      db.case_yield %yes : !db.column<i1>
+    } : (!db.column<!storage.node_id>, !db.column<!storage.bool>) -> !db.column<!storage.nullable<i1>>
+    %xc, %ic = db.filter(%case, {%xf, %if}) : (!db.column<!storage.nullable<i1>>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    db.yield %xc, %ic : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  }
+  %same = db.eq %p#1, %p#0 : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
+  %interest = db.filter(%same, {%p#2}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  %interestName = db.get_node_properties(%interest, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
+  db.output(%interestName) : !db.column<!storage.nullable<!storage.string>>
+  return
+}
+)mlir";
+
+// The pattern of x is walked out from the people named Remy, its CASE filter rebuilt over the
+// interests the walk reaches, rather than every node scanned to be checked against them
+TEST_F(RegionOpsInRowConesTest, reRootsAPatternHoldingACaseAtTheSeed) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(seedEqualityOverAPatternHoldingACase);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createRerootPatternAtSeed()));
+
+    EXPECT_EQ(countOps<mlir::db::CrossProduct>(*module), 0u);
+    EXPECT_EQ(countOps<mlir::db::ScanNodes>(*module), 0u);
+    EXPECT_EQ(countOps<mlir::db::ScanNodesByLabel>(*module), 1u);
+    EXPECT_EQ(countOps<mlir::db::LazyCase>(*module), 1u);
+}
+
 // MATCH (a:Person), (b:Interest) UNWIND [y IN [1, 2] | a.age] AS x RETURN x, a, b, with the
 // comprehension's body reading a from above it
 const char* const unwindOfAComprehensionReadingOneFactor = R"mlir(

@@ -224,6 +224,8 @@ add_ir_tests(test_query_ir_stage_planner_region_reads StagePlannerRegionReadsTes
 
 add_ir_tests(test_query_ir_region_ops_in_row_cones RegionOpsInRowConesTest.cpp)
 
+add_call_v3_test(test_query_ir_reroot_past_a_case RerootPastACaseTest.cpp)
+
 add_ir_tests(test_query_ir_push_down_label_and_type_tests PushDownLabelAndTypeTestsTest.cpp)
 
 add_ir_tests(test_query_ir_push_down_label_and_type_tests_cypher PushDownLabelAndTypeTestsCypherTest.cpp)

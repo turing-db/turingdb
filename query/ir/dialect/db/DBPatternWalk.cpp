@@ -24,8 +24,10 @@ size_t eventRank(const WalkEvent& event) {
     return 2;
 }
 
-bool raisesOnSomeRow(Value mask, const SeedPattern& pattern) {
-    llvm::SmallVector<Value> pending {mask};
+}
+
+bool mlir::db::raisesInThePattern(Value value, const SeedPattern& pattern) {
+    llvm::SmallVector<Value> pending {value};
     llvm::DenseSet<Value> visited;
 
     while (!pending.empty()) {
@@ -35,7 +37,7 @@ bool raisesOnSomeRow(Value mask, const SeedPattern& pattern) {
         }
 
         Operation* const def = current.getDefiningOp();
-        if (!def || !pattern._ops.contains(def) || !computesPerRow(def)) {
+        if (!def || !pattern._ops.contains(def) || !computesFromTheRow(def)) {
             continue;
         } else if (raisesOnSomeRows(def)) {
             return true;
@@ -45,8 +47,6 @@ bool raisesOnSomeRow(Value mask, const SeedPattern& pattern) {
     }
 
     return false;
-}
-
 }
 
 void mlir::db::readProductJunction(CrossProduct product, bool patternOnTheLeft, PatternJunction& junction) {
@@ -163,7 +163,7 @@ void mlir::db::collectPatternInputs(Value value, const SeedPattern& pattern, llv
         }
 
         Operation* const def = current.getDefiningOp();
-        if (def && pattern._ops.contains(def) && computesPerRow(def)) {
+        if (def && pattern._ops.contains(def) && computesFromTheRow(def)) {
             ::db::collectValuesRead(def, worklist);
             continue;
         }
@@ -172,7 +172,7 @@ void mlir::db::collectPatternInputs(Value value, const SeedPattern& pattern, llv
         Operation* const originDef = origin.getDefiningOp();
         if (!originDef || !pattern._ops.contains(originDef)) {
             continue;
-        } else if (computesPerRow(originDef)) {
+        } else if (computesFromTheRow(originDef)) {
             worklist.push_back(origin);
         } else {
             inputs.insert(origin.getAsOpaquePointer());
@@ -237,7 +237,7 @@ bool mlir::db::analyzePattern(SeedPattern& pattern, llvm::ArrayRef<Operation*> o
     }
 
     for (Operation* const op : orderedOps) {
-        if (op == pattern._root || computesPerRow(op)) {
+        if (op == pattern._root || computesFromTheRow(op)) {
             continue;
         } else if (FilterOp filter = dyn_cast<FilterOp>(op)) {
             pattern._filters.push_back(filter);
@@ -386,7 +386,7 @@ bool mlir::db::planWalk(const SeedPattern& pattern,
             const bool unapplied = !appliedFilters.contains(filter.getOperation());
             const bool applicable = unapplied
                                  && readsBound(mask)
-                                 && (!raisesOnSomeRow(mask, pattern) || holdsWhatPrecedes(filter));
+                                 && (!raisesInThePattern(mask, pattern) || holdsWhatPrecedes(filter));
             if (applicable) {
                 checks.push_back(WalkEvent {._kind = WalkEvent::Kind::Filter, ._filter = filter});
                 appliedFilters.insert(filter.getOperation());
@@ -468,8 +468,8 @@ Value PatternReplay::materialize(Value value) {
         } else if (def && _pattern._ops.contains(def)) {
             computing = origin.getDefiningOp();
 
-            const bool computedPerRow = computing && _pattern._ops.contains(computing) && computesPerRow(computing);
-            bioassert(computedPerRow, "A pattern column read before the step binding it");
+            const bool computedFromTheRow = computing && _pattern._ops.contains(computing) && computesFromTheRow(computing);
+            bioassert(computedFromTheRow, "A pattern column read before the step binding it");
         } else if (!def || isVisibleHere(pending)) {
             materialized.map(pending, pending);
         } else {

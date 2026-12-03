@@ -212,7 +212,7 @@ bool isComputedFromTheSeed(Value ids, const PatternJunction& junction, Operation
 
             const size_t resultIndex = cast<OpResult>(current).getResultNumber();
             worklist.push_back(carrying.getColumnsToFilter()[resultIndex]);
-        } else if (!computesPerRow(def)) {
+        } else if (!computesFromTheRow(def) || raisesOnSomeRows(def)) {
             return false;
         } else {
             ::db::collectValuesRead(def, worklist);
@@ -242,7 +242,7 @@ bool readsTheJunctionRowWise(const PatternJunction& junction, FilterOp filter) {
             continue;
         }
 
-        if (!isa<FilterOp>(op) && !computesPerRow(&op)) {
+        if (!isa<FilterOp>(op) && !computesFromTheRow(&op)) {
             return false;
         }
 
@@ -768,7 +768,7 @@ bool collectRootedPattern(Operation* scan, CheapestRoot& match) {
         ExplorePaths exploration = dyn_cast<ExplorePaths>(op);
         const bool explores = exploration && walksFreely(exploration);
 
-        const bool buildsThePattern = isa<FilterOp>(op) || isHop(&op) || explores || computesPerRow(&op);
+        const bool buildsThePattern = isa<FilterOp>(op) || isHop(&op) || explores || computesFromTheRow(&op);
         if (!buildsThePattern) {
             match._end = &op;
             return true;
@@ -850,6 +850,10 @@ bool matchJoinConjunct(Value conjunct,
         if (llvm::is_contained(junction._otherResults, climbed)) {
             readsTheOtherSide = true;
         } else if (const Value patternColumn = junctionSource(junction, climbed)) {
+            if (raisesInThePattern(patternColumn, pattern)) {
+                return false;
+            }
+
             collectPatternInputs(patternColumn, pattern, join._patternInputs);
         } else if (!isDefinedAhead(input, junction._op)) {
             return false;
