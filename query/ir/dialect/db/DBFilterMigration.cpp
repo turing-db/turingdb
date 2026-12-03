@@ -353,8 +353,7 @@ private:
             collectExclusiveCone(conjunct, block, _constantColumns, cone);
 
             const bool computedInTheCone = !cone._ops.empty() && cone._ops.back() == conjunct.getDefiningOp();
-            const bool staysOnItsRows = mayHoldAnyType(conjunct) || llvm::any_of(cone._ops, repeatsABodyPerElement);
-            if (!computedInTheCone || staysOnItsRows) {
+            if (!computedInTheCone || mayHoldAnyType(conjunct)) {
                 continue;
             }
 

@@ -32,10 +32,6 @@ bool computesPerRow(Operation* op);
 // or a list comprehension, is one when every op its body holds is one.
 bool computesFromTheRow(Operation* op);
 
-// An op running a body once per element of a list, or holding one. push_down_filters and
-// merge_filters leave it on the rows it was written on.
-bool repeatsABodyPerElement(Operation* op);
-
 // Gathers the mask's compute cone, the ops @param joinsTheCone accepts, and the external
 // columns feeding it. Valid even when the cone spans blocks.
 void collectConePostOrder(Value mask,
