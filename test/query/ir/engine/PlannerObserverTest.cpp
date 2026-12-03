@@ -64,7 +64,7 @@ public:
         renderOperation(pass._module, recorded._before);
     }
 
-    void onPassEnded(const PlannerPass& pass, std::chrono::nanoseconds duration, bool changedTheIR) override {
+    void onPassEnded(const PlannerPass& pass, std::chrono::nanoseconds duration, bool changedTheIR, std::string_view moduleAfter) override {
         ASSERT_FALSE(_passes.empty());
 
         RecordedPass& recorded = _passes.back();

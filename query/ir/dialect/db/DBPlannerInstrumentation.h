@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <chrono>
+#include <string>
 
 #include "mlir/Pass/PassInstrumentation.h"
 
@@ -38,6 +39,7 @@ private:
     DBStructuralHash _hashBefore;
     DBStructuralHash _hashAfter;
     std::chrono::steady_clock::time_point _startTime;
+    std::string _moduleAfter;
 
     bool isTrackingChanges() const;
     void endPass(Operation* op);

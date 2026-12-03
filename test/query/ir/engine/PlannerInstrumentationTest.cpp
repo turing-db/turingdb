@@ -39,7 +39,7 @@ public:
         }
     }
 
-    void onPassEnded(const PlannerPass& pass, std::chrono::nanoseconds duration, bool changedTheIR) override {
+    void onPassEnded(const PlannerPass& pass, std::chrono::nanoseconds duration, bool changedTheIR, std::string_view moduleAfter) override {
         _ended.push_back({._position = pass._position, ._changedTheIR = changedTheIR});
     }
 
