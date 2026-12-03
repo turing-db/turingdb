@@ -169,6 +169,12 @@ public:
                   uint64_t maxHops);
 
     bool isBuilt() const { return _built; }
+
+    // Whether the batches were built from these targets for this walk
+    bool isBuiltFor(std::span<const NodeID> targets,
+                    PathExplorationDir direction,
+                    std::span<const EdgeTypeID> edgeTypes,
+                    uint64_t maxHops) const;
     bool isDense() const;
     size_t getBatchCount() const { return _batches.size(); }
     size_t getReachedCount() const;
@@ -230,6 +236,12 @@ private:
     std::unordered_map<uint64_t, PathTargetHandle> _handles;
     PathDistanceIndex _set;
     bool _built {false};
+
+    // The walk the batches were built for, empty in the set mode
+    std::vector<NodeID> _builtTargets;
+    std::vector<EdgeTypeID> _builtEdgeTypes;
+    PathExplorationDir _builtDirection {PathExplorationDir::FORWARD};
+    uint64_t _builtMaxHops {0};
 
     static void planBatch(const PartDirectory& parts,
                           PathExplorationDir direction,
