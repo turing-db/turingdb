@@ -83,6 +83,10 @@ add_call_v3_test(test_query_ir_call_boolean_predicates CallBooleanPredicatesTest
 
 add_call_v3_test(test_query_ir_call_show_indexes CallShowIndexesTest.cpp)
 
+# db.dump_stats writes into the data directory, which the CallV3Test fixture does not expose.
+add_ir_tests(test_query_ir_call_dump_stats CallDumpStatsTest.cpp)
+target_sources(test_query_ir_call_dump_stats PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
+
 add_call_v3_test(test_query_ir_standalone_call StandaloneCallTest.cpp)
 
 add_call_v3_test(test_query_ir_unwind_node_seed_call_v3 UnwindNodeSeedCallV3Test.cpp)

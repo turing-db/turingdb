@@ -24,7 +24,8 @@
 #include "VectorSearchQuery.h"
 #include "VectorSearchResult.h"
 
-#include "NLSystemContext.h"
+#include "DataDir.h"
+#include "Path.h"
 
 #include "NLProgram.h"
 #include "NLRuntimeProperty.h"
@@ -658,7 +659,7 @@ void NLExecutor::runLoadCSVLoop(NLExecutionContext* context, NLFunctionData* dat
     }
 
     fs::Path path;
-    NLSystemContext::resolveInDataDir(path, *dataDir, loopData->getPath());
+    fs::DataDir::resolve(path, *dataDir, loopData->getPath());
 
     // The file's shape decides what the fields the query named resolve to: a header line
     // names them, and the first record fixes how many a record carries - which is also
