@@ -810,6 +810,8 @@ double RowEstimator::getLeafSelectivity(Value predicate, llvm::function_ref<Valu
         return 1 - getEqualitySelectivity(inequality.getLhs(), inequality.getRhs(), nodeOf, knowledge);
     } else if (isa_and_nonnull<GtOp, LtOp, GteOp, LteOp>(def)) {
         return _costModel._rangeSelectivity;
+    } else if (isa_and_nonnull<StartsWithOp, EndsWithOp, ContainsOp>(def)) {
+        return _costModel._stringMatchSelectivity;
     } else if (InOp membership = dyn_cast_or_null<InOp>(def)) {
         return getMembershipSelectivity(membership, nodeOf, knowledge);
     } else if (CheckEdgeTypeConstraint typeCheck = dyn_cast_or_null<CheckEdgeTypeConstraint>(def)) {
