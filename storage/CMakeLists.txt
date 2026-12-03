@@ -105,6 +105,7 @@ set(storage_sources
         columns/ColumnStringTable.cpp
         columns/Functions.cpp
         columns/IndexTypeError.cpp
+        columns/ListMembership.cpp
         columns/OperandTypeError.cpp
 
         dataframe/Dataframe.cpp

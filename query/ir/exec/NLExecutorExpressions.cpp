@@ -18,6 +18,8 @@
 #include "columns/ColumnOperatorDispatcher.h"
 #include "columns/AllowedKinds.h"
 #include "columns/Functions.h"
+#include "columns/ListMembership.h"
+#include "columns/NullableOperands.h"
 #include "CellUtils.h"
 #include "QueryTypeName.h"
 #include "metadata/PropertyType.h"
@@ -331,6 +333,68 @@ template <typename ResCol, typename LhsCol, typename RhsCol>
 struct BinaryOpKernel<OP_MOD, ResCol, LhsCol, RhsCol> {
     static void run(Column* result, const Column* lhs, const Column* rhs, NLStepBuffers* mem) {
         runArithmeticOp<Mod, ResCol, LhsCol, RhsCol>(result, lhs, rhs, mem);
+    }
+};
+
+template <typename ResCol, typename LhsCol, typename RhsCol>
+concept HashesListMembership = std::same_as<ResCol, ColumnOptVector<CustomBool>>
+                            && HashedMember<ElementOf<LhsCol>>
+                            && std::same_as<ElementOf<RhsCol>, ListView>
+                            && !(IS_CONSTANT_COLUMN<LhsCol> && IS_CONSTANT_COLUMN<RhsCol>);
+
+// A list a run of rows shares - a constant, or one view carried along the rows - is hashed on
+// its second row, and the rest of the run probes it
+template <typename ResCol, typename LhsCol, typename RhsCol>
+    requires HashesListMembership<ResCol, LhsCol, RhsCol>
+struct BinaryOpKernel<OP_IN, ResCol, LhsCol, RhsCol> {
+    static void run(Column* result, const Column* lhs, const Column* rhs, NLStepBuffers*) {
+        ResCol* answers = static_cast<ResCol*>(result);
+        const LhsCol* values = static_cast<const LhsCol*>(lhs);
+        const RhsCol* lists = static_cast<const RhsCol*>(rhs);
+
+        const size_t rowCount = IS_CONSTANT_COLUMN<LhsCol> ? lists->size() : values->size();
+        resizeForRowWrites(answers, rowCount);
+
+        ListMembership membership;
+        ListView previous;
+
+        for (size_t row = 0; row < rowCount; row++) {
+            const auto value = operandRow(values, row);
+            const auto list = operandRow(lists, row);
+
+            if (hashesRow(value, list, membership, previous)) {
+                writeRow(answers, row, membership.find(TypeUtils::unwrap(value)));
+            } else {
+                writeRow(answers, row, In {}(operandRow(values, row), operandRow(lists, row)));
+            }
+        }
+
+        finishRowWrites(answers);
+    }
+
+    // Whether the row's list is the one the set holds, hashing it once it repeats the row
+    // before's: a list seen on one row alone is scanned, as hashing it would cost more
+    template <typename Value, typename List>
+    static bool hashesRow(const Value& value, const List& list, ListMembership& membership, ListView& previous) {
+        if (!holdsAValue(value) || !holdsAValue(list)) {
+            return false;
+        }
+
+        const ListView elements = TypeUtils::unwrap(list);
+        if (elements.size() < ListMembership::MIN_HASHED_SIZE) {
+            return false;
+        }
+
+        const std::span<const CellView> previousElements = previous.elements();
+        const bool repeats = previousElements.data() == elements.elements().data()
+                          && previousElements.size() == elements.size();
+        previous = elements;
+
+        if (!membership.isOf(elements) && repeats) {
+            membership.build(elements);
+        }
+
+        return membership.isOf(elements);
     }
 };
 
