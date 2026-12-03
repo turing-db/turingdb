@@ -1,28 +1,40 @@
 #include "PlannerReport.h"
 
+#include <algorithm>
+#include <span>
+#include <tuple>
+
 #include <nlohmann/json.hpp>
 
-#include "DBPasses.h"
+#include "metadata/GraphMetadata.h"
+#include "metadata/LabelSet.h"
+
+#include "CardinalityOverrides.h"
+#include "DBPlannerSettingNames.h"
 #include "ExplainReport.h"
 
 using namespace db;
 
 namespace {
 
-std::string_view getHashJoinModeName(mlir::db::HashJoinMode mode) {
-    switch (mode) {
-        case mlir::db::HashJoinMode::COST_BASED:
-            return "cost_based";
-        break;
-        case mlir::db::HashJoinMode::ALWAYS:
-            return "always";
-        break;
-        case mlir::db::HashJoinMode::NEVER:
-            return "never";
-        break;
+void fillLabelNames(const LabelSet& labels, const GraphMetadata& metadata, std::vector<std::string>& names) {
+    std::vector<LabelID> labelIDs;
+    labels.decompose(labelIDs);
+
+    for (const LabelID labelID : labelIDs) {
+        const std::optional<std::string_view> name = metadata.labels().getName(labelID);
+        names.emplace_back(name.value_or(""));
     }
 
-    return "";
+    std::ranges::sort(names);
+}
+
+void writeCostModel(const mlir::db::CostModelSettings& costModel, nlohmann::ordered_json& json) {
+    const std::span<const mlir::db::CostModelField> fields = mlir::db::PlannerSettingNames::getCostModelFields();
+    for (const mlir::db::CostModelField& field : fields) {
+        const std::string name(field._name);
+        std::visit([&](auto member) { json[name] = costModel.*member; }, field._member);
+    }
 }
 
 }
@@ -51,6 +63,36 @@ void PlannerReport::recordSettings(const mlir::db::DBPassContext& context) {
     _plannerSettings = context._settings;
 }
 
+void PlannerReport::recordPassSelection(const DBPassSelection& selection) {
+    _passSelection = selection;
+}
+
+void PlannerReport::recordOverrides(const CardinalityOverrides& overrides, const GraphMetadata& metadata) {
+    _nodeOverrides.clear();
+    for (const auto& [labels, count] : overrides.getNodeCounts()) {
+        ReportedNodeOverride& reported = _nodeOverrides.emplace_back();
+        fillLabelNames(labels, metadata, reported._labels);
+        reported._count = count;
+    }
+
+    _edgeOverrides.clear();
+    const EdgeTypeMap& edgeTypes = metadata.edgeTypes();
+    for (const auto& [key, count] : overrides.getEdgeCounts()) {
+        ReportedEdgeOverride& reported = _edgeOverrides.emplace_back();
+        fillLabelNames(key._source, metadata, reported._source);
+        fillLabelNames(key._target, metadata, reported._target);
+        if (key._edgeType) {
+            reported._edgeType = std::string(edgeTypes.getName(key._edgeType.value()).value_or(""));
+        }
+        reported._count = count;
+    }
+
+    std::ranges::sort(_nodeOverrides, {}, &ReportedNodeOverride::_labels);
+    std::ranges::sort(_edgeOverrides, {}, [](const ReportedEdgeOverride& reported) {
+        return std::tie(reported._source, reported._edgeType, reported._target);
+    });
+}
+
 void PlannerReport::recordDBModule(mlir::Operation* module) {
     _dbIR.clear();
     ExplainReport::renderModule(module, _dbIR);
@@ -74,11 +116,48 @@ void PlannerReport::write(std::ostream& out) const {
         });
     }
 
-    const std::string_view hashJoinMode = getHashJoinModeName(_plannerSettings._hashJoinMode);
+    nlohmann::ordered_json costModel = nlohmann::ordered_json::object();
+    writeCostModel(_plannerSettings._costModel, costModel);
+
+    const std::span<const size_t> disabledPositions = _passSelection.getDisabledPositions();
+    const nlohmann::ordered_json passSelection {
+        {"disabled_positions", std::vector<size_t>(disabledPositions.begin(), disabledPositions.end())},
+        {"bisect_limit", _passSelection.getBisectLimit()},
+    };
+
+    nlohmann::ordered_json nodeOverrides = nlohmann::ordered_json::array();
+    for (const ReportedNodeOverride& reported : _nodeOverrides) {
+        nodeOverrides.push_back({
+            {"labels", reported._labels},
+            {"count", reported._count},
+        });
+    }
+
+    nlohmann::ordered_json edgeOverrides = nlohmann::ordered_json::array();
+    for (const ReportedEdgeOverride& reported : _edgeOverrides) {
+        const nlohmann::ordered_json edgeType = reported._edgeType ? nlohmann::ordered_json(reported._edgeType.value())
+                                                                   : nlohmann::ordered_json(nullptr);
+        edgeOverrides.push_back({
+            {"source", reported._source},
+            {"type", edgeType},
+            {"target", reported._target},
+            {"count", reported._count},
+        });
+    }
+
+    const nlohmann::ordered_json overrides {
+        {"nodes", nodeOverrides},
+        {"edges", edgeOverrides},
+    };
+
+    const std::string_view hashJoinMode = mlir::db::PlannerSettingNames::getHashJoinModeName(_plannerSettings._hashJoinMode);
     const nlohmann::ordered_json settings {
         {"has_estimation", _hasEstimation},
         {"has_pending_writes", _hasPendingWrites},
         {"hash_join_mode", std::string(hashJoinMode)},
+        {"cost_model", costModel},
+        {"pass_selection", passSelection},
+        {"overrides", overrides},
     };
 
     const nlohmann::ordered_json report {
