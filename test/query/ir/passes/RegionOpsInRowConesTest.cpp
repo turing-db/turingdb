@@ -1,0 +1,327 @@
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <utility>
+
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/MLIRContext.h"
+#include "mlir/IR/OwningOpRef.h"
+#include "mlir/IR/Verifier.h"
+#include "mlir/Parser/Parser.h"
+#include "mlir/Pass/PassManager.h"
+#include "llvm/ADT/SmallVector.h"
+
+#include "DBDialect.h"
+#include "DBOps.h"
+#include "DBPasses.h"
+#include "StorageDialect.h"
+
+#include "IRTestOps.h"
+
+using namespace turing::test;
+
+// A CASE, a coalesce or a list op computes its value from the row alone when every op its body
+// holds does, so each pass moving or rebuilding a row computation takes one like any comparison
+class RegionOpsInRowConesTest : public ::testing::Test {
+protected:
+    RegionOpsInRowConesTest() {
+        _context.getOrLoadDialect<mlir::func::FuncDialect>();
+        _context.getOrLoadDialect<mlir::storage::Storage>();
+        _context.getOrLoadDialect<mlir::db::DB>();
+    }
+
+    mlir::OwningOpRef<mlir::ModuleOp> parse(const char* programText) {
+        return mlir::parseSourceString<mlir::ModuleOp>(programText, mlir::ParserConfig(&_context));
+    }
+
+    bool runPass(mlir::ModuleOp module, std::unique_ptr<mlir::Pass> pass) {
+        mlir::PassManager passManager(&_context);
+        passManager.addPass(std::move(pass));
+
+        return mlir::succeeded(passManager.run(module)) && mlir::succeeded(mlir::verify(module));
+    }
+
+    mlir::MLIRContext _context;
+    mlir::db::DBPassContext _passContext;
+};
+
+// MATCH (n:Person) WHERE n.hasPhD WITH n WHERE CASE WHEN n.age > 30 THEN n.isFrench ELSE false END
+// RETURN n
+const char* const caseFilterOverAFilter = R"mlir(
+func.func @main() {
+  %n = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+  %phd = db.get_node_properties(%n, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %phds = db.filter(%phd, {%n}) : (!db.column<!storage.nullable<i1>>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  %thirty = db.constant(30 : i64)
+  %no = db.constant(false)
+  %case = db.lazy_case({%phds}) {
+  ^bb0(%nIn: !db.column<!storage.node_id>):
+    %age = db.get_node_properties(%nIn, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %older = db.gt %age, %thirty : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
+    db.case_yield %older : !db.column<!storage.bool>
+  }, {
+  ^bb0(%nIn: !db.column<!storage.node_id>):
+    %french = db.get_node_properties(%nIn, "isFrench") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+    db.case_yield %french : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%nIn: !db.column<!storage.node_id>):
+    db.case_yield %no : !db.column<i1>
+  } : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %frenchPhds = db.filter(%case, {%phds}) : (!db.column<!storage.nullable<i1>>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%frenchPhds) : !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(RegionOpsInRowConesTest, mergesACaseFilterIntoTheFilterBelow) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(caseFilterOverAFilter);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createMergeFilters()));
+
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+    mlir::db::FilterOp filter = filters.front();
+
+    mlir::db::AndOp conjunction = filter.getMask().getDefiningOp<mlir::db::AndOp>();
+    ASSERT_TRUE(conjunction);
+    EXPECT_TRUE(conjunction.getRhs().getDefiningOp<mlir::db::LazyCase>());
+    EXPECT_TRUE(filter.getColumnsToFilter().front().getDefiningOp<mlir::db::ScanNodesByLabel>());
+}
+
+// MATCH (n:Person) WHERE n.hasPhD WITH n WHERE any(y IN range(1, 50000) WHERE y < n.age) RETURN n
+const char* const listPredicateFilterOverAFilter = R"mlir(
+func.func @main() {
+  %n = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+  %phd = db.get_node_properties(%n, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %phds = db.filter(%phd, {%n}) : (!db.column<!storage.nullable<i1>>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  %one = db.constant(1 : i64)
+  %many = db.constant(50000 : i64)
+  %ys = db.range(%one, %many) : (!db.column<i64>, !db.column<i64>) -> !db.column<!storage.list<i64>>
+  %ok = db.list_predicate(%ys, {%phds}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>, %nIn: !db.column<!storage.node_id>):
+    %age = db.get_node_properties(%nIn, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %below = db.lt %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
+  %kept = db.filter(%ok, {%phds}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%kept) : !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// The predicate runs its body once per element of each row, a cost the stage planner does not
+// count, so it stays on the rows the filter below keeps
+TEST_F(RegionOpsInRowConesTest, keepsAListPredicateFilterAboveTheFilterBelow) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(listPredicateFilterOverAFilter);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createMergeFilters()));
+
+    EXPECT_EQ(countOps<mlir::db::FilterOp>(*module), 2u);
+}
+
+// MATCH (a:Person), (b:Interest) WHERE CASE WHEN a.hasPhD THEN a.isFrench ELSE false END
+// RETURN a, b
+const char* const caseFilterOverOneFactor = R"mlir(
+func.func @main() {
+  %p:2 = db.cross_product factor {
+    %a = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+    db.yield %a : !db.column<!storage.node_id>
+  } factor {
+    %b = db.scan_nodes_by_label(["Interest"]) : !db.column<!storage.node_id>
+    db.yield %b : !db.column<!storage.node_id>
+  }
+  %phd = db.get_node_properties(%p#0, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %no = db.constant(false)
+  %case = db.lazy_case({%p#0, %phd}) {
+  ^bb0(%aIn: !db.column<!storage.node_id>, %phdIn: !db.column<!storage.nullable<i1>>):
+    db.case_yield %phdIn : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%aIn: !db.column<!storage.node_id>, %phdIn: !db.column<!storage.nullable<i1>>):
+    %french = db.get_node_properties(%aIn, "isFrench") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+    db.case_yield %french : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%aIn: !db.column<!storage.node_id>, %phdIn: !db.column<!storage.nullable<i1>>):
+    db.case_yield %no : !db.column<i1>
+  } : (!db.column<!storage.node_id>, !db.column<!storage.nullable<i1>>) -> !db.column<!storage.nullable<i1>>
+  %af, %bf = db.filter(%case, {%p#0, %p#1}) : (!db.column<!storage.nullable<i1>>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%af, %bf) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(RegionOpsInRowConesTest, placesACaseFilterInTheFactorItReads) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(caseFilterOverOneFactor);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createPlaceInFactors()));
+
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+    EXPECT_TRUE(filters.front()->getParentOfType<mlir::db::CrossProduct>());
+
+    llvm::SmallVector<mlir::db::LazyCase> cases = collect<mlir::db::LazyCase>(*module);
+    ASSERT_EQ(cases.size(), 1u);
+    EXPECT_TRUE(cases.front()->getParentOfType<mlir::db::CrossProduct>());
+}
+
+// MATCH (a:Person), (b:Interest) WHERE any(y IN [30, 32] WHERE y = a.age) RETURN a, b, with the
+// predicate's body reading a from above it
+const char* const listPredicateReadingOneFactor = R"mlir(
+func.func @main() {
+  %p:2 = db.cross_product factor {
+    %a = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+    db.yield %a : !db.column<!storage.node_id>
+  } factor {
+    %b = db.scan_nodes_by_label(["Interest"]) : !db.column<!storage.node_id>
+    db.yield %b : !db.column<!storage.node_id>
+  }
+  %ys = db.constant([30, 32])
+  %ok = db.list_predicate(%ys, {}) kind any {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
+    %age = db.get_node_properties(%p#0, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %eq = db.eq %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %eq : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
+  %af, %bf = db.filter(%ok, {%p#0, %p#1}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%af, %bf) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(RegionOpsInRowConesTest, placesAListPredicateFilterWhoseBodyReadsTheFactorFromAbove) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(listPredicateReadingOneFactor);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createPlaceInFactors()));
+
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+    EXPECT_TRUE(filters.front()->getParentOfType<mlir::db::CrossProduct>());
+
+    llvm::SmallVector<mlir::db::ListPredicate> predicates = collect<mlir::db::ListPredicate>(*module);
+    ASSERT_EQ(predicates.size(), 1u);
+    EXPECT_TRUE(predicates.front()->getParentOfType<mlir::db::CrossProduct>());
+}
+
+// MATCH (a:Person), (b:Interest) UNWIND CASE WHEN a.hasPhD THEN [1, 2] ELSE [3] END AS x
+// RETURN x, a, b
+const char* const unwindOfACaseOverOneFactor = R"mlir(
+func.func @main() {
+  %p:2 = db.cross_product factor {
+    %a = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+    db.yield %a : !db.column<!storage.node_id>
+  } factor {
+    %b = db.scan_nodes_by_label(["Interest"]) : !db.column<!storage.node_id>
+    db.yield %b : !db.column<!storage.node_id>
+  }
+  %phd = db.get_node_properties(%p#0, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %one = db.constant(1 : i64)
+  %two = db.constant(2 : i64)
+  %three = db.constant(3 : i64)
+  %case = db.lazy_case({%phd}) {
+  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
+    db.case_yield %phdIn : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
+    %both = db.make_list(%one, %two) : (!db.column<i64>, !db.column<i64>) -> !db.column<!storage.list<i64>>
+    db.case_yield %both : !db.column<!storage.list<i64>>
+  }, {
+  ^bb0(%phdIn: !db.column<!storage.nullable<i1>>):
+    %single = db.make_list(%three) : (!db.column<i64>) -> !db.column<!storage.list<i64>>
+    db.case_yield %single : !db.column<!storage.list<i64>>
+  } : (!db.column<!storage.nullable<i1>>) -> !db.column<!storage.nullable<!storage.list<i64>>>
+  %x, %au, %bu = db.unwind(%case, {%p#0, %p#1}) : (!db.column<!storage.nullable<!storage.list<i64>>>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%x, %au, %bu) : !db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(RegionOpsInRowConesTest, placesAnUnwindOfACaseInTheFactorItReads) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(unwindOfACaseOverOneFactor);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createPlaceInFactors()));
+
+    llvm::SmallVector<mlir::db::Unwind> unwinds = collect<mlir::db::Unwind>(*module);
+    ASSERT_EQ(unwinds.size(), 1u);
+    EXPECT_TRUE(unwinds.front()->getParentOfType<mlir::db::CrossProduct>());
+
+    llvm::SmallVector<mlir::db::LazyCase> cases = collect<mlir::db::LazyCase>(*module);
+    ASSERT_EQ(cases.size(), 1u);
+    EXPECT_TRUE(cases.front()->getParentOfType<mlir::db::CrossProduct>());
+}
+
+// MATCH (n), (m) WHERE CASE WHEN n.hasPhD THEN n.name ELSE 'nobody' END = m.name RETURN n, m
+const char* const caseJoinKey = R"mlir(
+func.func @main() {
+  %p:2 = db.cross_product factor {
+    %n = db.scan_nodes() : !db.column<!storage.node_id>
+    db.yield %n : !db.column<!storage.node_id>
+  } factor {
+    %m = db.scan_nodes() : !db.column<!storage.node_id>
+    db.yield %m : !db.column<!storage.node_id>
+  }
+  %phd = db.get_node_properties(%p#0, "hasPhD") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i1>>
+  %nobody = db.constant("nobody" : !storage.string)
+  %key = db.lazy_case({%p#0, %phd}) {
+  ^bb0(%nIn: !db.column<!storage.node_id>, %phdIn: !db.column<!storage.nullable<i1>>):
+    db.case_yield %phdIn : !db.column<!storage.nullable<i1>>
+  }, {
+  ^bb0(%nIn: !db.column<!storage.node_id>, %phdIn: !db.column<!storage.nullable<i1>>):
+    %name = db.get_node_properties(%nIn, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
+    db.case_yield %name : !db.column<!storage.nullable<!storage.string>>
+  }, {
+  ^bb0(%nIn: !db.column<!storage.node_id>, %phdIn: !db.column<!storage.nullable<i1>>):
+    db.case_yield %nobody : !db.column<!storage.string>
+  } : (!db.column<!storage.node_id>, !db.column<!storage.nullable<i1>>) -> !db.column<!storage.nullable<!storage.string>>
+  %mName = db.get_node_properties(%p#1, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
+  %eq = db.eq %key, %mName : (!db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.string>>) -> !db.column<!storage.bool>
+  %n, %m = db.filter(%eq, {%p#0, %p#1}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%n, %m) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(RegionOpsInRowConesTest, joinsOnACaseKey) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(caseJoinKey);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createFuseHashJoin(&_passContext)));
+
+    EXPECT_EQ(countOps<mlir::db::HashJoin>(*module), 1u);
+    EXPECT_EQ(countOps<mlir::db::CrossProduct>(*module), 0u);
+}
+
+// MATCH (a:Person), (b:Interest) UNWIND [y IN [1, 2] | a.age] AS x RETURN x, a, b, with the
+// comprehension's body reading a from above it
+const char* const unwindOfAComprehensionReadingOneFactor = R"mlir(
+func.func @main() {
+  %p:2 = db.cross_product factor {
+    %a = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+    db.yield %a : !db.column<!storage.node_id>
+  } factor {
+    %b = db.scan_nodes_by_label(["Interest"]) : !db.column<!storage.node_id>
+    db.yield %b : !db.column<!storage.node_id>
+  }
+  %ys = db.constant([1, 2])
+  %ages = db.list_comprehension(%ys, {}) {
+  ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
+    %age = db.get_node_properties(%p#0, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    db.comprehension_yield %tag, %age : !db.column<!storage.nullable<i64>>
+  } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.list<!storage.any>>
+  %x, %au, %bu = db.unwind(%ages, {%p#0, %p#1}) : (!db.column<!storage.list<!storage.any>>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%x, %au, %bu) : !db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+TEST_F(RegionOpsInRowConesTest, placesAnUnwindOfAComprehensionWhoseBodyReadsTheFactorFromAbove) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(unwindOfAComprehensionReadingOneFactor);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createPlaceInFactors()));
+
+    llvm::SmallVector<mlir::db::Unwind> unwinds = collect<mlir::db::Unwind>(*module);
+    ASSERT_EQ(unwinds.size(), 1u);
+    EXPECT_TRUE(unwinds.front()->getParentOfType<mlir::db::CrossProduct>());
+
+    llvm::SmallVector<mlir::db::ListComprehension> comprehensions = collect<mlir::db::ListComprehension>(*module);
+    ASSERT_EQ(comprehensions.size(), 1u);
+    EXPECT_TRUE(comprehensions.front()->getParentOfType<mlir::db::CrossProduct>());
+}
