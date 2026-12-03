@@ -569,15 +569,27 @@ void NLTranslator::translateRowCollect(nl::RowCollect collect, NLStmtContainer* 
     NLRowState* state = rowStateFor(collect.getState());
     const mlir::OperandRange columns = collect.getColumns();
 
+    const mlir::Value tag = collect.getTag();
+
     if (state->buffers().empty()) {
         for (const mlir::Value column : columns) {
             state->addBuffer(allocColumnForChunkType(column.getType()));
         }
+
+        if (tag) {
+            state->setTagged();
+        }
     } else if (state->buffers().size() != columns.size()) {
         throw IRException("every nl.row_collect of an accumulator must append the same number of columns");
+    } else if (state->isTagged() != static_cast<bool>(tag)) {
+        throw IRException("every nl.row_collect of an accumulator names a row tag, or none does");
     }
 
     NLRowCollectData* data = _program->allocFunctionData<NLRowCollectData>(state);
+
+    if (tag) {
+        data->setTag(static_cast<const ColumnVector<uint64_t>*>(getColumn(tag)));
+    }
 
     for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
         const mlir::Value column = columns[columnIndex];
@@ -595,6 +607,13 @@ void NLTranslator::translateRowCollect(nl::RowCollect collect, NLStmtContainer* 
     }
 
     body->emplaceStmt(&NLExecutor::runRowCollect, data);
+}
+
+void NLTranslator::translateRowTags(nl::RowTags rowTags, NLStmtContainer* body) {
+    ColumnVector<uint64_t>* tag = static_cast<ColumnVector<uint64_t>*>(allocColumn(rowTags.getTag()));
+
+    NLRowTagsData* data = _program->allocFunctionData<NLRowTagsData>(getColumn(rowTags.getRows()), tag);
+    body->emplaceStmt(&NLExecutor::runRowTags, data);
 }
 
 void NLTranslator::translateRowLoop(const IteratorConfig& config,
@@ -622,6 +641,10 @@ void NLTranslator::translateRowLoop(const IteratorConfig& config,
                                      output,
                                      selectGatherForChunkType(loopVariable.getType()));
         loopData->addColumn(column);
+
+        if (state->isTagged()) {
+            loopData->addGather(selectGatherForChunkType(loopVariable.getType()));
+        }
     }
 
     body->emplaceStmt(&NLExecutor::runRowLoop, loopData);
@@ -728,7 +751,7 @@ void NLTranslator::translateEachRowLoop(const IteratorConfig& config,
                                         mlir::Block& loopBody,
                                         NLLimitState* limit,
                                         NLStmtContainer* body) {
-    const std::span<const mlir::Value> columns = config._eachRowColumns;
+    const std::span<const mlir::Value> columns = config._stepColumns;
 
     // The row count is read from the first column, so a walk over no column cannot be
     // sized. DBLowering never emits it, but the nl IR may come from elsewhere.
@@ -759,6 +782,37 @@ void NLTranslator::translateEachRowLoop(const IteratorConfig& config,
     }
 
     body->emplaceStmt(&NLExecutor::runEachRowLoop, loopData);
+
+    translateBlock(loopBody, loopData->getStmts());
+}
+
+void NLTranslator::translateAllRowsLoop(const IteratorConfig& config,
+                                        mlir::Block& loopBody,
+                                        NLLimitState* limit,
+                                        NLStmtContainer* body) {
+    const std::span<const mlir::Value> columns = config._stepColumns;
+
+    if (columns.empty()) {
+        throw IRException("nl.all_rows needs at least one column");
+    }
+
+    if (loopBody.getNumArguments() != columns.size()) {
+        throw IRException("nl.all_rows loop must bind one variable per column");
+    }
+
+    for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+        const mlir::Value loopVariable = loopBody.getArgument(static_cast<unsigned>(columnIndex));
+        const mlir::Value column = columns[columnIndex];
+
+        if (loopVariable.getType() != column.getType()) {
+            throw IRException("nl.all_rows loop must bind each column as the chunk type it is");
+        }
+
+        _valueSlots[loopVariable] = getColumn(column);
+    }
+
+    NLAllRowsLoopData* loopData = _program->allocFunctionData<NLAllRowsLoopData>(getColumn(columns.front()), limit);
+    body->emplaceStmt(&NLExecutor::runAllRowsLoop, loopData);
 
     translateBlock(loopBody, loopData->getStmts());
 }

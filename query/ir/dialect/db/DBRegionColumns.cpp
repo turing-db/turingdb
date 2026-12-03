@@ -3,6 +3,14 @@
 using namespace mlir;
 using namespace mlir::db;
 
+namespace {
+
+bool isFirstOf(const MutableOperandRange& operands, OpOperand& operand) {
+    return !operands.empty() && &operands[0] == &operand;
+}
+
+}
+
 void mlir::db::fillTrailingRegionCarrySet(Operation* op, Region& region, size_t count, RegionCarrySet& carrySet) {
     carrySet = RegionCarrySet {._operandOffset = op->getNumOperands() - count,
                                ._argumentOffset = region.getNumArguments() - count,
@@ -38,4 +46,19 @@ Yield mlir::db::getFactorYield(Region& factor) {
     }
 
     return dyn_cast_or_null<Yield>(terminator);
+}
+
+bool mlir::db::readsAheadOfTheRows(OpOperand& operand) {
+    Operation* const owner = operand.getOwner();
+    if (isa<ConstScanNodes, ConstScanEdges, ScanNodesByPropertyValue>(owner)) {
+        return true;
+    } else if (Limit limit = dyn_cast<Limit>(owner)) {
+        return isFirstOf(limit.getBoundCountMutable(), operand);
+    } else if (Skip skip = dyn_cast<Skip>(owner)) {
+        return isFirstOf(skip.getBoundCountMutable(), operand);
+    } else if (ExplorePaths exploration = dyn_cast<ExplorePaths>(owner)) {
+        return isFirstOf(exploration.getEndNodesMutable(), operand);
+    }
+
+    return false;
 }

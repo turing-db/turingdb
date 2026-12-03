@@ -387,6 +387,7 @@ void trimRegionCarrySet(Operation* op) {
     carriedOperands.assign(keptColumns);
 }
 
+// A WHEN that does not carry its scope takes no column into its regions
 bool trimsItsRegionCarrySet(Operation* op) {
     return isa<LazyCase, Coalesce, ListComprehension, ListPredicate, Reduce, AllReduce, ExplorePaths>(op);
 }

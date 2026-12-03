@@ -6,6 +6,7 @@
 
 #include "NLOps.h"
 #include "DBLoweringRowFlow.h"
+#include "DBRegionColumns.h"
 
 #include "IRConstantColumn.h"
 #include "IRRowAlignment.h"
@@ -31,7 +32,7 @@ bool DBLowering::isConstantReadAsRows(mlir::Value chunk) {
 bool DBLowering::readsConstantsAsRows(mlir::Operation& operation) {
     return llvm::any_of(operation.getOpOperands(), [this](mlir::OpOperand& operand) {
         const mlir::Value chunk = _valueMap.lookup(operand.get());
-        return chunk && !readsAheadOfTheRows(operand) && isConstantReadAsRows(chunk);
+        return chunk && !mlir::db::readsAheadOfTheRows(operand) && isConstantReadAsRows(chunk);
     });
 }
 
@@ -39,7 +40,7 @@ mlir::Value DBLowering::rowsReadBy(mlir::Operation& operation) {
     llvm::SmallVector<mlir::Value, 4> chunks;
     for (mlir::OpOperand& operand : operation.getOpOperands()) {
         const mlir::Value chunk = _valueMap.lookup(operand.get());
-        if (chunk && !readsAheadOfTheRows(operand)) {
+        if (chunk && !mlir::db::readsAheadOfTheRows(operand)) {
             chunks.push_back(chunk);
         }
     }
@@ -68,7 +69,7 @@ void DBLowering::lowerWithConstantsLaidOut(mlir::Operation& operation,
     for (mlir::OpOperand& use : operation.getOpOperands()) {
         const mlir::Value operand = use.get();
         const mlir::Value chunk = _valueMap.lookup(operand);
-        if (!chunk || readsAheadOfTheRows(use) || !laysOut(chunk)) {
+        if (!chunk || mlir::db::readsAheadOfTheRows(use) || !laysOut(chunk)) {
             continue;
         }
 

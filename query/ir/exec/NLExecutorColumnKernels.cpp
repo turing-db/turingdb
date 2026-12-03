@@ -250,7 +250,7 @@ void appendOwnedOptColumn(const Column* input, Column* buffer, NLValueStore& val
 
     const size_t firstRow = typedBuffer->size();
     typedBuffer->appendRows(*typedInput, 0, typedInput->size());
-    values.ownRows(typedBuffer, firstRow);
+    values.ownAppendedRows(typedBuffer, firstRow);
 }
 
 template <typename ColumnType>

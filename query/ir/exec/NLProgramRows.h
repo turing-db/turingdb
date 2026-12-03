@@ -1,6 +1,8 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
+#include <span>
 #include <vector>
 
 #include "ID.h"
@@ -39,6 +41,28 @@ public:
 private:
     Columns _columns;
     ColumnVector<size_t> _indices;
+    NLLimitState* _limit {nullptr};
+    NLStmtContainer _stmts;
+};
+
+// nl.all_rows loop data: the chunk the step's row count is read from. The loop variables
+// are the step's own columns, so the one step copies nothing.
+class NLAllRowsLoopData : public NLFunctionData {
+public:
+    NLAllRowsLoopData(const Column* rows, NLLimitState* limit)
+        : _rows(rows),
+        _limit(limit)
+    {
+    }
+
+    const Column* getRows() const { return _rows; }
+    const NLLimitState* getLimit() const { return _limit; }
+
+    NLStmtContainer* getStmts() { return &_stmts; }
+    const NLStmtContainer* getStmts() const { return &_stmts; }
+
+private:
+    const Column* _rows {nullptr};
     NLLimitState* _limit {nullptr};
     NLStmtContainer _stmts;
 };
@@ -609,7 +633,8 @@ private:
 // Runtime state of one row accumulator: one growing buffer per column, which every
 // nl.row_collect appends to and each nl.for over an nl.row_drain reads back in collected
 // order. The buffer columns are borrowed: the translator pool-allocates
-// them in the same arena as the loop columns.
+// them in the same arena as the loop columns. An accumulator whose collects name a row
+// tag holds the tag of every row too, and is read back in the order of the tags.
 class NLRowState {
 public:
     void addBuffer(Column* buffer) { _buffers.push_back(buffer); }
@@ -618,6 +643,16 @@ public:
     Column* buffer(size_t index) const { return _buffers[index]; }
 
     size_t getRowCount() const;
+
+    bool isTagged() const { return _tagged; }
+    void setTagged() { _tagged = true; }
+
+    // The tags of the rows a collect has just appended to the buffers
+    void appendTags(std::span<const uint64_t> tags);
+
+    // The collected rows in the order of their tags, the rows of one tag in the order they
+    // were collected. Empty when that is the order they were collected in.
+    std::span<const size_t> rowsByTag();
 
     // Clear every buffer; runs each time nl.row_buffer's block runs
     void reset();
@@ -628,6 +663,32 @@ public:
 private:
     std::vector<Column*> _buffers;
     NLValueStore _values;
+    std::vector<uint64_t> _tags;
+    std::vector<size_t> _rowsByTag;
+    std::vector<size_t> _tagStarts;
+    uint64_t _lastTag {0};
+    uint64_t _tagCount {0};
+    bool _tagged {false};
+    bool _collectedInTagOrder {true};
+    bool _rowsByTagBuilt {false};
+};
+
+// nl.row_tags data: the chunk whose rows are numbered and the tag chunk holding their
+// positions
+class NLRowTagsData : public NLFunctionData {
+public:
+    NLRowTagsData(const Column* rows, ColumnVector<uint64_t>* tag)
+        : _rows(rows),
+        _tag(tag)
+    {
+    }
+
+    const Column* getRows() const { return _rows; }
+    ColumnVector<uint64_t>* getTag() const { return _tag; }
+
+private:
+    const Column* _rows {nullptr};
+    ColumnVector<uint64_t>* _tag {nullptr};
 };
 
 // nl.row_buffer data: resets an accumulator to empty each time its block runs
@@ -661,9 +722,13 @@ public:
         _appends.push_back(append);
     }
 
+    const ColumnVector<uint64_t>* getTag() const { return _tag; }
+    void setTag(const ColumnVector<uint64_t>* tag) { _tag = tag; }
+
 private:
     NLRowState* _state {nullptr};
     std::vector<NLSortCollectData::Append> _appends;
+    const ColumnVector<uint64_t>* _tag {nullptr};
 };
 
 // nl.for over nl.row_drain data: the emit phase of a row accumulator, which gathers the

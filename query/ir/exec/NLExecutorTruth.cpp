@@ -197,6 +197,25 @@ bool caseTestTaggedCell(const Column* condition, size_t row) {
     return readTaggedCellTruth(condition, row).value_or(false);
 }
 
+// The split of the rows reaching a condition in one pass, the test compiled into the loop
+template <NLCaseTestFn Test>
+size_t caseSplitRows(const Column* condition, std::span<const size_t> reaching, size_t* taken, size_t* rest) {
+    size_t takenCount = 0;
+    size_t restCount = 0;
+
+    for (size_t index = 0; index < reaching.size(); index++) {
+        const size_t row = reaching[index];
+        const bool holds = Test(condition, index);
+
+        taken[takenCount] = row;
+        rest[restCount] = row;
+        takenCount += holds ? 1 : 0;
+        restCount += holds ? 0 : 1;
+    }
+
+    return takenCount;
+}
+
 }
 
 NLTruthReadFunction NLExecutor::selectTruthRead(NLTruthColumnKind kind) {
@@ -215,6 +234,28 @@ NLTruthReadFunction NLExecutor::selectTruthRead(NLTruthColumnKind kind) {
 
         case NLTruthColumnKind::UntypedNull:
             return &readNullTruth;
+        break;
+    }
+
+    throw IRException("Unhandled truth column kind");
+}
+
+NLCaseSplitFn NLExecutor::selectCaseSplit(NLTruthColumnKind kind) {
+    switch (kind) {
+        case NLTruthColumnKind::Booleans:
+            return &caseSplitRows<&caseTestBoolean>;
+        break;
+
+        case NLTruthColumnKind::NullableBooleans:
+            return &caseSplitRows<&caseTestOptBoolean>;
+        break;
+
+        case NLTruthColumnKind::TaggedCells:
+            return &caseSplitRows<&caseTestTaggedCell>;
+        break;
+
+        case NLTruthColumnKind::UntypedNull:
+            return &caseSplitRows<&caseTestNever>;
         break;
     }
 

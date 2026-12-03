@@ -479,9 +479,17 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             config._kind = IteratorKind::EachRow;
 
             const mlir::OperandRange columns = eachRow.getColumns();
-            config._eachRowColumns.assign(columns.begin(), columns.end());
+            config._stepColumns.assign(columns.begin(), columns.end());
 
             _iteratorConfigs[eachRow.getResult()] = config;
+        } else if (nl::AllRows allRows = mlir::dyn_cast<nl::AllRows>(operation)) {
+            IteratorConfig config;
+            config._kind = IteratorKind::AllRows;
+
+            const mlir::OperandRange columns = allRows.getColumns();
+            config._stepColumns.assign(columns.begin(), columns.end());
+
+            _iteratorConfigs[allRows.getResult()] = config;
         } else if (nl::CrossProduct crossProduct = mlir::dyn_cast<nl::CrossProduct>(operation)) {
             IteratorConfig config;
             config._kind = IteratorKind::CrossProduct;
@@ -513,6 +521,8 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             translateRowBuffer(rowBuffer, body);
         } else if (nl::RowCollect rowCollect = mlir::dyn_cast<nl::RowCollect>(operation)) {
             translateRowCollect(rowCollect, body);
+        } else if (nl::RowTags rowTags = mlir::dyn_cast<nl::RowTags>(operation)) {
+            translateRowTags(rowTags, body);
         } else if (nl::SortCollect sortCollect = mlir::dyn_cast<nl::SortCollect>(operation)) {
             translateSortCollect(sortCollect, body);
         } else if (nl::HashJoinBuffer hashJoinBuffer = mlir::dyn_cast<nl::HashJoinBuffer>(operation)) {
@@ -703,6 +713,8 @@ void NLTranslator::translateFor(nl::For forLoop, NLStmtContainer* body) {
         translateHashJoinProbeLoop(config, loopBody, limit, body);
     } else if (config._kind == IteratorKind::EachRow) {
         translateEachRowLoop(config, loopBody, limit, body);
+    } else if (config._kind == IteratorKind::AllRows) {
+        translateAllRowsLoop(config, loopBody, limit, body);
     } else if (config._kind == IteratorKind::ExplorePaths) {
         translateExplorePathsLoop(config, loopBody, limit, body);
     } else {
@@ -1138,7 +1150,9 @@ void NLTranslator::translateCase(CaseOp caseOp, NLHandlerFunction run, NLStmtCon
         NLCaseData::Branch branch;
         branch._condition = getColumn(condition);
         branch._value = getColumn(values[branchIndex]);
-        branch._test = NLExecutor::selectCaseTest(truthColumnKindOf(condition.getType(), branch._condition));
+        const NLTruthColumnKind truthKind = truthColumnKindOf(condition.getType(), branch._condition);
+        branch._test = NLExecutor::selectCaseTest(truthKind);
+        branch._split = NLExecutor::selectCaseSplit(truthKind);
         branch._write = selectCellWriteForChunkType(resultChunkType, branch._value, valueChunkType);
 
         data->addBranch(branch);
@@ -1152,6 +1166,8 @@ void NLTranslator::translateCase(CaseOp caseOp, NLHandlerFunction run, NLStmtCon
         data->setDefault(defaultColumn,
                          selectCellWriteForChunkType(resultChunkType, defaultColumn, defaultType));
     }
+
+    selectCaseRowScatter(resultChunkType, data);
 
     body->emplaceStmt(run, data);
 }

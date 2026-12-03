@@ -55,6 +55,8 @@ void runEdgeLoopSteps(NLExecutionContext* context,
             return;
         }
 
+        const auto& rowIndices = indices->getRaw();
+
         // Column many not have been allocated (=nullptr) if its var wasn't used
         if (gatheredNodeIDs) {
             gatherColumn<NodeID>(loopData->getInput(), indices, gatheredNodeIDs);

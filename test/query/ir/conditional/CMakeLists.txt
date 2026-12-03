@@ -39,3 +39,23 @@ add_turing_test(test_query_ir_conditional_explore_end_set ConditionalExploreEndS
 
 # WHEN bodies decided by list predicates, folds and exists(), and walking to bound end nodes.
 add_ir_tests(test_query_ir_conditional_body_composition ConditionalBodyCompositionTest.cpp)
+
+# A WHEN body whose branches carry their rows runs once over every row in flight.
+add_turing_test(test_query_ir_conditional_carried_rows ConditionalCarriedRowsTest.cpp)
+
+# A WHEN branch or a CALL body carrying its rows does constant-only work once per row it takes.
+add_turing_test(test_query_ir_carried_body_constant_work CarriedBodyConstantWorkTest.cpp)
+
+# A WHEN branch that carries its rows computes nothing when no row takes it.
+add_turing_test(test_query_ir_conditional_untaken_branch ConditionalUntakenBranchTest.cpp)
+
+# What a branch of a WHEN does to its rows stays in the branch, in a NEXT segment as in a CALL.
+add_turing_test(test_query_ir_conditional_branch_scope ConditionalBranchScopeTest.cpp)
+
+# A WHEN hands its rows on in input order, whichever branch each row took.
+add_turing_test(test_query_ir_conditional_row_order ConditionalRowOrderTest.cpp)
+
+# A LIMIT behind a WHEN that carries its rows bounds the loops feeding it.
+add_turing_test(test_query_ir_conditional_limit ConditionalLimitTest.cpp)
+
+add_turing_test(test_query_ir_conditional_keeps_input_rows ConditionalKeepsInputRowsTest.cpp)

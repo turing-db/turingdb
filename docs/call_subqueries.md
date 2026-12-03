@@ -418,8 +418,8 @@ the page marks as rejected is rejected. The rest need `CALL (*)`, conditional
 
 A body that is a UNION always runs one input row at a time. Its codegen is a `db.union`
 with results inside the body, each branch ending in a `db.yield`; the lowering collects
-every branch into one `nl.union_buffer` and the rest of the body lowers into the loop over
-`nl.union_drain`.
+every branch into one `nl.row_buffer` and the rest of the body lowers into the loop over
+`nl.row_drain`.
 
 The branches of a UNION or a WHEN may return different types in one column. Each row then
 keeps the type its branch returned, as Neo4j answers it: `RETURN 1 AS x UNION ALL RETURN
@@ -444,14 +444,20 @@ as false, and the ELSE branch runs when none is. With no ELSE and no predicate t
 is dropped, or padded under OPTIONAL CALL. Every branch returns the same columns, or none.
 A standalone `WHEN ... THEN ... ELSE` query is the same body with no CALL around it. The
 body is a `db.conditional` whose regions alternate predicate and branch, each ending in a
-`db.yield`. A WHEN body always runs one input row at a time. The lowering computes each
-predicate over the row no earlier branch was taken for, as `db.lazy_case` does, and roots
-each branch in an `nl.for` over `nl.each_row` of the row its predicate held for. A branch
-therefore runs at most once, and an aggregate in a branch that is not taken produces no row.
-A computation over constants alone goes into that loop too, so
+`db.yield`. A WHEN whose branches carry their rows runs over the rows of a step at once, a
+write in a branch included. Any other WHEN runs one input row at a time. A branch carries
+its rows when it is a single query a CALL would run carrying its scope (`bodyCarriesRows`).
+The rows then enter each region as its arguments (`carries_scope`), and the lowering
+computes each predicate over the rows no earlier branch took, as `db.lazy_case` does. It
+roots a branch in an `nl.for` over `nl.all_rows` of the rows its predicate held for, and a
+branch of a WHEN run per row in an `nl.for` over `nl.each_row` of that row. A branch no row
+takes therefore does not run, and an aggregate in it produces no row. A computation over
+constants alone goes into that loop too, so
 `WHEN k = 0 THEN RETURN 0 AS r ELSE RETURN 10 / k AS r` divides by no zero. The branches
-collect into one `nl.union_buffer`, as a UNION body does. A branch can return an entity a
-MERGE wrote: each branch yields the entity's pending mask, `false` in a branch that did not
+collect into one `nl.row_buffer`, as a UNION body does. In a WHEN that carries its rows each
+row is collected beside the tag of its input row (`nl.row_tags`), and the drain hands the
+rows on in the order of the input rows, whichever branch returned them. A branch can return
+an entity a MERGE wrote: each branch yields its pending mask, `false` in a branch that did not
 write it. A column one branch created and another did not gets a mask too, `true` in each
 branch that created it. A UNION can combine a WHEN, in braces, with another WHEN or any
 other query: `{ WHEN ... } UNION { WHEN ... }`, and a WHEN branch can be a UNION or a WHEN.
