@@ -1,10 +1,12 @@
 #pragma once
 
 #include <stddef.h>
+#include <string.h>
 
 #include <concepts>
 #include <memory>
 #include <optional>
+#include <type_traits>
 
 #include "buffers/StringBuffer.h"
 #include "columns/ColumnOperatorDispatcher.h"
@@ -137,19 +139,23 @@ public:
         }
     }
 
+    // A row holding the very view an earlier row of the run held shares that row's copy: a
+    // hop or a filter repeats a row's views, and nothing they point into changes meanwhile
     template <typename ColumnType>
     void ownRows(ColumnType* column, size_t firstRow) {
-        const size_t rowCount = column->size();
+        OwnedRun<typename ColumnType::UnwrappedType> run;
+        ownRowsOfRun(column, firstRow, run);
+    }
+
+    // ownRows for rows appended behind rows this store owns: the first of them shares the
+    // copy of the row before it when the two hold one value
+    template <typename ColumnType>
+    void ownAppendedRows(ColumnType* column, size_t firstRow) {
+        OwnedRun<typename ColumnType::UnwrappedType> run;
+
         if constexpr (ColumnType::IS_NULLABLE) {
-            auto& rowValues = column->getValues();
-            for (size_t row = firstRow; row < rowCount; row++) {
-                if (column->isValid(row)) {
-                    rowValues[row] = own(rowValues[row]);
-                }
-            }
-        } else {
-            for (size_t row = firstRow; row < rowCount; row++) {
-                ownRow(column, row);
+            if (firstRow > 0 && column->isValid(firstRow - 1)) {
+                run.continueFrom(column->getValues()[firstRow - 1]);
             }
         } else if (firstRow > 0) {
             run.continueFrom(column->getRaw()[firstRow - 1]);
@@ -157,6 +163,39 @@ public:
 
         ownRowsOfRun(column, firstRow, run);
     }
+
+    // The copy of the last view owned, which the next row reuses when it holds the same view.
+    // Every view is a span or a pointer, so two equal in every byte are one value in one place.
+    template <typename ElementType>
+    class OwnedRun {
+    public:
+        // The copy the rows before the run end with. The run's first view takes it when the
+        // two hold one value, wherever the view sits: the chunks of one fill that carry one
+        // value then hold one copy, and rows drained in another order still repeat one view.
+        void continueFrom(const ElementType& lastCopy) {
+            _copy = lastCopy;
+            _continues = true;
+        }
+
+        ElementType own(NLValueStore& store, const ElementType& view) {
+            static_assert(std::is_trivially_copyable_v<ElementType>);
+
+            const bool repeats = _owned && std::memcmp(&_source, &view, sizeof(ElementType)) == 0;
+            if (!repeats) {
+                _source = view;
+                _copy = store.ownElement(view);
+                _owned = true;
+            }
+
+            return _copy;
+        }
+
+    private:
+        ElementType _source {};
+        ElementType _copy {};
+        bool _owned {false};
+        bool _continues {false};
+    };
 
     // The values copied in since the last clear
     size_t getValueCount() const { return _valueCount; }
