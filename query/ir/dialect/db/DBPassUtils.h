@@ -96,6 +96,17 @@ IntegerAttr unsignedAttribute(uint64_t value, mlir::OpBuilder& builder);
 
 void takeHopRegions(ExplorePaths from, ExplorePaths to);
 
+// The yield of a step's hop predicate, null for a step without one
+Yield hopPredicateYield(ExplorePaths exploration, size_t step);
+
+// The conjuncts of a hop predicate's mask: the operands of the `and` ops read by their parent
+// alone, from the mask down
+void collectHopConjuncts(Value mask, llvm::SmallVectorImpl<Value>& conjuncts);
+
+// Leaves a step's hop predicate the conjunction of the kept conjuncts and erases what no
+// longer computes it. The region goes when none is kept, and the hop imports with the last one.
+void keepHopConjuncts(ExplorePaths exploration, size_t step, llvm::ArrayRef<Value> kept, mlir::RewriterBase& rewriter);
+
 Value climbFilters(Value column);
 
 // The operand of the exploration a column of its rows repeats for every path of a seed, or

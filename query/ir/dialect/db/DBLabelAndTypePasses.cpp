@@ -701,9 +701,37 @@ void removeRedundantLabelChecks(RedundantLabelChecks& redundant, mlir::RewriterB
     dropConjuncts(redundant._filter, redundant._conjuncts, rewriter);
 }
 
+void removeRedundantHopLabelChecks(ExplorePaths exploration, mlir::RewriterBase& rewriter) {
+    const size_t stepCount = exploration.getStepCount();
+
+    for (size_t step = 0; step < stepCount; step++) {
+        Yield yield = hopPredicateYield(exploration, step);
+        if (!yield) {
+            continue;
+        }
+
+        llvm::SmallVector<Value> conjuncts;
+        collectHopConjuncts(yield->getOperand(0), conjuncts);
+
+        llvm::SmallVector<Value> kept;
+        llvm::copy_if(conjuncts, std::back_inserter(kept), [](Value conjunct) {
+            return !isRedundantLabelCheck(conjunct);
+        });
+
+        if (kept.size() < conjuncts.size()) {
+            keepHopConjuncts(exploration, step, kept, rewriter);
+        }
+    }
+}
+
 struct RemoveRedundantLabelChecks : public impl::RemoveRedundantLabelChecksBase<RemoveRedundantLabelChecks> {
     void runOnOperation() override {
         runFilterWorklist<RedundantLabelChecks>(getOperation(), matchRedundantLabelChecks, removeRedundantLabelChecks);
+
+        mlir::IRRewriter rewriter(&getContext());
+        getOperation()->walk([&rewriter](ExplorePaths exploration) {
+            removeRedundantHopLabelChecks(exploration, rewriter);
+        });
     }
 };
 

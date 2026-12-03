@@ -5,6 +5,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "PathHopArguments.h"
 #include "DBFilterUtils.h"
 #include "DBPassUtils.h"
 
@@ -34,6 +35,47 @@ void addFilterLabels(FilterOp filter, Value filtered, llvm::DenseSet<Attribute>&
         GetNodeLabelSet labelSet = check.getLabelsetIds().getDefiningOp<GetNodeLabelSet>();
         if (labelSet && labelSet.getInputNodes() == filtered) {
             addSharedLabelNames(check.getAlternatives(), labels);
+        }
+    }
+}
+
+// A node of the repetition a hop region reads: node i, from 1, ends step i - 1 and carries
+// that step's hop labels, and node 0 is the seed or, past the first repetition, the end of the
+// body's last step
+void addWalkNodeLabels(BlockArgument argument, llvm::DenseSet<Attribute>& labels) {
+    Region* const hop = argument.getParentRegion();
+    ExplorePaths exploration = dyn_cast_or_null<ExplorePaths>(hop->getParentOp());
+    if (!exploration) {
+        return;
+    }
+
+    const size_t step = hop->getRegionNumber();
+    const size_t position = argument.getArgNumber();
+    const bool isWalkNode = position < hopWalkArgumentCount(step) && position % 2 == 0;
+    if (!isWalkNode) {
+        return;
+    }
+
+    const size_t node = position / 2;
+    if (node > 0) {
+        if (const ArrayAttr hopLabels = exploration.getStepHopLabels(node - 1)) {
+            addLabelNames(hopLabels, labels);
+        }
+
+        return;
+    }
+
+    const ArrayAttr lastHopLabels = exploration.getStepHopLabels(exploration.getStepCount() - 1);
+    if (!lastHopLabels) {
+        return;
+    }
+
+    llvm::DenseSet<Attribute> seedLabels;
+    collectKnownLabels(exploration.getInputNodes(), seedLabels);
+
+    for (const Attribute label : lastHopLabels) {
+        if (seedLabels.contains(label)) {
+            labels.insert(label);
         }
     }
 }
@@ -83,6 +125,7 @@ void mlir::db::collectKnownLabels(Value column, llvm::DenseSet<Attribute>& label
     for (;;) {
         Operation* const def = column.getDefiningOp();
         if (!def) {
+            addWalkNodeLabels(cast<BlockArgument>(column), labels);
             return;
         }
 
