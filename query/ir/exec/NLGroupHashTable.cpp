@@ -597,6 +597,12 @@ void NLGroupHashTable::chooseTable() {
     }
 }
 
+const NLNumberedKey* NLGroupHashTable::getNumberedKey(size_t keyIndex) const {
+    const NLSerializedGroupHashTable* serialized = std::get_if<NLSerializedGroupHashTable>(&_table);
+
+    return serialized ? serialized->getNumberedKey(keyIndex) : nullptr;
+}
+
 NLGroupHashTableKind NLGroupHashTable::getKind() const {
     return std::visit([](const auto& table) { return table.getKind(); }, _table);
 }

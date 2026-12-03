@@ -65,6 +65,16 @@ std::optional<bool> equalOrUnknown(ListView lhs, ListView rhs);
 std::optional<bool> equalOrUnknown(MapView lhs, MapView rhs);
 
 /**
+ * @brief The structural equality of two cells, lists, maps or embeddings: the same tags and
+ * payloads at every depth, as two equal encodings hold. An integer and a double holding one
+ * number are == and not structurally equal, and neither are 0.0 and -0.0.
+ */
+bool structurallyEqual(CellView lhs, CellView rhs);
+bool structurallyEqual(ListView lhs, ListView rhs);
+bool structurallyEqual(MapView lhs, MapView rhs);
+bool structurallyEqual(types::Embedding::Primitive lhs, types::Embedding::Primitive rhs);
+
+/**
  * @brief Compares an element of a @ref ListByteBuffer against a value of a known type.
  *
  * Equal only when the element holds that value: a number compares numerically whatever

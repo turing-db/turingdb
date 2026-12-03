@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <type_traits>
 
@@ -499,6 +500,67 @@ bool db::operator==(const MapView lhs, const MapView rhs) {
     }
 
     return true;
+}
+
+bool db::structurallyEqual(const CellView lhs, const CellView rhs) {
+    const CellTag tag = tagOf(lhs);
+    if (tag != tagOf(rhs)) {
+        return false;
+    }
+
+    switch (tag) {
+        case CellTag::Int:
+            return valueOf<types::Int64::Primitive>(lhs) == valueOf<types::Int64::Primitive>(rhs);
+        break;
+
+        case CellTag::UInt:
+            return valueOf<types::UInt64::Primitive>(lhs) == valueOf<types::UInt64::Primitive>(rhs);
+        break;
+
+        case CellTag::Double:
+            return std::bit_cast<uint64_t>(valueOf<types::Double::Primitive>(lhs))
+                == std::bit_cast<uint64_t>(valueOf<types::Double::Primitive>(rhs));
+        break;
+
+        case CellTag::String:
+            return valueOf<types::String::Primitive>(lhs) == valueOf<types::String::Primitive>(rhs);
+        break;
+
+        case CellTag::Embedding:
+            return structurallyEqual(valueOf<types::Embedding::Primitive>(lhs),
+                                     valueOf<types::Embedding::Primitive>(rhs));
+        break;
+
+        case CellTag::ListView:
+            return structurallyEqual(valueOf<ListView>(lhs), valueOf<ListView>(rhs));
+        break;
+
+        case CellTag::MapView:
+            return structurallyEqual(valueOf<MapView>(lhs), valueOf<MapView>(rhs));
+        break;
+
+        default:
+            return valuesEqual(lhs, rhs);
+        break;
+    }
+}
+
+bool db::structurallyEqual(const ListView lhs, const ListView rhs) {
+    return std::ranges::equal(lhs.elements(), rhs.elements(), [](const CellView lhsElement, const CellView rhsElement) {
+        return structurallyEqual(lhsElement, rhsElement);
+    });
+}
+
+bool db::structurallyEqual(const MapView lhs, const MapView rhs) {
+    return std::ranges::equal(lhs.entries(), rhs.entries(), [](const MapEntryView lhsEntry, const MapEntryView rhsEntry) {
+        return lhsEntry.getKey() == rhsEntry.getKey() && structurallyEqual(lhsEntry.getValue(), rhsEntry.getValue());
+    });
+}
+
+bool db::structurallyEqual(const types::Embedding::Primitive lhs, const types::Embedding::Primitive rhs) {
+    return std::ranges::equal(lhs, rhs, [](const float lhsValue, const float rhsValue) {
+        return std::bit_cast<uint32_t>(lhsValue) == std::bit_cast<uint32_t>(rhsValue);
+    });
 }
 
 std::optional<bool> db::equalOrUnknown(const CellView lhs, const CellView rhs) {
