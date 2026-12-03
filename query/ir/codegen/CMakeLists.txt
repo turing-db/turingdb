@@ -3,6 +3,7 @@ set(cg_sources
   DBClauseItems.cpp
   DBHiddenColumnNames.cpp
   DBPassPipeline.cpp
+  DBPassSelection.cpp
   DBProgramGenerator.cpp
   DBProgramGeneratorAggregates.cpp
   DBProgramGeneratorBranches.cpp

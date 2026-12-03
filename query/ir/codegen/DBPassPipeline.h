@@ -12,21 +12,30 @@
 
 namespace db {
 
+class DBPassSelection;
+
 class DBPassPipeline {
 public:
     explicit DBPassPipeline(mlir::MLIRContext* context);
     ~DBPassPipeline();
 
-    void run(mlir::ModuleOp module, const mlir::db::DBPassContext& passContext);
+    void run(mlir::ModuleOp module,
+             const mlir::db::DBPassContext& passContext,
+             const DBPassSelection& selection);
 
     const mlir::db::DBPassContext& getPassContext() const { return _passContext; }
 
+    static size_t getPassCount();
     static void fillPassNames(std::vector<std::string_view>& passNames);
     static std::unique_ptr<mlir::Pass> createPass(size_t passIndex, const mlir::db::DBPassContext* passContext);
 
 private:
     mlir::db::DBPassContext _passContext;
     mlir::PassManager _passManager;
+
+    void runPassManager(mlir::PassManager& passManager,
+                        mlir::ModuleOp module,
+                        const mlir::db::DBPassContext& passContext);
 };
 
 }
