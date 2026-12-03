@@ -74,6 +74,9 @@ void eraseUnusedRowCone(llvm::ArrayRef<Operation*> ops, mlir::RewriterBase& rewr
 // ops computing a constant read only constants.
 void hoistDefinitionsAhead(llvm::ArrayRef<Value> values, Operation* anchor, mlir::RewriterBase& rewriter);
 
+// Whether @param value is defined ahead of @param op, in its block or in a block holding it
+bool isDefinedAhead(Value value, Operation* op);
+
 // Erases @param root if nothing reads it, then each row computation it read that nothing
 // else reads. A handle the caller holds to an op of that cone may be freed afterwards.
 void eraseUnusedRowConeOf(Operation* root, mlir::RewriterBase& rewriter);

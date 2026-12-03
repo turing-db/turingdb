@@ -4,38 +4,13 @@
 #include "mlir/IR/Operation.h"
 #include "mlir/IR/Value.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
 using namespace db;
 
 namespace {
-
-// What @param operation reads: its operands, and the values its regions take from above it.
-// It looks only inside @param operation: codegen asks it of a body no op holds yet, and
-// climbing above one, as mlir::getUsedValuesDefinedAbove does, asserts
-void collectReadValues(mlir::Operation* operation, llvm::SmallVectorImpl<mlir::Value>& reads) {
-    reads.append(operation->operand_begin(), operation->operand_end());
-
-    llvm::SmallPtrSet<mlir::Region*, 4> innerRegions;
-    operation->walk([&innerRegions](mlir::Operation* nested) {
-        for (mlir::Region& region : nested->getRegions()) {
-            innerRegions.insert(&region);
-        }
-    });
-
-    operation->walk([operation, &innerRegions, &reads](mlir::Operation* nested) {
-        if (nested == operation) {
-            return;
-        }
-
-        for (mlir::Value operand : nested->getOperands()) {
-            if (!innerRegions.contains(operand.getParentRegion())) {
-                reads.push_back(operand);
-            }
-        }
-    });
-}
 
 using ConstantLeaf = bool (*)(mlir::Value value);
 using ConstantThrough = bool (*)(mlir::Operation* operation);
@@ -87,7 +62,7 @@ bool isConstantColumn(mlir::Value root,
         }
 
         reads.clear();
-        collectReadValues(definingOp, reads);
+        collectValuesRead(definingOp, reads);
 
         pendingOperands.clear();
         bool readsANonConstant = false;
@@ -115,6 +90,36 @@ bool isConstantColumn(mlir::Value root,
     return classified.at(root);
 }
 
+}
+
+void db::collectValuesRead(mlir::Operation* operation, llvm::SmallVectorImpl<mlir::Value>& values) {
+    values.append(operation->operand_begin(), operation->operand_end());
+
+    if (operation->getNumRegions() == 0) {
+        return;
+    }
+
+    llvm::SmallPtrSet<mlir::Region*, 4> innerRegions;
+    operation->walk([&innerRegions](mlir::Operation* nested) {
+        for (mlir::Region& region : nested->getRegions()) {
+            innerRegions.insert(&region);
+        }
+    });
+
+    llvm::SmallSetVector<mlir::Value, 4> readFromAbove;
+    operation->walk([operation, &innerRegions, &readFromAbove](mlir::Operation* nested) {
+        if (nested == operation) {
+            return;
+        }
+
+        for (mlir::Value operand : nested->getOperands()) {
+            if (!innerRegions.contains(operand.getParentRegion())) {
+                readFromAbove.insert(operand);
+            }
+        }
+    });
+
+    values.append(readFromAbove.begin(), readFromAbove.end());
 }
 
 bool db::isFunctionArgument(mlir::Value value) {

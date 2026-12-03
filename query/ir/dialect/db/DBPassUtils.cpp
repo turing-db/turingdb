@@ -1,9 +1,6 @@
 #include "DBPassUtils.h"
 
-#include "mlir/Transforms/RegionUtils.h"
-
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 
 #include "IRConstantColumn.h"
@@ -179,6 +176,17 @@ void mlir::db::eraseUnusedRowCone(llvm::ArrayRef<Operation*> ops, mlir::Rewriter
     }
 }
 
+bool mlir::db::isDefinedAhead(Value value, Operation* op) {
+    Operation* const ancestor = value.getParentBlock()->findAncestorOpInBlock(*op);
+    if (!ancestor) {
+        return false;
+    }
+
+    Operation* const def = value.getDefiningOp();
+
+    return !def || def->isBeforeInBlock(ancestor);
+}
+
 void mlir::db::hoistDefinitionsAhead(llvm::ArrayRef<Value> values, Operation* anchor, mlir::RewriterBase& rewriter) {
     Block* const block = anchor->getBlock();
 
@@ -194,11 +202,7 @@ void mlir::db::hoistDefinitionsAhead(llvm::ArrayRef<Value> values, Operation* an
         }
 
         hoisted.push_back(def);
-        llvm::append_range(pending, def->getOperands());
-
-        llvm::SetVector<Value> readFromAbove;
-        mlir::getUsedValuesDefinedAbove(def->getRegions(), readFromAbove);
-        llvm::append_range(pending, readFromAbove);
+        ::db::collectValuesRead(def, pending);
     }
 
     llvm::sort(hoisted, [](Operation* lhs, Operation* rhs) {

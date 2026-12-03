@@ -789,17 +789,6 @@ void collectWrittenWalk(const CheapestRoot& match, llvm::SmallVectorImpl<WalkEve
     }
 }
 
-bool isComputedAhead(Value value, Operation* op) {
-    Operation* const ancestor = value.getParentBlock()->findAncestorOpInBlock(*op);
-    if (!ancestor) {
-        return false;
-    }
-
-    Operation* const def = value.getDefiningOp();
-
-    return !def || def->isBeforeInBlock(ancestor);
-}
-
 // The keys fuse_hash_join joins on: each side of the equality computed from one column of a
 // side of the junction of its own
 void readJoinKeys(Value conjunct, const PatternJunction& junction, bool usesHashJoin, JoinConjunct& join) {
@@ -850,7 +839,7 @@ bool matchJoinConjunct(Value conjunct,
             readsTheOtherSide = true;
         } else if (const Value patternColumn = junctionSource(junction, climbed)) {
             collectPatternInputs(patternColumn, pattern, join._patternInputs);
-        } else if (!isComputedAhead(input, junction._op)) {
+        } else if (!isDefinedAhead(input, junction._op)) {
             return false;
         }
     }

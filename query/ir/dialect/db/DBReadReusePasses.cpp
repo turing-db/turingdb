@@ -6,11 +6,9 @@
 #include "mlir/IR/Operation.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/ValueRange.h"
-#include "mlir/Transforms/RegionUtils.h"
 
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/DenseSet.h"
-#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
@@ -1390,11 +1388,7 @@ void collectConstantCone(llvm::ArrayRef<Value> constants, Block& body, llvm::Sma
         }
 
         cone.push_back(op);
-        llvm::append_range(pending, op->getOperands());
-
-        llvm::SetVector<Value> readAbove;
-        mlir::getUsedValuesDefinedAbove(op->getRegions(), readAbove);
-        llvm::append_range(pending, readAbove);
+        ::db::collectValuesRead(op, pending);
     }
 
     llvm::sort(cone, [](Operation* lhs, Operation* rhs) {
@@ -1452,17 +1446,6 @@ bool matchRegionInvariantOp(Operation* op, ConstantColumnCache& cache, RegionInv
 
     if (!readsACarriedColumn) {
         return false;
-    }
-
-    llvm::SetVector<Value> readAbove;
-    mlir::getUsedValuesDefinedAbove(op->getRegions(), readAbove);
-    for (Value value : readAbove) {
-        const bool computedInTheRegion = region.isAncestor(value.getParentRegion()) && !cache.yieldsConstantColumn(value);
-        if (computedInTheRegion) {
-            return false;
-        }
-
-        constants.push_back(value);
     }
 
     const bool runsAnywhere = ::db::runsWithoutRaising(op) && ::db::hasNoEffectButRaising(op);

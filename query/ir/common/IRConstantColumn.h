@@ -2,6 +2,7 @@
 
 #include "mlir/IR/OpDefinition.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
 
 namespace mlir {
 class Operation;
@@ -24,6 +25,11 @@ class ConstantResult
 }
 
 namespace db {
+
+// The values @param operation reads: its operands, then each value its regions read from above
+// it, once. It looks only inside @param operation: codegen asks it of a body no op holds yet,
+// and climbing above one, as mlir::getUsedValuesDefinedAbove does, asserts
+void collectValuesRead(mlir::Operation* operation, llvm::SmallVectorImpl<mlir::Value>& values);
 
 // Whether @param value is an argument of the function: a parameter, bound once for the run
 bool isFunctionArgument(mlir::Value value);
