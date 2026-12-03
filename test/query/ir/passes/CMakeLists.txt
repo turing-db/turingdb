@@ -270,3 +270,5 @@ add_ir_tests(test_query_ir_stage_planner_temporary StagePlannerTemporaryTest.cpp
 
 # An EXISTS, COUNT or COLLECT takes in only the columns its body reads.
 add_turing_test(test_query_ir_trim_subquery_inputs TrimSubqueryInputsTest.cpp)
+
+add_turing_test(test_query_ir_hop_source_labels HopSourceLabelsTest.cpp)
