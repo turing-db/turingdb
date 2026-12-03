@@ -267,3 +267,6 @@ add_ir_tests(test_query_ir_container_index_speculatability ContainerIndexSpecula
 add_ir_tests(test_query_ir_row_estimator_temporary RowEstimatorTemporaryTest.cpp)
 
 add_ir_tests(test_query_ir_stage_planner_temporary StagePlannerTemporaryTest.cpp)
+
+# An EXISTS, COUNT or COLLECT takes in only the columns its body reads.
+add_turing_test(test_query_ir_trim_subquery_inputs TrimSubqueryInputsTest.cpp)

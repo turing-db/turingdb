@@ -243,9 +243,11 @@ void trimHashJoin(HashJoin join, mlir::OpBuilder& builder) {
 }
 
 // A CASE or a coalesce lays its rows out over a column it carries into its regions, and so
-// does an op over the elements of a constant list, so one row-carrying column stays for them
+// does an op over the elements of a constant list, so one row-carrying column stays for them.
+// An EXISTS, COUNT or COLLECT answers once for each row it takes in, and a WHEN runs a branch
+// once for each.
 bool sizesItsRowsByItsRegionCarrySet(Operation* op) {
-    if (isa<LazyCase, Coalesce>(op)) {
+    if (isa<LazyCase, Coalesce, ExistsSubquery, CountSubquery, CollectSubquery, Conditional>(op)) {
         return true;
     } else if (ListComprehension comprehension = dyn_cast<ListComprehension>(op)) {
         return ::db::yieldsConstantColumn(comprehension.getSource());
@@ -389,7 +391,20 @@ void trimRegionCarrySet(Operation* op) {
 
 // A WHEN that does not carry its scope takes no column into its regions
 bool trimsItsRegionCarrySet(Operation* op) {
-    return isa<LazyCase, Coalesce, ListComprehension, ListPredicate, Reduce, AllReduce, ExplorePaths>(op);
+    const bool readsCarriedColumnsInItsRegions = isa<LazyCase,
+                                                     Coalesce,
+                                                     ListComprehension,
+                                                     ListPredicate,
+                                                     Reduce,
+                                                     AllReduce,
+                                                     ExplorePaths,
+                                                     ExistsSubquery,
+                                                     CountSubquery,
+                                                     CollectSubquery,
+                                                     Conditional>(op);
+
+    RegionCarrySet carrySet;
+    return readsCarriedColumnsInItsRegions && matchRegionCarrySet(op->getRegion(0), carrySet);
 }
 
 struct TrimVisit {
