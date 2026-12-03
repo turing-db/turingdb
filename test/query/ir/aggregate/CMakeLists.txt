@@ -224,3 +224,5 @@ add_ir_tests(test_query_ir_nullable_string_group_table NullableStringGroupTableT
 
 # A list or map grouping key is grouped by its number among the values it took.
 add_turing_test(test_query_ir_group_by_numbered_key GroupByNumberedKeyTest.cpp)
+
+add_turing_test(test_query_ir_group_key_shared_copy GroupKeySharedCopyTest.cpp)

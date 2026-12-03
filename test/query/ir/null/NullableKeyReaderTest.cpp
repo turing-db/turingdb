@@ -291,7 +291,7 @@ TEST_F(NullableKeyReaderTest, gathersGroupKeysOntoAReusedBuffer) {
             Int64Column input;
             fillColumn(input, size, nullRows);
 
-            gather(&input, rows, &buffer, values);
+            gather(&input, rows, {}, &buffer, values);
             for (const size_t row : rows) {
                 expected.push_back(input.get(row));
             }

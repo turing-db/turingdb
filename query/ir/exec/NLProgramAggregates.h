@@ -207,13 +207,13 @@ private:
     std::vector<uint8_t> _newRows;
 };
 
-// Append the values of the given rows of an input chunk onto the tail of a
-// growing key buffer of the same element type. nl.group_aggregate_update calls
-// this with the rows that created a new group this step, so the buffer holds one
-// key value per group in group-creation order. One per column kind / value type,
-// selected during translation the way the gather and append families are.
+// Append the values of the rows that created a group this step onto a key buffer of the same
+// element type, one per group in creation order. One per column kind, selected during
+// translation. heldGroups is empty, or names for each row an earlier group holding a value
+// equal to its own, whose copy the row's group shares when the two are one value, or NO_GROUP.
 using NLGroupKeyGatherFunction = void (*)(const Column* input,
                                           const std::vector<size_t>& rows,
+                                          std::span<const size_t> heldGroups,
                                           Column* buffer,
                                           NLValueStore& values);
 
@@ -472,6 +472,12 @@ private:
     std::vector<KeyColumn> _keyColumns;
     std::vector<const Column*> _keyInputs;
     NLValueStore _keyValues;
+
+    // For each key the hash table numbers, the first group holding each number's value
+    std::vector<std::vector<size_t>> _numberGroups;
+    std::vector<size_t> _heldGroups;
+
+    void findHeldGroups(size_t keyIndex);
 };
 
 // Runtime state of one grouped aggregation: the group table mapping each row's grouping keys to

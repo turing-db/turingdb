@@ -1,12 +1,14 @@
 #include "NLExecutor.h"
 
 #include <stdint.h>
+#include <string.h>
 #include <bit>
 #include <cmath>
 #include <concepts>
 #include <limits>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 #include "ID.h"
 #include "columns/ColumnOptVector.h"
@@ -494,6 +496,47 @@ void distinctKeyAppendOptMapColumn(const Column* column, size_t row, NLSerialize
     distinctAppendPresentValue(key, typedColumn->getValue(row));
 }
 
+// Whether the copy a group holds of a key value is one of the value a new group keys, which
+// has its number. A key numbers equal values alike, and 1 and 1.0 are equal: a group returns
+// the value its own rows hold. Two strings of one number hold the same bytes.
+template <typename Element>
+bool isHeldCopyOf(const Element& held, const Element& value) {
+    if constexpr (std::same_as<Element, types::String::Primitive>) {
+        return true;
+    } else {
+        return viewSameValue(held, value);
+    }
+}
+
+// isHeldCopyOf for the new groups of one step in turn. A row holding the very view the row
+// before it held, beside the same copy, takes that row's answer: every view is a span or a
+// pointer, so two equal in every byte are one value in one place.
+template <typename Element>
+class HeldCopyRun {
+public:
+    bool takesCopy(const Element& held, size_t heldGroup, const Element& value) {
+        if constexpr (!NLViewElement<Element>) {
+            return false;
+        } else {
+            static_assert(std::is_trivially_copyable_v<Element>);
+
+            const bool repeats = _heldGroup == heldGroup && memcmp(&_source, &value, sizeof(Element)) == 0;
+            if (!repeats) {
+                _source = value;
+                _heldGroup = heldGroup;
+                _takesCopy = isHeldCopyOf(held, value);
+            }
+
+            return _takesCopy;
+        }
+    }
+
+private:
+    Element _source {};
+    size_t _heldGroup {NLGroupAssignment::NO_GROUP};
+    bool _takesCopy {false};
+};
+
 // Append the values of the given rows of an input chunk onto the tail of a key
 // buffer of the same element type. nl.group_aggregate_update passes the rows that
 // created a new group this step, so the buffer grows one key value per group in
@@ -501,35 +544,49 @@ void distinctKeyAppendOptMapColumn(const Column* column, size_t row, NLSerialize
 template <typename ElementType>
 void groupGatherAppendColumn(const Column* input,
                              const std::vector<size_t>& rows,
+                             std::span<const size_t> heldGroups,
                              Column* buffer,
                              NLValueStore& values) {
     const auto& inputRaw = static_cast<const ColumnVector<ElementType>*>(input)->getRaw();
     auto& bufferRaw = static_cast<ColumnVector<ElementType>*>(buffer)->getRaw();
 
-    for (const size_t row : rows) {
-        bufferRaw.push_back(values.ownElement(inputRaw[row]));
+    const size_t rowCount = rows.size();
+    for (size_t index = 0; index < rowCount; index++) {
+        const ElementType& value = inputRaw[rows[index]];
+        const size_t heldGroup = heldGroups.empty() ? NLGroupAssignment::NO_GROUP : heldGroups[index];
+
+        if (heldGroup == NLGroupAssignment::NO_GROUP) {
+            bufferRaw.push_back(values.ownElement(inputRaw[rows[index]]));
+        } else {
+            const ElementType held = bufferRaw[heldGroup];
+            bufferRaw.push_back(held);
+        }
     }
 }
 
 template <typename Element>
 void groupGatherAppendOptColumn(const Column* input,
                                 const std::vector<size_t>& rows,
+                                std::span<const size_t> heldGroups,
                                 Column* buffer,
                                 NLValueStore& values) {
     const ColumnOptVector<Element>* typedInput = static_cast<const ColumnOptVector<Element>*>(input);
     ColumnOptVector<Element>* typedBuffer = static_cast<ColumnOptVector<Element>*>(buffer);
     const std::vector<Element>& inputValues = typedInput->getValues();
 
-    if (typedInput->getNullCount() == 0) {
-        for (const size_t row : rows) {
-            typedBuffer->push_back(values.ownElement(inputValues[row]));
-        }
+    const size_t rowCount = rows.size();
+    for (size_t index = 0; index < rowCount; index++) {
+        const size_t row = rows[index];
+        const size_t heldGroup = heldGroups.empty() ? NLGroupAssignment::NO_GROUP : heldGroups[index];
 
-        return;
-    }
-
-    for (const size_t row : rows) {
-        if (typedInput->isValid(row)) {
+        if (heldGroup != NLGroupAssignment::NO_GROUP) {
+            if (typedBuffer->isValid(heldGroup)) {
+                const Element held = typedBuffer->getValues()[heldGroup];
+                typedBuffer->push_back(held);
+            } else {
+                typedBuffer->pushNull();
+            }
+        } else if (typedInput->isValid(row)) {
             typedBuffer->push_back(values.ownElement(inputValues[row]));
         } else {
             typedBuffer->pushNull();
