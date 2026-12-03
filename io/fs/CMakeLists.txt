@@ -1,4 +1,5 @@
-set(fs_sources File.cpp
+set(fs_sources DataDir.cpp
+               File.cpp
                FileResult.cpp
                FileTransfer.cpp
                FileRegion.cpp

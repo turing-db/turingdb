@@ -16,6 +16,7 @@
 #include "ExtensionDescriptor.h"
 #include "MinioS3ClientWrapper.h"
 #include "ParquetEmbeddingReader.h"
+#include "DataDir.h"
 #include "Path.h"
 #include "Procedure.h"
 #include "ProcedureManager.h"
@@ -131,7 +132,7 @@ fs::Path resolveInDataDir(NLExecutionContext* context, std::string_view path) {
     const SystemManager& manager = requireSystemManager(context);
 
     fs::Path resolved;
-    NLSystemContext::resolveInDataDir(resolved, manager.getConfig()->getDataDir(), path);
+    fs::DataDir::resolve(resolved, manager.getConfig()->getDataDir(), path);
 
     return resolved;
 }
