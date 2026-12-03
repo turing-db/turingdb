@@ -4,11 +4,15 @@
 #include "metadata/LabelSet.h"
 #include "datapart/DegreeProducts.h"
 
+#include "CardinalityOverrides.h"
+
 namespace db {
 
 class CardinalityEstimation {
 public:
     explicit CardinalityEstimation(GraphView graphView);
+    CardinalityEstimation(GraphView graphView, const CardinalityOverrides& overrides);
+    CardinalityEstimation(GraphView graphView, const CardinalityOverrides&& overrides) = delete;
 
     const GraphMetadata& getMetadata() const { return _graphView.metadata(); }
 
@@ -33,7 +37,17 @@ public:
     size_t estimateOutEdgeCount(const LabelSet& labelset) const;
     size_t estimateInEdgeCount(const LabelSet& labelset) const;
 
+    // Whether an override names @p labels, so a count about it may not be the graph's
+    bool isOverridden(const LabelSet& labels) const;
+
 private:
     GraphView _graphView;
+    const CardinalityOverrides* _overrides {nullptr};
+
+    bool findNodeOverride(const LabelSet& labels, size_t& count) const;
+    bool findEdgeOverride(const LabelSet& source,
+                          std::optional<EdgeTypeID> edgeType,
+                          const LabelSet& target,
+                          size_t& count) const;
 };
 }
