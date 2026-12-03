@@ -243,9 +243,10 @@ void trimHashJoin(HashJoin join, mlir::OpBuilder& builder) {
 }
 
 // A CASE or a coalesce lays its rows out over a column it carries into its regions, and so
-// does an op over the elements of a constant list, so one row-carrying column stays for them
+// does an op over the elements of a constant list, so one row-carrying column stays for them.
+// An EXISTS, COUNT or COLLECT answers once for each row it takes in.
 bool sizesItsRowsByItsRegionCarrySet(Operation* op) {
-    if (isa<LazyCase, Coalesce>(op)) {
+    if (isa<LazyCase, Coalesce, ExistsSubquery, CountSubquery, CollectSubquery>(op)) {
         return true;
     } else if (ListComprehension comprehension = dyn_cast<ListComprehension>(op)) {
         return ::db::yieldsConstantColumn(comprehension.getSource());
@@ -388,7 +389,16 @@ void trimRegionCarrySet(Operation* op) {
 }
 
 bool trimsItsRegionCarrySet(Operation* op) {
-    return isa<LazyCase, Coalesce, ListComprehension, ListPredicate, Reduce, AllReduce, ExplorePaths>(op);
+    return isa<LazyCase,
+               Coalesce,
+               ListComprehension,
+               ListPredicate,
+               Reduce,
+               AllReduce,
+               ExplorePaths,
+               ExistsSubquery,
+               CountSubquery,
+               CollectSubquery>(op);
 }
 
 struct TrimVisit {
