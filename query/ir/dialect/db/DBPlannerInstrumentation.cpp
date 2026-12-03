@@ -3,6 +3,7 @@
 #include "mlir/Pass/Pass.h"
 
 #include "DBPasses.h"
+#include "ExplainReport.h"
 
 using namespace mlir::db;
 
@@ -71,5 +72,8 @@ void DBPlannerInstrumentation::endPass(Operation* op) {
         return;
     }
 
-    observer->onPassEnded(_pass, endTime - _startTime, _changedTheIR);
+    _moduleAfter.clear();
+    ::db::ExplainReport::renderModule(op, _moduleAfter);
+
+    observer->onPassEnded(_pass, endTime - _startTime, _changedTheIR, _moduleAfter);
 }

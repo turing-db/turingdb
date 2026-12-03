@@ -47,7 +47,7 @@ public:
         module->setAttr("observed", mlir::UnitAttr::get(module->getContext()));
     }
 
-    void onPassEnded(const PlannerPass& pass, std::chrono::nanoseconds duration, bool changedTheIR) override {
+    void onPassEnded(const PlannerPass& pass, std::chrono::nanoseconds duration, bool changedTheIR, std::string_view moduleAfter) override {
         if (changedTheIR) {
             _changedPasses++;
         }
