@@ -7,6 +7,7 @@
 
 namespace db {
 class CardinalityEstimation;
+class PlannerObserver;
 }
 
 namespace mlir::db {
@@ -34,9 +35,11 @@ struct PlannerSettings {
 // What a pass reads from outside the IR. _estimation answers the graph's counts; with none,
 // COST_BASED fuse_hash_join fuses every match and stage_filter_conjuncts splits no filter.
 // _hasPendingWrites tells count_from_metadata that the query sees writes the graph's counts leave out.
+// _observer hears each pass start and end; a query run with none reports nothing.
 struct DBPassContext {
     const ::db::CardinalityEstimation* _estimation {nullptr};
     bool _hasPendingWrites {false};
+    ::db::PlannerObserver* _observer {nullptr};
     PlannerSettings _settings;
 };
 
