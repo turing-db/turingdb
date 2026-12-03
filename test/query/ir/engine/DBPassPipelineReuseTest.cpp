@@ -79,7 +79,7 @@ protected:
 TEST_F(DBPassPipelineReuseTest, readsTheContextOfEachRun) {
     const std::string_view query = "MATCH (n:Person), (m:Person) WHERE n.name = m.name RETURN n, m";
     const mlir::db::DBPassContext fusing {};
-    const mlir::db::DBPassContext notFusing {._hashJoinMode = mlir::db::HashJoinMode::NEVER};
+    const mlir::db::DBPassContext notFusing {._settings = {._hashJoinMode = mlir::db::HashJoinMode::NEVER}};
 
     std::string program;
     generate(query, fusing, program);

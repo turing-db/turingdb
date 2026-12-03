@@ -50,7 +50,8 @@ protected:
         };
 
         const mlir::db::DBWrittenOrder writtenOrder;
-        mlir::db::DBStagePlanner planner(&writtenOrder);
+        const mlir::db::CostModelSettings costModel;
+        mlir::db::DBStagePlanner planner(&writtenOrder, costModel);
 
         return planner.plan(filters.front(), selectivityOf, stages);
     }

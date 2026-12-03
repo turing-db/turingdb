@@ -81,7 +81,7 @@ protected:
         const GraphReader reader = transaction.readGraph();
         const GraphView view = reader.getView();
         const CardinalityEstimation estimation(view);
-        const DBPassContext context {._estimation = estimates ? &estimation : nullptr, ._hashJoinMode = mode};
+        const DBPassContext context {._estimation = estimates ? &estimation : nullptr, ._settings = {._hashJoinMode = mode}};
 
         CypherAST ast(nullptr, query);
         CypherParser parser(&ast);
@@ -116,7 +116,7 @@ protected:
 
 TEST_F(HashJoinModeTest, defaultsToCostBased) {
     const DBPassContext context;
-    EXPECT_EQ(context._hashJoinMode, HashJoinMode::COST_BASED);
+    EXPECT_EQ(context._settings._hashJoinMode, HashJoinMode::COST_BASED);
 }
 
 // 18 nodes make 324 pairs, which the cost model keeps as a product, and 400 nodes make

@@ -5,6 +5,8 @@
 #include "mlir/IR/OpDefinition.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "DBCostModelSettings.h"
+
 namespace mlir::db {
 
 // _count operands from _operandOffset, each coming back as the result at the same position
