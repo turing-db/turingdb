@@ -90,6 +90,7 @@ add_mlir_library(turing_db_ir_dbdialect_s
   DBPlannerInstrumentation.cpp
   DBPatternWalk.cpp
   DBReadReusePasses.cpp
+  DBRemarks.cpp
   DBRerootPasses.cpp
   DBRowCone.cpp
   DBRowEstimator.cpp

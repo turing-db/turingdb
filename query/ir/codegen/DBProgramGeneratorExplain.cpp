@@ -141,6 +141,7 @@ void DBProgramGenerator::runExplainedPasses() {
         passManager.addPass(std::move(pass));
         passManager.addInstrumentation(std::move(instrumentation));
 
+        const mlir::db::DBPlannerRemarkScope remarks(_mlirCtxt, _passContext._observer, changeTracker->getPass());
         if (mlir::failed(passManager.run(*_module))) {
             throw FatalException("DB pass pipeline failed");
         }
