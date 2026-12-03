@@ -50,4 +50,8 @@ static_assert(static_cast<uint8_t>(CellTag::EdgeTypeID) == 16);
 static_assert(static_cast<uint8_t>(CellTag::PropertyTypeID) == 17);
 static_assert(static_cast<uint8_t>(CellTag::ValueType) == 18);
 
+/// Whether a cell of this tag holds its whole value in its own bytes, rather than a view of
+/// a payload held elsewhere
+bool holdsItsValue(CellTag tag);
+
 }

@@ -4,6 +4,7 @@ set(storage_sources
         DebugDump.cpp
         GraphPath.cpp
         CellOrder.cpp
+        CellTag.cpp
         QueryTypeName.cpp
 
         buffers/BufferChunk.cpp
