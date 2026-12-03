@@ -773,3 +773,52 @@ TEST_F(PushDownFilterTest, leavesAPredicateOverTheWalksEndAfterTheWalk) {
 
     EXPECT_TRUE(walks.front().getOperation()->isBeforeInBlock(filters.front().getOperation()));
 }
+
+// The CASE of hopPredicateHoldingACase, with its branch reading f from above the CASE rather
+// than carried in
+const char* const hopPredicateWithABranchReadingTheWalk = R"mlir(
+func.func @main() {
+  %p = db.scan_nodes() : !db.column<!storage.node_id>
+  %s, %e, %et, %f = db.get_out_edges(%p, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %wf, %l, %path = db.explore_paths(%f, {}) forward hops 0 to 1 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)
+  %three = db.constant(3 : i64)
+  %no = db.constant(false)
+  %labels = db.get_node_label_set(%wf) : (!db.column<!storage.node_id>) -> !db.column<!storage.labelset_id>
+  %founder = db.check_label_constraint(%labels, ["Founder"]) {nullable} : (!db.column<!storage.labelset_id>) -> !db.column<!storage.bool>
+  %case = db.lazy_case({%founder}) {
+  ^bb0(%founderIn: !db.column<!storage.bool>):
+    db.case_yield %founderIn : !db.column<!storage.bool>
+  }, {
+  ^bb0(%founderIn: !db.column<!storage.bool>):
+    %age = db.get_node_properties(%wf, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %older = db.gt %age, %three : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
+    db.case_yield %older : !db.column<!storage.bool>
+  }, {
+  ^bb0(%founderIn: !db.column<!storage.bool>):
+    db.case_yield %no : !db.column<i1>
+  } : (!db.column<!storage.bool>) -> !db.column<!storage.nullable<i1>>
+  %lf = db.filter(%case, {%l}) : (!db.column<!storage.nullable<i1>>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%lf) : !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// The pushed CASE reads f on the hop's rows, ahead of the filter it feeds
+TEST_F(PushDownFilterTest, sinksACaseWhoseBranchReadsTheHopFromAbove) {
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(hopPredicateWithABranchReadingTheWalk);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPushDown(*module));
+    ASSERT_TRUE(mlir::succeeded(mlir::verify(*module)));
+
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+    mlir::Operation* const filterOp = filters.front().getOperation();
+
+    llvm::SmallVector<mlir::db::ExplorePaths> walks = collect<mlir::db::ExplorePaths>(*module);
+    ASSERT_EQ(walks.size(), 1u);
+    EXPECT_TRUE(filterOp->isBeforeInBlock(walks.front().getOperation()));
+
+    llvm::SmallVector<mlir::db::GetNodeProperties> reads = collect<mlir::db::GetNodeProperties>(*module);
+    ASSERT_EQ(reads.size(), 1u);
+    EXPECT_TRUE(reads.front()->getOperand(0).getDefiningOp<mlir::db::GetOutEdges>());
+}

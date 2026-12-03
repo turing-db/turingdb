@@ -85,21 +85,13 @@ Value scannedAnchorEqualTo(Value anchor, llvm::ArrayRef<ColumnEquality> anchorEq
     return {};
 }
 
-// Whether @param value is defined ahead of @param op, in its block or in a block holding it
-bool definedAhead(Value value, Operation* op) {
-    Operation* const ancestor = value.getParentBlock()->findAncestorOpInBlock(*op);
-    Operation* const def = value.getDefiningOp();
-
-    return ancestor && (!def || def->isBeforeInBlock(ancestor));
-}
-
 // The column @param input is on the rows @param producer hands on, found by climbing the ops
 // that carry it there. Null where the climb reaches the op binding it before @param producer.
 // A value holding one value for every row, a parameter or a body's row constant, is that
 // column itself wherever it is defined ahead.
 Value columnOnTheRowsOf(Value input, Operation* producer, bool& crossedRowOp) {
     if (::db::yieldsConstantColumn(input)) {
-        return definedAhead(input, producer) ? input : Value();
+        return isDefinedAhead(input, producer) ? input : Value();
     }
 
     Value column = input;
@@ -261,9 +253,14 @@ void pushDownPredicate(FilterOp filter, const PushablePredicate& pushable, mlir:
     FilterOp pushed = builder.create<FilterOp>(loc, resultTypes, clonedMask, liveColumns);
     boundaryReaders.insert(pushed.getOperation());
 
+    Block* const block = anchorProducer->getBlock();
+    const auto readPastTheBoundary = [block, &boundaryReaders](OpOperand& use) {
+        return !boundaryReaders.contains(block->findAncestorOpInBlock(*use.getOwner()));
+    };
+
     // Replace live columns with filtered versions
     for (size_t i {0}; mlir::Value liveCol : liveColumns) {
-        liveCol.replaceAllUsesExcept(pushed.getResult(i++), boundaryReaders);
+        liveCol.replaceUsesWithIf(pushed.getResult(i++), readPastTheBoundary);
     }
 
     // Remove original filter
@@ -335,7 +332,7 @@ bool computesAheadOf(Value conjunct, Value lowerMask, const llvm::SmallPtrSetImp
             return false;
         }
 
-        collectValuesRead(def, pending);
+        ::db::collectValuesRead(def, pending);
     }
 
     return true;

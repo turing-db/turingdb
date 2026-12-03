@@ -1,7 +1,5 @@
 #include "DBRowCone.h"
 
-#include "mlir/Transforms/RegionUtils.h"
-
 #include "DBOps.h"
 #include "IRConstantColumn.h"
 
@@ -23,7 +21,7 @@ void pushConeFrame(Operation* op, llvm::SmallVectorImpl<ConeFrame>& stack) {
     frame._op = op;
 
     if (op->getNumRegions() != 0) {
-        collectValuesRead(op, frame._bodyOpReads);
+        ::db::collectValuesRead(op, frame._bodyOpReads);
     }
 }
 
@@ -73,16 +71,6 @@ bool mlir::db::computesFromTheRow(Operation* op) {
     });
 
     return !walked.wasInterrupted();
-}
-
-void mlir::db::collectValuesRead(Operation* op, llvm::SmallVectorImpl<Value>& values) {
-    llvm::append_range(values, op->getOperands());
-
-    if (op->getNumRegions() != 0) {
-        llvm::SetVector<Value> readFromAbove;
-        mlir::getUsedValuesDefinedAbove(op->getRegions(), readFromAbove);
-        llvm::append_range(values, readFromAbove);
-    }
 }
 
 void mlir::db::collectRowCone(llvm::ArrayRef<Value> roots, Block* block, MaskCone& cone) {

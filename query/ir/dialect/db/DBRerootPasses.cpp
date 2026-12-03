@@ -15,6 +15,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "IRConstantColumn.h"
 #include "DBColumnElement.h"
 #include "DBOps.h"
 #include "DBCrossProducts.h"
@@ -177,7 +178,7 @@ bool readsTheSeed(Value value, const PatternJunction& junction, llvm::DenseSet<V
             const size_t resultIndex = cast<OpResult>(current).getResultNumber();
             worklist.push_back(carrying.getColumnsToFilter()[resultIndex]);
         } else {
-            llvm::append_range(worklist, def->getOperands());
+            ::db::collectValuesRead(def, worklist);
         }
     }
 
@@ -211,10 +212,10 @@ bool isComputedFromTheSeed(Value ids, const PatternJunction& junction, Operation
 
             const size_t resultIndex = cast<OpResult>(current).getResultNumber();
             worklist.push_back(carrying.getColumnsToFilter()[resultIndex]);
-        } else if (!computesPerRow(def)) {
+        } else if (!computesFromTheRow(def)) {
             return false;
         } else {
-            llvm::append_range(worklist, def->getOperands());
+            ::db::collectValuesRead(def, worklist);
         }
     }
 
@@ -237,7 +238,7 @@ bool readsTheJunctionRowWise(const PatternJunction& junction, FilterOp filter) {
             continue;
         }
 
-        if (!isa<FilterOp>(op) && !computesPerRow(&op)) {
+        if (!isa<FilterOp>(op) && !computesFromTheRow(&op)) {
             return false;
         }
 
@@ -377,7 +378,7 @@ Value cloneSeedIDs(Value ids, const PatternJunction& junction, mlir::IRMapping& 
         }
 
         llvm::SmallVector<Value> reads;
-        collectValuesRead(def, reads);
+        ::db::collectValuesRead(def, reads);
 
         bool readsPending = false;
         for (const Value read : llvm::reverse(reads)) {
@@ -759,7 +760,7 @@ bool collectRootedPattern(Operation* scan, CheapestRoot& match) {
         ExplorePaths exploration = dyn_cast<ExplorePaths>(op);
         const bool explores = exploration && walksFreely(exploration);
 
-        const bool buildsThePattern = isa<FilterOp>(op) || isHop(&op) || explores || computesPerRow(&op);
+        const bool buildsThePattern = isa<FilterOp>(op) || isHop(&op) || explores || computesFromTheRow(&op);
         if (!buildsThePattern) {
             match._end = &op;
             return true;
@@ -790,17 +791,6 @@ void collectWrittenWalk(const CheapestRoot& match, llvm::SmallVectorImpl<WalkEve
             events.push_back(WalkEvent {._kind = WalkEvent::Kind::Forward, ._step = &steps[stepIndex++]});
         }
     }
-}
-
-bool isComputedAhead(Value value, Operation* op) {
-    Operation* const ancestor = value.getParentBlock()->findAncestorOpInBlock(*op);
-    if (!ancestor) {
-        return false;
-    }
-
-    Operation* const def = value.getDefiningOp();
-
-    return !def || def->isBeforeInBlock(ancestor);
 }
 
 // The keys fuse_hash_join joins on: each side of the equality computed from one column of a
@@ -853,7 +843,7 @@ bool matchJoinConjunct(Value conjunct,
             readsTheOtherSide = true;
         } else if (const Value patternColumn = junctionSource(junction, climbed)) {
             collectPatternInputs(patternColumn, pattern, join._patternInputs);
-        } else if (!isComputedAhead(input, junction._op)) {
+        } else if (!isDefinedAhead(input, junction._op)) {
             return false;
         }
     }

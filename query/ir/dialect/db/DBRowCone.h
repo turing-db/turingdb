@@ -24,15 +24,13 @@ bool raisesOnSomeRows(Operation* op);
 // deduplicated before it yields the same set after it.
 bool isRowWiseOp(Operation* op);
 
-// A row-wise op a re-rooted pattern recomputes over its new rows rather than carrying
+// An op computing one value per row from that row's columns, named op by op.
+// computesFromTheRow takes every op that does.
 bool computesPerRow(Operation* op);
 
 // An op computing a value from the row alone. An op with a body, such as a CASE, a coalesce
 // or a list comprehension, is one when every op its body holds is one.
 bool computesFromTheRow(Operation* op);
-
-// The values @param op reads: its operands, then what its regions read from above it
-void collectValuesRead(Operation* op, llvm::SmallVectorImpl<Value>& values);
 
 // Gathers the mask's compute cone, the ops @param joinsTheCone accepts, and the external
 // columns feeding it. Valid even when the cone spans blocks.

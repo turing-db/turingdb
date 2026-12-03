@@ -145,15 +145,17 @@ bool FilterStack::readsTheTop(FilterOp filter) const {
 void FilterStack::followReaders(Operation* level) {
     llvm::SmallVector<Operation*> pending(level->getUsers().begin(), level->getUsers().end());
     while (!pending.empty()) {
-        Operation* const op = pending.pop_back_val();
-        if (!_visited.insert(op).second) {
+        Operation* const op = _block->findAncestorOpInBlock(*pending.pop_back_val());
+        if (!op) {
+            _readElsewhere = true;
+            continue;
+        } else if (!_visited.insert(op).second) {
             continue;
         }
 
-        const bool inTheBlock = op->getBlock() == _block;
-        if (inTheBlock && computesFromTheRow(op)) {
+        if (computesFromTheRow(op)) {
             llvm::append_range(pending, op->getUsers());
-        } else if (inTheBlock && isa<FilterOp>(op)) {
+        } else if (isa<FilterOp>(op)) {
             _pendingFilters.insert(op);
         } else {
             _readElsewhere = true;

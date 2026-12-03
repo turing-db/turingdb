@@ -96,11 +96,13 @@ bool keyConeIsPrivateTo(const JoinKeySide& side, EqOp equality, FilterOp filter)
 
     for (Operation* const coneOp : side._cone._ops) {
         const bool holdsTheKey = coneOp == keyOp;
+        Block* const block = coneOp->getBlock();
 
         for (Operation* const user : coneOp->getUsers()) {
-            const bool isTheEquality = user == equalityOp;
-            const bool isAnotherConeOp = coneOps.contains(user);
-            const bool carriesTheKey = holdsTheKey && user == filterOp;
+            Operation* const reader = block->findAncestorOpInBlock(*user);
+            const bool isTheEquality = reader == equalityOp;
+            const bool isAnotherConeOp = coneOps.contains(reader);
+            const bool carriesTheKey = holdsTheKey && reader == filterOp;
 
             if (!isTheEquality && !isAnotherConeOp && !carriesTheKey) {
                 return false;
@@ -695,7 +697,7 @@ bool computesFromTheCarriedColumns(FilterOp filter, Value conjunct) {
             return false;
         }
 
-        collectValuesRead(def, pending);
+        ::db::collectValuesRead(def, pending);
     }
 
     return true;

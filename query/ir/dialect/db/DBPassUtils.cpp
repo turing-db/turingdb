@@ -177,6 +177,17 @@ void mlir::db::eraseUnusedRowCone(llvm::ArrayRef<Operation*> ops, mlir::Rewriter
     }
 }
 
+bool mlir::db::isDefinedAhead(Value value, Operation* op) {
+    Operation* const ancestor = value.getParentBlock()->findAncestorOpInBlock(*op);
+    if (!ancestor) {
+        return false;
+    }
+
+    Operation* const def = value.getDefiningOp();
+
+    return !def || def->isBeforeInBlock(ancestor);
+}
+
 void mlir::db::hoistDefinitionsAhead(llvm::ArrayRef<Value> values, Operation* anchor, mlir::RewriterBase& rewriter) {
     Block* const block = anchor->getBlock();
 
@@ -192,7 +203,7 @@ void mlir::db::hoistDefinitionsAhead(llvm::ArrayRef<Value> values, Operation* an
         }
 
         hoisted.push_back(def);
-        collectValuesRead(def, pending);
+        ::db::collectValuesRead(def, pending);
     }
 
     llvm::sort(hoisted, [](Operation* lhs, Operation* rhs) {
@@ -214,7 +225,7 @@ void mlir::db::eraseUnusedRowConeOf(Operation* root, mlir::RewriterBase& rewrite
         }
 
         llvm::SmallVector<Value> reads;
-        collectValuesRead(op, reads);
+        ::db::collectValuesRead(op, reads);
 
         llvm::SmallVector<Operation*> operandDefs;
         for (const Value read : reads) {

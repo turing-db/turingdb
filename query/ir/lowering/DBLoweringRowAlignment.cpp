@@ -3,7 +3,6 @@
 #include "mlir/IR/Block.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Types.h"
-#include "mlir/Transforms/RegionUtils.h"
 
 #include "NLOps.h"
 #include "DBLoweringRowFlow.h"
@@ -200,6 +199,7 @@ void DBLowering::lowerValueAhead(mlir::Value bound) {
     llvm::SmallVector<mlir::Operation*> ahead;
     llvm::SmallVector<std::pair<mlir::Operation*, bool>, 8> worklist;
     llvm::SmallPtrSet<mlir::Operation*, 8> visited;
+    llvm::SmallVector<mlir::Value> reads;
 
     const auto pushDefinition = [this, &worklist, &visited](mlir::Value value) {
         mlir::Operation* const definingOp = value.getDefiningOp();
@@ -220,13 +220,11 @@ void DBLowering::lowerValueAhead(mlir::Value bound) {
 
         worklist.back().second = true;
 
-        for (const mlir::Value operand : op->getOperands()) {
-            pushDefinition(operand);
+        reads.clear();
+        collectValuesRead(op, reads);
+        for (const mlir::Value read : reads) {
+            pushDefinition(read);
         }
-
-        mlir::visitUsedValuesDefinedAbove(op->getRegions(), [&pushDefinition](mlir::OpOperand* operand) {
-            pushDefinition(operand->get());
-        });
     }
 
     for (mlir::Operation* const op : ahead) {

@@ -12,6 +12,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "IRConstantColumn.h"
 #include "IRRaiseEffect.h"
 #include "DBOps.h"
 #include "DBCarriedColumns.h"
@@ -58,18 +59,20 @@ void mapConeIntoFactors(const MaskCone& cone, CrossProduct product, ConeCache& c
 }
 
 bool feedsOnlyTheChain(Operation* reader,
+                       Block* block,
                        const llvm::SmallPtrSetImpl<Operation*>& chain,
                        llvm::SmallPtrSetImpl<Operation*>& visited) {
-    Block* const block = reader->getBlock();
-
     llvm::SmallVector<Operation*> pending {reader};
     while (!pending.empty()) {
-        Operation* const op = pending.pop_back_val();
-        const bool seen = chain.contains(op) || !visited.insert(op).second;
+        Operation* const op = block->findAncestorOpInBlock(*pending.pop_back_val());
+        if (!op) {
+            return false;
+        }
 
+        const bool seen = chain.contains(op) || !visited.insert(op).second;
         if (seen) {
             continue;
-        } else if (op->getBlock() != block || !computesFromTheRow(op)) {
+        } else if (!computesFromTheRow(op)) {
             return false;
         }
 
@@ -125,7 +128,7 @@ bool matchFilterChain(Operation* reader,
     llvm::SmallPtrSet<Operation*, 16> visited;
     for (Operation* const level : levels) {
         for (Operation* const levelReader : level->getUsers()) {
-            if (!feedsOnlyTheChain(levelReader, chain, visited)) {
+            if (!feedsOnlyTheChain(levelReader, level->getBlock(), chain, visited)) {
                 return false;
             }
         }
@@ -185,7 +188,7 @@ bool collectCarriedRowOps(Unwind unwind, ConeCache& cache, llvm::SmallVectorImpl
         }
 
         rowOps.push_back(def);
-        collectValuesRead(def, pending);
+        ::db::collectValuesRead(def, pending);
     }
 
     for (Operation* const rowOp : rowOps) {

@@ -117,12 +117,14 @@ bool mlir::db::readsOnlyIntoTheFilter(Operation* op, FilterOp filter) {
     llvm::SmallVector<Operation*> pending(op->getUsers().begin(), op->getUsers().end());
     llvm::SmallPtrSet<Operation*, 16> visited;
     while (!pending.empty()) {
-        Operation* const reader = pending.pop_back_val();
-        if (reader == filterOp || !visited.insert(reader).second) {
+        Operation* const reader = block->findAncestorOpInBlock(*pending.pop_back_val());
+        if (!reader) {
+            return false;
+        } else if (reader == filterOp || !visited.insert(reader).second) {
             continue;
         }
 
-        const bool computesTheMask = reader->getBlock() == block && computesFromTheRow(reader) && !reader->use_empty();
+        const bool computesTheMask = computesFromTheRow(reader) && !reader->use_empty();
         if (!computesTheMask) {
             return false;
         }

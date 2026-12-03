@@ -31,7 +31,7 @@ struct PatternStep {
 };
 
 // The ops a pattern is built of, from the scan at its root: hops, walks, the filters
-// constraining what they bind, and the row-wise ops those filters read
+// constraining what they bind, and the ops computing from the row that those filters read
 struct SeedPattern {
     Operation* _root {nullptr};
     llvm::SmallPtrSet<Operation*, 32> _ops;

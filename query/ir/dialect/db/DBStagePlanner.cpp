@@ -108,6 +108,8 @@ void DBStagePlanner::markComputedBefore(Operation* filter) {
         _placements.try_emplace(op, ConePlacement {});
     }
 
+    Block* const block = filter->getBlock();
+
     _visited.clear();
     _pending.clear();
     for (Operation* const op : _cones._ops) {
@@ -115,8 +117,9 @@ void DBStagePlanner::markComputedBefore(Operation* filter) {
             continue;
         }
 
-        const bool readByAnotherOp = llvm::any_of(op->getUsers(), [this](Operation* user) {
-            return !_placements.contains(user) && !_conjunction.contains(user);
+        const bool readByAnotherOp = llvm::any_of(op->getUsers(), [this, block](Operation* user) {
+            Operation* const reader = block->findAncestorOpInBlock(*user);
+            return !_placements.contains(reader) && !_conjunction.contains(reader);
         });
 
         const bool computedBeforeAWrite = _writtenOrder->writesBetween(op, filter);
@@ -126,10 +129,14 @@ void DBStagePlanner::markComputedBefore(Operation* filter) {
         }
     }
 
+    llvm::SmallVector<Value> reads;
     while (!_pending.empty()) {
         Operation* const op = _pending.pop_back_val();
-        for (const Value operand : op->getOperands()) {
-            const auto found = _placements.find(operand.getDefiningOp());
+
+        reads.clear();
+        ::db::collectValuesRead(op, reads);
+        for (const Value read : reads) {
+            const auto found = _placements.find(read.getDefiningOp());
             const bool placedInAStage = found != _placements.end() && !found->second._computedBefore;
             if (placedInAStage) {
                 found->second._computedBefore = true;
@@ -187,6 +194,7 @@ void DBStagePlanner::collectCrossings(Block* block, Operation::operand_range col
         }
     };
 
+    llvm::SmallVector<Value> reads;
     for (size_t position = 0; position < _conjuncts.size(); position++) {
         const RankedConjunct& conjunct = _conjuncts[position];
         noteRead(conjunct._value, position);
@@ -196,8 +204,10 @@ void DBStagePlanner::collectCrossings(Block* block, Operation::operand_range col
                 continue;
             }
 
-            for (const Value operand : op->getOperands()) {
-                noteRead(operand, position);
+            reads.clear();
+            ::db::collectValuesRead(op, reads);
+            for (const Value read : reads) {
+                noteRead(read, position);
             }
         }
     }
@@ -291,6 +301,19 @@ void DBStagePlanner::fillStages(FilterOp filter, FilterStages& stages) {
 
 double DBStagePlanner::rowCostOf(Operation* op) {
     if (::db::yieldsConstantColumn(op->getResult(0), _constantColumns)) {
+        return 0;
+    }
+
+    double cost = 0;
+    op->walk([this, &cost](Operation* nested) {
+        cost += ownRowCostOf(nested);
+    });
+
+    return cost;
+}
+
+double DBStagePlanner::ownRowCostOf(Operation* op) {
+    if (op->getNumResults() == 0 || ::db::yieldsConstantColumn(op->getResult(0), _constantColumns)) {
         return 0;
     } else if (RowCostOpInterface costed = dyn_cast<RowCostOpInterface>(op)) {
         return costed.getRowCost();
