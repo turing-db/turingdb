@@ -15,6 +15,11 @@ add_ir_tests(test_query_ir_kernel_result_nullability KernelResultNullabilityTest
 
 add_ir_tests(test_query_ir_kernel_result_bool KernelResultBoolTest.cpp)
 
+
+add_ir_tests(test_query_ir_all_rows_loop AllRowsLoopTest.cpp)
+
+add_ir_tests(test_query_ir_tagged_row_drain TaggedRowDrainTest.cpp)
+
 add_ir_tests(test_query_ir_boolean_column_class BooleanColumnClassTest.cpp)
 
 add_ir_tests(test_query_ir_mask_meets_bool_property MaskMeetsBoolPropertyTest.cpp)

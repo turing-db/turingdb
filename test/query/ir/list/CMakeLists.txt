@@ -194,3 +194,7 @@ add_turing_test(test_query_ir_list_conversion_functions ListConversionFunctionsT
 add_ir_tests(test_query_ir_negated_list_equality NegatedListEqualityTest.cpp)
 
 add_turing_test(test_query_ir_list_of_schema_ids ListOfSchemaIDsTest.cpp)
+
+add_turing_test(test_query_ir_in_repeated_list InRepeatedListTest.cpp)
+
+add_ir_tests(test_query_ir_in_list_id_beside_equal_double InListIDBesideEqualDoubleTest.cpp)

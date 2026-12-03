@@ -55,40 +55,80 @@ size_t db::hashEmbedding(std::span<const float> embedding) {
     return hash;
 }
 
+size_t db::hashScalar(int64_t value) {
+    return hashNumber(static_cast<double>(value));
+}
+
+size_t db::hashScalar(uint64_t value) {
+    return hashNumber(static_cast<double>(value));
+}
+
+size_t db::hashScalar(double value) {
+    return hashNumber(value);
+}
+
+size_t db::hashScalar(CustomBool value) {
+    return combine(static_cast<size_t>(CellTag::Bool), hashValue(value));
+}
+
+size_t db::hashScalar(std::string_view value) {
+    return combine(static_cast<size_t>(CellTag::String), hashValue(value));
+}
+
+size_t db::hashScalar(NodeID value) {
+    return combine(static_cast<size_t>(CellTag::NodeID), hashValue(value.getValue()));
+}
+
+size_t db::hashScalar(EdgeID value) {
+    return combine(static_cast<size_t>(CellTag::EdgeID), hashValue(value.getValue()));
+}
+
+size_t db::hashScalar(DateTime value) {
+    return combine(static_cast<size_t>(CellTag::DateTime), hashValue(value));
+}
+
+size_t db::hashScalar(Duration value) {
+    return combine(static_cast<size_t>(CellTag::Duration), hashValue(value));
+}
+
+size_t db::hashScalar(Point value) {
+    return combine(static_cast<size_t>(CellTag::Point), hashValue(value));
+}
+
 size_t db::hashCell(CellView element) {
     const CellTag tag = element.getTag();
     const size_t seed = static_cast<size_t>(tag);
 
     switch (tag) {
         case CellTag::Int:
-            return hashNumber(static_cast<double>(element.getAs<types::Int64::Primitive>()));
+            return hashScalar(element.getAs<types::Int64::Primitive>());
         break;
         case CellTag::UInt:
-            return hashNumber(static_cast<double>(element.getAs<types::UInt64::Primitive>()));
+            return hashScalar(element.getAs<types::UInt64::Primitive>());
         break;
         case CellTag::Double:
-            return hashNumber(element.getAs<types::Double::Primitive>());
+            return hashScalar(element.getAs<types::Double::Primitive>());
         break;
         case CellTag::Bool:
-            return combine(seed, hashValue(element.getAs<types::Bool::Primitive>()));
+            return hashScalar(element.getAs<types::Bool::Primitive>());
         break;
         case CellTag::String:
-            return combine(seed, hashValue(element.getAs<types::String::Primitive>()));
+            return hashScalar(element.getAs<types::String::Primitive>());
         break;
         case CellTag::NodeID:
-            return combine(seed, hashValue(element.getAs<NodeID>().getValue()));
+            return hashScalar(element.getAs<NodeID>());
         break;
         case CellTag::EdgeID:
-            return combine(seed, hashValue(element.getAs<EdgeID>().getValue()));
+            return hashScalar(element.getAs<EdgeID>());
         break;
         case CellTag::DateTime:
-            return combine(seed, hashValue(element.getAs<types::DateTime::Primitive>()));
+            return hashScalar(element.getAs<types::DateTime::Primitive>());
         break;
         case CellTag::Duration:
-            return combine(seed, hashValue(element.getAs<types::Duration::Primitive>()));
+            return hashScalar(element.getAs<types::Duration::Primitive>());
         break;
         case CellTag::Point:
-            return combine(seed, hashValue(element.getAs<types::Point::Primitive>()));
+            return hashScalar(element.getAs<types::Point::Primitive>());
         break;
         case CellTag::LabelID:
             return combine(seed, hashValue(element.getAs<LabelID>().getValue()));
