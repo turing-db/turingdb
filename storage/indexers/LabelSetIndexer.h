@@ -101,6 +101,10 @@ public:
         return _container[labelset];
     }
 
+    void clear() {
+        _container.clear();
+    }
+
     const InternalContainer& getContainer() const {
         return _container;
     }
