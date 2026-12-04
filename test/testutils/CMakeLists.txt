@@ -119,3 +119,10 @@ function(add_turing_test exe_name cpp_file)
     set_tests_properties(${exe_name} PROPERTIES
         ENVIRONMENT "TURING_EXTENSIONS_DIR=${CMAKE_BINARY_DIR}/lib/turingdb/extensions;OPENBLAS_NUM_THREADS=1")
 endfunction()
+
+# The test replaces the global operator new to count allocations, so only the tests
+# made this way hold the replacement, not every test that links turing_test_libs.
+function(add_allocation_counting_test exe_name cpp_file)
+    add_turing_test(${exe_name} ${cpp_file})
+    target_sources(${exe_name} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/AllocationCounter.cpp)
+endfunction()

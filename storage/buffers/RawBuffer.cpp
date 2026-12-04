@@ -2,19 +2,12 @@
 
 #include <stdint.h>
 
-#include <algorithm>
 #include <cstddef>
 
 #include "CellView.h"
 #include "map/MapEntryView.h"
 
 using namespace db;
-
-namespace {
-
-constexpr size_t MAX_GROWN_CHUNK_BYTES = 1024 * 1024;
-
-}
 
 template <typename T, size_t N>
 RawBuffer<T, N>::RawBuffer()
@@ -42,11 +35,13 @@ void RawBuffer<T, N>::allocateNext(size_t capacity) {
 
 template <typename T, size_t N>
 void RawBuffer<T, N>::reserveContiguous(size_t numTs) {
+    while (!_last->canFit(numTs) && _last->_next) {
+        _last = _last->_next;
+    }
+
     if (_last->canFit(numTs)) {
         return;
     }
-
-    constexpr size_t MAX_GROWN_CAPACITY = std::max(N, MAX_GROWN_CHUNK_BYTES / sizeof(T));
 
     const size_t grownCapacity = std::min(2 * _last->_capacity, MAX_GROWN_CAPACITY);
     allocateNext(std::max(numTs, grownCapacity));
@@ -54,15 +49,25 @@ void RawBuffer<T, N>::reserveContiguous(size_t numTs) {
 
 template <typename T, size_t N>
 void RawBuffer<T, N>::clear() {
+    BufferChunk<T>* kept = _first;
+    kept->_size = 0;
+
     BufferChunk<T>* chunk = _first->_next;
     while (chunk) {
         BufferChunk<T>* next = chunk->_next;
-        BufferChunk<T>::destroy(chunk);
+
+        if (chunk->_capacity > MAX_GROWN_CAPACITY) {
+            BufferChunk<T>::destroy(chunk);
+        } else {
+            chunk->_size = 0;
+            kept->_next = chunk;
+            kept = chunk;
+        }
+
         chunk = next;
     }
 
-    _first->_next = nullptr;
-    _first->_size = 0;
+    kept->_next = nullptr;
     _last = _first;
 }
 
