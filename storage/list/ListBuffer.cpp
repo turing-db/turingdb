@@ -90,6 +90,17 @@ ListWriteCursor ListBuffer<N>::reserveList(size_t numElements, size_t valueBytes
 }
 
 template <size_t N>
+ListWriteCursor ListBuffer<N>::reserveViews(size_t numElements) {
+    CellView* viewWritePtr = _views.reserveAndCommit(numElements);
+
+    return ListWriteCursor {
+        ListView {viewWritePtr, numElements},
+        nullptr,
+        viewWritePtr,
+    };
+}
+
+template <size_t N>
 ListView ListBuffer<N>::concatenate(ListView a, ListView b) {
     const size_t numElements = a.size() + b.size();
 

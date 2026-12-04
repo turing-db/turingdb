@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include <string>
 #include <string_view>
 
 #include "QueryInterpreterV3.h"
@@ -90,6 +91,38 @@ TEST_F(CollectedGroupsTest, collectsEveryScalarKindIntoItsList) {
                                 {"2", "[2, 5]", "[1.000000, 2.500000]", "[false, true]", "[2, 5]",
                                  "[2024-01-02T00:00:00Z, 2024-01-05T00:00:00Z]", "[PT0.000002S, PT0.000005S]",
                                  "[point({x: 2.0, y: 0.0, crs: 'cartesian'}), point({x: 5.0, y: 0.0, crs: 'cartesian'})]"}});
+}
+
+TEST_F(CollectedGroupsTest, readsAListOfCellsThroughEveryListFunction) {
+    expectRowsAtEveryChunkSize("UNWIND range(1, 6) AS i WITH i % 2 AS g, CASE WHEN i % 3 = 0 THEN 'x' + toString(i) ELSE i END AS v "
+                               "WITH g, collect(v) AS l "
+                               "RETURN g, l, size(l), l[1], l[1..], reverse(l), l + l, 'x3' IN l, l = [1, 'x3', 5] ORDER BY g",
+                               {{"0", "[2, 4, x6]", "3", "4", "[4, x6]", "[x6, 4, 2]", "[2, 4, x6, 2, 4, x6]", "false", "false"},
+                                {"1", "[1, x3, 5]", "3", "x3", "[x3, 5]", "[5, x3, 1]", "[1, x3, 5, 1, x3, 5]", "true", "true"}});
+}
+
+TEST_F(CollectedGroupsTest, groupsAndUnwindsListsOfCells) {
+    expectRowsAtEveryChunkSize("UNWIND range(1, 6) AS i WITH i % 2 AS g, CASE WHEN i <= 2 THEN 'a' WHEN i <= 4 THEN 1 ELSE 2.5 END AS v "
+                               "WITH g, collect(v) AS l RETURN l, count(*) AS c",
+                               {{"[a, 1, 2.500000]", "2"}});
+    expectRowsAtEveryChunkSize("UNWIND range(1, 6) AS i WITH i % 2 AS g, CASE WHEN i <= 2 THEN 'a' WHEN i <= 4 THEN 1 ELSE 2.5 END AS v "
+                               "WITH g, collect(v) AS l UNWIND l AS x RETURN g, x ORDER BY g",
+                               {{"0", "a"}, {"0", "1"}, {"0", "2.500000"}, {"1", "a"}, {"1", "1"}, {"1", "2.500000"}});
+}
+
+TEST_F(CollectedGroupsTest, storesAListOfCellsAsAProperty) {
+    for (const size_t chunkSize : {size_t {1}, size_t {2}, size_t {3}, ChunkConfig::CHUNK_SIZE}) {
+        SCOPED_TRACE(chunkSize);
+        _interpreter->setChunkSize(chunkSize);
+
+        const std::string chunk = std::to_string(chunkSize);
+        applyWrite("UNWIND range(1, 6) AS i WITH i % 2 AS g, CASE WHEN i % 3 = 0 THEN 'x' + toString(i) ELSE i END AS v "
+                   "WITH g, collect(v) AS l CREATE (:Bag {chunk: " + chunk + ", g: g, items: l})");
+        expectRowsInOrder("MATCH (b:Bag {chunk: " + chunk + "}) RETURN b.g, b.items ORDER BY b.g",
+                          {{"0", "[2, 4, x6]"}, {"1", "[1, x3, 5]"}});
+    }
+
+    _interpreter->setChunkSize(ChunkConfig::CHUNK_SIZE);
 }
 
 TEST_F(CollectedGroupsTest, collectsTheNodesAndPathsOfEachGroup) {

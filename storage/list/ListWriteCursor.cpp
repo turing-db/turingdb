@@ -48,6 +48,10 @@ CellView ListWriteCursor::writeValueAt(size_t index, CellTag tag, const T& value
     return view;
 }
 
+CellView ListWriteCursor::writeView(CellView element) {
+    return recordView(element.getData());
+}
+
 CellView ListWriteCursor::recordView(const std::byte* elementStart) {
     const CellView view(elementStart);
 

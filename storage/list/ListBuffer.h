@@ -77,6 +77,13 @@ public:
     ListWriteCursor reserveList(size_t numElements, size_t valueBytes);
 
     /**
+     * @brief Reserves and commits the views of a list of @param numElements elements whose
+     * cells are stored elsewhere, and returns a @ref ListWriteCursor to record them with
+     * @ref ListWriteCursor::writeView. The cells must outlive the list.
+     */
+    ListWriteCursor reserveViews(size_t numElements);
+
+    /**
      * @brief Stores the elements of @param a followed by those of @param b as one new list
      * in contiguous storage and returns a @ref ListView over it.
      */
