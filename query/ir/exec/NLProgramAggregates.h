@@ -192,7 +192,10 @@ public:
     ~NLGroupDistinctTally();
 
     void setValueKey(const NLGroupHashKey& valueKey);
-    NLGroupHashTableKind getValueKind() const { return _values.getKind(); }
+
+    // The kind of the table a value is keyed in: beside its group where the pair packs, alone
+    // where it is first numbered
+    NLGroupHashTableKind getValueKind() const { return _keysPairs ? _pairs.getKind() : _values.getKind(); }
 
     void assign(const Column* rowGroups, const Column* values);
 
@@ -205,6 +208,7 @@ private:
     NLGroupHashTable _values;
     NLGroupHashTable _pairs;
     std::vector<uint8_t> _newRows;
+    bool _keysPairs {false};
 };
 
 // Append the values of the given rows of an input chunk onto the tail of a
