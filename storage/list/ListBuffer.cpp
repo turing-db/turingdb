@@ -1,5 +1,7 @@
 #include "ListBuffer.h"
 
+#include <string.h>
+
 #include <algorithm>
 #include <ranges>
 #include <type_traits>
@@ -56,6 +58,29 @@ ListView ListBuffer<N>::insert(std::span<const ListItemVariant> elements) {
     }
 
     return ListView {listStart, numElements};
+}
+
+template <size_t N>
+CellView ListBuffer<N>::insertCell(const ListItemVariant& element) {
+    const auto write = [this](const auto& typed) -> CellView {
+        using T = std::decay_t<decltype(typed)>;
+
+        _elements.reserveContiguous(ListByteBuffer<N>::tagSize() + sizeof(T));
+
+        return _elements.write(TypeToCellTag<T>::Tag, typed);
+    };
+
+    return std::visit(write, element);
+}
+
+template <size_t N>
+CellView ListBuffer<N>::copyCell(CellView element) {
+    const size_t numBytes = ListByteBuffer<N>::tagSize() + elementValueSize(element);
+
+    std::byte* start = _elements.reserveAndCommit(numBytes);
+    std::memcpy(start, element.getData(), numBytes);
+
+    return CellView {start};
 }
 
 template <size_t N>
@@ -150,9 +175,7 @@ ListView ListBuffer<N>::copy(ListView list) {
 
 template <size_t N>
 CellView ListBuffer<N>::copy(CellView element) {
-    const ListItemVariant item = ownedItem(element);
-
-    return insert(std::span<const ListItemVariant> {&item, 1}).front();
+    return insertCell(ownedItem(element));
 }
 
 template <size_t N>

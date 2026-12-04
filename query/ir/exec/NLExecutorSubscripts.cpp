@@ -221,7 +221,7 @@ bool findKeyedEntry(const NLKeyedValue& keyed,
         throwIndexTypeError(heldTag(keyed), CellTag::String);
     }
 
-    entry = mapBuffer.insert(std::span<const MapBuffer<>::MapKeyValuePair> {&property, 1}).front();
+    entry = mapBuffer.insertEntry(property);
     return true;
 }
 

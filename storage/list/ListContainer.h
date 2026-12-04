@@ -64,6 +64,12 @@ public:
     /// is valid for as long as they are, which this container's own buffers are
     ListView insertOwned(std::span<const ListItemVariant> elements);
 
+    /// As @ref insert, for one element stored as a cell in no list
+    CellView insertCell(const ListItemVariant& element);
+
+    /// As @ref insertOwned, for one element stored as a cell in no list
+    CellView insertOwnedCell(const ListItemVariant& element);
+
     /// Stores an already-owned view, as returned by @ref insert, as the next value
     void append(ListView list);
 
