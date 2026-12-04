@@ -72,18 +72,17 @@ bool fusesIntoScanByPropertyValue(FilterOp filter, Value start, const SeedPatter
     });
 }
 
-// The types each hop of the pattern keeps by a filter of its own type column, which a later
-// pass fuses into the hop
+// The types each hop of the pattern keeps by a filter of its edges' types, which a later pass
+// fuses into the hop
 void collectHopTypeChecks(const SeedPattern& pattern, llvm::DenseMap<Operation*, ArrayAttr>& hopTypes) {
+    const auto origin = [&pattern](Value column) {
+        return patternOrigin(column, pattern);
+    };
+
     for (FilterOp filter : pattern._filters) {
         CheckEdgeTypeConstraint check = filter.getMask().getDefiningOp<CheckEdgeTypeConstraint>();
-        const OpResult edgeTypes = check ? dyn_cast<OpResult>(check.getEdgeTypeIds()) : OpResult();
-        if (!edgeTypes) {
-            continue;
-        }
-
-        Operation* const hop = edgeTypes.getOwner();
-        if (isEdgeHop(hop) && edgeTypes.getResultNumber() == EDGE_TYPES_RESULT) {
+        Operation* const hop = check ? findTypedHop(check.getEdgeTypeIds(), origin) : nullptr;
+        if (hop && isEdgeHop(hop)) {
             hopTypes[hop] = check.getEdgeTypes();
         }
     }
