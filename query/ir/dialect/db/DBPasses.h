@@ -44,6 +44,7 @@ std::unique_ptr<Pass> createFuseScanEdgesByEndpointLabel(const DBPassContext* co
 std::unique_ptr<Pass> createFuseHashJoin(const DBPassContext* context);
 std::unique_ptr<Pass> createCountFromMetadata(const DBPassContext* context);
 std::unique_ptr<Pass> createRerootPatternAtCheapestNode(const DBPassContext* context);
+std::unique_ptr<Pass> createMigrateFilterConjuncts(const DBPassContext* context);
 std::unique_ptr<Pass> createStageFilterConjuncts(const DBPassContext* context);
 
 }
