@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <limits>
 #include <string_view>
 
@@ -9,6 +10,8 @@
 #include "CellTag.h"
 #include "MapEntryView.h"
 
+#include "buffers/RawBuffer.h"
+
 namespace db {
 
 /**
@@ -16,17 +19,15 @@ namespace db {
  * raw bytes of the value ("tag" in the sense of a "tagged union": storing type information).
  * References are permanently stable.
  *
- * @detail Reference stability is guaranteed via storing entries in a linked list of
- * contiguous chunks.
+ * @detail Reference stability is guaranteed via storing entries in a @ref RawBuffer, a
+ * linked list of contiguous chunks.
  *
- * @tparam N size (in bytes) of each chunk.
+ * @tparam N size (in bytes) of the first chunk.
  */
 template <size_t N = 4096>
 class MapByteBuffer {
 public:
-    /// Allocates the first chunk
     MapByteBuffer();
-    /// Deallocates all owned chunks
     ~MapByteBuffer();
 
     MapByteBuffer(const MapByteBuffer&) = delete;
@@ -37,7 +38,7 @@ public:
     static consteval size_t tagSize() { return _tagSize; }
 
     /**
-     * @brief Ensures that after this call is complete, the current @ref ByteChunk
+     * @brief Ensures that after this call is complete, the current chunk
      * contains at least @param numBytes of contiguous free space at the end of its
      * internal buffer.
      * @warn Can allocate unbounded amounts of memory; no size check is performed.
@@ -56,7 +57,7 @@ public:
 
     /**
      * @brief Writes @param key, followed by @param tag, followed by the bytes of @param val,
-     * in the @ref _last byte buffer.
+     * in the last chunk.
      * @warn Must only be called after an appropriate call to @ref reserveContiguous.
      * @warn Does not perform bounds checking.
      */
@@ -66,62 +67,13 @@ public:
     void clear();
 
 private:
-    class ByteChunk;
-
-    /// Head, Tail pointers of the linked list of chunks
-    ByteChunk* _first {nullptr};
-    ByteChunk* _last {nullptr};
-
-    /// Allocates a new chunk, updating @ref _last, with @param capacity bytes
-    ByteChunk* allocateNextChunk(size_t capacity);
+    RawBuffer<std::byte, N> _bytes;
 
     static constexpr size_t _tagSize = sizeof(CellTag);
 
     static_assert(_tagSize == 1, "Tag size changed");
     static_assert(N != 0);
     static_assert(N < std::numeric_limits<int64_t>::max());
-};
-
-/**
- * @brief Internal class to manage the chunks of bytes of the outer @ref MapByteBuffer.
- *
- * @tparam N size (in bytes) of this chunk's buffer.
- */
-template <size_t N>
-class MapByteBuffer<N>::ByteChunk {
-public:
-    friend MapByteBuffer;
-
-    ByteChunk()
-        : _buf(new std::byte[N]),
-        _capacity(N)
-    {
-    }
-
-    explicit ByteChunk(size_t numBytes)
-        : _buf(new std::byte[numBytes]),
-        _capacity(numBytes)
-    {
-    }
-
-    ~ByteChunk() {
-        delete[] _buf;
-    }
-
-    ByteChunk(const ByteChunk&) = delete;
-    ByteChunk(ByteChunk&&) = delete;
-    ByteChunk& operator=(const ByteChunk&) = delete;
-    ByteChunk& operator=(ByteChunk&&) = delete;
-
-    /// Returns true if @ref _buf has at least @param numBytes remaining capacity
-    [[nodiscard]] bool canFit(size_t numBytes) const;
-
-private:
-    std::byte* _buf {nullptr};
-    /// The number of elements of @ref _buf that have been written to
-    size_t _size {0};
-    size_t _capacity {0};
-    ByteChunk* _next {nullptr};
 };
 
 }

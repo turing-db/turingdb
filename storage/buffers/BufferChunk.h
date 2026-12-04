@@ -4,12 +4,12 @@
 
 namespace db {
 
-template <typename T, size_t N = 4096>
+// A chunk of a RawBuffer: its header, then its capacity elements, in one allocation
+template <typename T>
 class BufferChunk {
 public:
-    BufferChunk();
-    explicit BufferChunk(size_t size);
-    ~BufferChunk();
+    static BufferChunk* create(size_t capacity);
+    static void destroy(BufferChunk* chunk);
 
     BufferChunk(const BufferChunk&) = delete;
     BufferChunk(BufferChunk&&) = delete;
@@ -26,10 +26,13 @@ private:
     size_t _size {0};
     size_t _capacity {0};
 
-    BufferChunk<T, N>* _next {nullptr};
+    BufferChunk<T>* _next {nullptr};
+
+    explicit BufferChunk(size_t capacity);
+    ~BufferChunk();
 
     static_assert(alignof(T) <= alignof(max_align_t),
-                  "malloc will return unaligned buffer for T; use aligned_alloc");
+                  "operator new will return unaligned storage for T; use aligned allocation");
 };
 
 }

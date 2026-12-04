@@ -1,77 +1,39 @@
 #include "MapEntryViewBuffer.h"
 
-#include <algorithm>
-
 using namespace db;
 
 template <size_t N>
-MapEntryViewBuffer<N>::MapEntryViewBuffer()
-    : _first(new Chunk()),
-    _last(_first)
-{
+MapEntryViewBuffer<N>::MapEntryViewBuffer() {
 }
 
 template <size_t N>
 MapEntryViewBuffer<N>::~MapEntryViewBuffer() {
-    auto* cur = _first;
-    while (cur) {
-        auto* next = cur->_next;
-        delete cur;
-        cur = next;
-    }
-}
-
-template <size_t N>
-[[nodiscard]] bool MapEntryViewBuffer<N>::Chunk::canFit(size_t numViews) const {
-    return _capacity - _size >= numViews;
-}
-
-template <size_t N>
-MapEntryViewBuffer<N>::Chunk* MapEntryViewBuffer<N>::allocateNextChunk(size_t capacity) {
-    auto* newChunk = new Chunk(capacity);
-    _last->_next = newChunk;
-    _last = newChunk;
-    return newChunk;
 }
 
 template <size_t N>
 void MapEntryViewBuffer<N>::reserveContiguous(size_t numViews) {
-    const bool lastFits = _last->canFit(numViews);
-    if (lastFits) {
-        return;
-    }
-
-    const size_t newCapacity = std::max(numViews, N);
-    allocateNextChunk(newCapacity);
+    _views.reserveContiguous(numViews);
 }
 
 template <size_t N>
 void MapEntryViewBuffer<N>::write(MapEntryView view) {
-    _last->_buf[_last->_size++] = view;
+    *_views.nextPtr() = view;
+    _views.commit(1);
 }
 
 template <size_t N>
 MapEntryView* MapEntryViewBuffer<N>::reserveAndCommit(size_t numViews) {
-    reserveContiguous(numViews);
+    _views.reserveContiguous(numViews);
 
-    MapEntryView* startPtr = &_last->_buf[_last->_size];
-    _last->_size += numViews;
+    MapEntryView* startPtr = _views.nextPtr();
+    _views.commit(numViews);
 
     return startPtr;
 }
 
 template <size_t N>
 void MapEntryViewBuffer<N>::clear() {
-    auto* cur = _first->_next;
-    while (cur) {
-        auto* next = cur->_next;
-        delete cur;
-        cur = next;
-    }
-
-    _first->_next = nullptr;
-    _first->_size = 0;
-    _last = _first;
+    _views.clear();
 }
 
 namespace db {

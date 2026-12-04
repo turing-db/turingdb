@@ -1,78 +1,39 @@
 #include "CellViewBuffer.h"
 
-#include <algorithm>
-
 using namespace db;
 
 template <size_t N>
-CellViewBuffer<N>::CellViewBuffer()
-    : _first(new Chunk()),
-    _last(_first)
-{
+CellViewBuffer<N>::CellViewBuffer() {
 }
 
 template <size_t N>
 CellViewBuffer<N>::~CellViewBuffer() {
-    auto* cur = _first;
-    while (cur) {
-        auto* next = cur->_next;
-        delete cur;
-        cur = next;
-    }
-}
-
-template <size_t N>
-[[nodiscard]] bool CellViewBuffer<N>::Chunk::canFit(size_t numViews) const {
-    return _capacity - _size >= numViews;
-}
-
-template <size_t N>
-CellViewBuffer<N>::Chunk* CellViewBuffer<N>::allocateNextChunk(size_t capacity) {
-    auto* newChunk = new Chunk(capacity);
-    _last->_next = newChunk;
-    _last = newChunk;
-    return newChunk;
 }
 
 template <size_t N>
 void CellViewBuffer<N>::reserveContiguous(size_t numViews) {
-    // If we have enough space in current buffer, no need to allocate another
-    const bool lastFits = _last->canFit(numViews);
-    if (lastFits) {
-        return;
-    }
-
-    const size_t newCapacity = std::max(numViews, N);
-    allocateNextChunk(newCapacity);
+    _views.reserveContiguous(numViews);
 }
 
 template <size_t N>
 void CellViewBuffer<N>::write(CellView view) {
-  _last->_buf[_last->_size++] = view;
+    *_views.nextPtr() = view;
+    _views.commit(1);
 }
 
 template <size_t N>
 CellView* CellViewBuffer<N>::reserveAndCommit(size_t numViews) {
-    reserveContiguous(numViews);
+    _views.reserveContiguous(numViews);
 
-    CellView* startPtr = &_last->_buf[_last->_size];
-    _last->_size += numViews;
+    CellView* startPtr = _views.nextPtr();
+    _views.commit(numViews);
 
     return startPtr;
 }
 
 template <size_t N>
 void CellViewBuffer<N>::clear() {
-    auto* cur = _first->_next;
-    while (cur) {
-        auto* next = cur->_next;
-        delete cur;
-        cur = next;
-    }
-
-    _first->_next = nullptr;
-    _first->_size = 0;
-    _last = _first;
+    _views.clear();
 }
 
 namespace db {
