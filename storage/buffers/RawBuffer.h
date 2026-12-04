@@ -2,12 +2,15 @@
 
 #include <stddef.h>
 
+#include <algorithm>
+
 #include "BufferChunk.h"
 
 namespace db {
 
 // A linked list of chunks that never move, so a pointer into one stays valid until clear().
 // The first chunk holds N elements, each next one twice the last up to 1 MiB, or one reservation.
+// clear() keeps every chunk but those past 1 MiB, and the next fills refill them in order.
 template <typename T, size_t N = 4096>
 class RawBuffer {
 public:
@@ -26,10 +29,11 @@ public:
     void clear();
 
 private:
+    static constexpr size_t MAX_GROWN_CHUNK_BYTES = 1024 * 1024;
+    static constexpr size_t MAX_GROWN_CAPACITY = std::max(N, MAX_GROWN_CHUNK_BYTES / sizeof(T));
+
     BufferChunk<T>* _first {nullptr};
     BufferChunk<T>* _last {nullptr};
-
-    void allocateNext(size_t capacity);
 };
 
 }
