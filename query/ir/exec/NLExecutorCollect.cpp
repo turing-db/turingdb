@@ -693,41 +693,45 @@ void NLExecutor::runUnwindCollectLoop(NLExecutionContext* context, NLFunctionDat
     NLCollectState::ValueColumn& unwound = state->unwoundColumn();
     const size_t totalGroups = groupTable.getGroupCount();
 
+    const size_t valueCount = unwound._buffer->size();
     NLCollectedGroups& valueGroups = unwound._groups;
-    valueGroups.sort(totalGroups, unwound._buffer->size());
+    valueGroups.sort(totalGroups, valueCount);
 
     ColumnVector<size_t>* groupIndices = loopData->getGroupIndices();
     ColumnVector<size_t>* positions = loopData->getPositions();
+    std::vector<size_t>& groupIndicesRaw = groupIndices->getRaw();
+    std::vector<size_t>& positionsRaw = positions->getRaw();
 
     // Walk every (group, element) pair in group order. currentGroup / indexInGroup is
-    // the cursor into that flattened sequence; empty groups (all values null) are
-    // skipped, so they contribute no row - matching UNWIND of an empty list.
+    // the cursor into that flattened sequence; an empty group (all values null) is a run
+    // of no row - matching UNWIND of an empty list.
     size_t currentGroup = 0;
     size_t indexInGroup = 0;
-    while (currentGroup < totalGroups && valueGroups.getValueCount(currentGroup) == 0) {
-        currentGroup++;
-    }
+    size_t emitted = 0;
 
-    while (currentGroup < totalGroups) {
-        std::vector<size_t>& groupIndicesRaw = groupIndices->getRaw();
-        std::vector<size_t>& positionsRaw = positions->getRaw();
-        groupIndicesRaw.clear();
-        positionsRaw.clear();
+    while (emitted < valueCount) {
+        const size_t rowCount = std::min(chunkSize, valueCount - emitted);
+        groupIndicesRaw.resize(rowCount);
+        positionsRaw.resize(rowCount);
 
-        // Fill up to chunkSize rows, each the next (group, element) pair.
-        while (groupIndicesRaw.size() < chunkSize && currentGroup < totalGroups) {
-            groupIndicesRaw.push_back(currentGroup);
-            positionsRaw.push_back(valueGroups.getPosition(currentGroup, indexInGroup));
-            indexInGroup++;
+        size_t row = 0;
+        while (row < rowCount) {
+            const size_t groupValueCount = valueGroups.getValueCount(currentGroup);
+            const size_t runLength = std::min(groupValueCount - indexInGroup, rowCount - row);
 
-            if (indexInGroup == valueGroups.getValueCount(currentGroup)) {
+            std::fill_n(groupIndicesRaw.begin() + row, runLength, currentGroup);
+            valueGroups.copyPositions(currentGroup, indexInGroup, runLength, positionsRaw.data() + row);
+
+            row += runLength;
+            indexInGroup += runLength;
+
+            if (indexInGroup == groupValueCount) {
                 indexInGroup = 0;
                 currentGroup++;
-                while (currentGroup < totalGroups && valueGroups.getValueCount(currentGroup) == 0) {
-                    currentGroup++;
-                }
             }
         }
+
+        emitted += rowCount;
 
         // The key values repeat once per element (gather by the per-row group index);
         // the element values come from the flat buffer at this chunk's positions.
