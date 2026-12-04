@@ -199,3 +199,14 @@ TEST_F(DrainedRowsTest, truncatesAConstantAndAListToALimit) {
                                 {"Remy", "[Person, SoftwareEngineering, Founder]", "1", "Computers"},
                                 {"Remy", "[Person, SoftwareEngineering, Founder]", "1", "Cooking"}});
 }
+
+TEST_F(DrainedRowsTest, keepsTheTopRowsOfNullableColumns) {
+    expectRowsAtEveryChunkSize("UNWIND range(1, 20) AS x "
+                               "RETURN x, CASE WHEN x % 3 = 0 THEN null ELSE [x] END AS l, "
+                               "CASE WHEN x % 4 = 0 THEN null ELSE x * 10 END AS n ORDER BY x DESC LIMIT 4",
+                               "nl.sort_collect",
+                               {{"20", "[20]", "null"},
+                                {"19", "[19]", "190"},
+                                {"18", "null", "180"},
+                                {"17", "[17]", "170"}});
+}

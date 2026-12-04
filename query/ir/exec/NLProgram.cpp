@@ -1053,11 +1053,11 @@ void NLSortState::trimToTopK(size_t rowCount) {
     }
 
     // Compact every buffer to the kept rows: gather the survivors into the scratch
-    // column, then copy them back. Each column is independent and reads its own
-    // buffer before overwriting it, so the shared kept-index list stays valid.
+    // column, then swap the two. Each column is independent and reads its own
+    // buffer before it is replaced, so the shared kept-index list stays valid.
     for (size_t columnIndex = 0; columnIndex < _buffers.size(); columnIndex++) {
         _gathers[columnIndex](_buffers[columnIndex], _keptIndices.getRaw(), _tempBuffers[columnIndex]);
-        _buffers[columnIndex]->assign(_tempBuffers[columnIndex]);
+        _swaps[columnIndex](_buffers[columnIndex], _tempBuffers[columnIndex]);
     }
 }
 
