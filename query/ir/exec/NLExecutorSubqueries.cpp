@@ -59,7 +59,8 @@ void NLExecutor::runRowListsCollect(NLExecutionContext* context, NLFunctionData*
         const uint64_t row = untaggedRow(collect->getRow());
 
         for (size_t match = 0; match < value->size(); match++) {
-            state->stage(row, valueRead(value, match, memory));
+            ListBuffer<>::ListItemVariant item = valueRead(value, match, memory);
+            state->stage(row, item);
         }
 
         return;
@@ -71,7 +72,8 @@ void NLExecutor::runRowListsCollect(NLExecutionContext* context, NLFunctionData*
               "Yielded value of a row lists body is not row-aligned with its row tags.");
 
     for (size_t match = 0; match < tagRaw.size(); match++) {
-        state->stage(tagRaw[match], valueRead(value, match, memory));
+        ListBuffer<>::ListItemVariant item = valueRead(value, match, memory);
+        state->stage(tagRaw[match], item);
     }
 }
 

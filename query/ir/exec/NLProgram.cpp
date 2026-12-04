@@ -13,6 +13,7 @@
 #include "Procedure.h"
 #include "ProcedureData.h"
 #include "NumberOrder.h"
+#include "list/ListWriteCursor.h"
 
 #include "BioAssert.h"
 #include "IRException.h"
@@ -489,15 +490,15 @@ NLCountSubqueryResultData::NLCountSubqueryResultData(NLCountSubqueryState* state
 
 void NLRowListsState::reset(size_t rowCount) {
     _rowCount = rowCount;
-    _values.clear();
+    _cells.clear();
     _rows.clear();
     _stagedValues.clear();
 }
 
-void NLRowListsState::stage(size_t row, const ListBuffer<>::ListItemVariant& value) {
+void NLRowListsState::stage(size_t row, ListBuffer<>::ListItemVariant& value) {
     bioassert(row < _rowCount, "Row tag {} is outside the {} rows of the step", row, _rowCount);
 
-    _values.push_back(_stagedValues.ownItem(value));
+    _cells.push_back(_stagedValues.ownCell(value));
     _rows.push_back(row);
 }
 
@@ -512,27 +513,29 @@ void NLRowListsState::buildLists(ListBuffer<>& listBuffer, std::vector<ListView>
         _starts[row + 1] += _starts[row];
     }
 
-    // The values under the row they belong to: each row's run of the buffer is the list it
-    // gets, and a run of its own is what the insert needs.
-    _ordered.resize(_values.size());
+    // The cells under the row they belong to: each row's run of them is the list it gets
+    const size_t cellCount = _cells.size();
+    _ordered.resize(cellCount);
 
     _next.assign(_starts.begin(), _starts.end() - 1);
 
-    for (size_t valueIndex = 0; valueIndex < _values.size(); valueIndex++) {
-        const size_t row = _rows[valueIndex];
+    for (size_t cellIndex = 0; cellIndex < cellCount; cellIndex++) {
+        const size_t row = _rows[cellIndex];
 
-        _ordered[_next[row]] = _values[valueIndex];
+        _ordered[_next[row]] = _cells[cellIndex];
         _next[row]++;
     }
 
-    lists.clear();
-    lists.reserve(_rowCount);
+    ListWriteCursor cursor = listBuffer.reserveViews(cellCount);
+    for (const CellView cell : _ordered) {
+        cursor.writeView(cell);
+    }
+
+    const ListView region = cursor.getView();
+    lists.resize(_rowCount);
 
     for (size_t row = 0; row < _rowCount; row++) {
-        const std::span<const ListBuffer<>::ListItemVariant> values {_ordered.data() + _starts[row],
-                                                                     _starts[row + 1] - _starts[row]};
-
-        lists.push_back(listBuffer.insert(values));
+        lists[row] = region.slice(_starts[row], _starts[row + 1] - _starts[row]);
     }
 }
 
