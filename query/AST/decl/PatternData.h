@@ -27,6 +27,9 @@ public:
 
     const ExprConstraints& exprConstraints() const { return _exprConstraints; }
 
+    const ExprConstraints& getCreatedProperties() const { return _createdProperties; }
+    ExprConstraints& getCreatedProperties() { return _createdProperties; }
+
     void addExprConstraint(std::string_view typeName, ValueType valueType, Expr* expr);
 
 protected:
@@ -34,6 +37,7 @@ protected:
     virtual ~PatternData();
 
     ExprConstraints _exprConstraints;
+    ExprConstraints _createdProperties;
 };
 
 class NodePatternData : public PatternData {

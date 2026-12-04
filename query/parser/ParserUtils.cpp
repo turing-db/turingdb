@@ -237,7 +237,7 @@ void ParserUtils::foldEntityWheres(CypherAST* ast, Pattern* pattern) {
 NodePattern* ParserUtils::createNodePattern(CypherAST* ast,
                                             Symbol* symbol,
                                             LabelExpr* labelExpr,
-                                            MapLiteral* properties,
+                                            Expr* properties,
                                             WhereClause* where) {
     NodePattern* node = NodePattern::create(ast);
     node->setSymbol(symbol);
@@ -252,7 +252,7 @@ EdgePattern* ParserUtils::createEdgePattern(CypherAST* ast,
                                             Symbol* symbol,
                                             LabelExpr* labelExpr,
                                             QuantifiedPath* range,
-                                            MapLiteral* properties,
+                                            Expr* properties,
                                             WhereClause* where) {
     EdgePattern* edge = EdgePattern::create(ast, range, EdgePattern::Direction::Undirected);
     edge->setSymbol(symbol);

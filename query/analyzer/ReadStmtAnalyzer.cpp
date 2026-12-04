@@ -396,6 +396,8 @@ void ReadStmtAnalyzer::analyzeNamedPath(PatternElement* element) {
 }
 
 void ReadStmtAnalyzer::analyze(NodePattern* nodePattern) {
+    throwIfPropertiesParameter(nodePattern);
+
     VarDecl* decl = nullptr;
 
     if (Symbol* symbol = nodePattern->getSymbol()) {
@@ -419,7 +421,7 @@ void ReadStmtAnalyzer::analyze(NodePattern* nodePattern) {
         data->addLabelExpr(labelExpr);
     }
 
-    const MapLiteral* properties = nodePattern->getProperties();
+    const MapLiteral* properties = nodePattern->getPropertiesMap();
     if (properties) {
         const PropertyTypeMap& propTypeMap = _graphMetadata.propTypes();
 
@@ -503,7 +505,9 @@ void ReadStmtAnalyzer::analyzeEdgeProperties(EdgePattern* edgePattern,
                                              VarDecl* decl,
                                              EdgePatternData* data,
                                              EdgePattern* walk) {
-    const MapLiteral* properties = edgePattern->getProperties();
+    throwIfPropertiesParameter(edgePattern);
+
+    const MapLiteral* properties = edgePattern->getPropertiesMap();
     if (!properties) {
         return;
     }
@@ -856,6 +860,13 @@ void ReadStmtAnalyzer::analyze(UnwindStmt* unwind) {
     // Unwinding a list of lists leaves a list, so the variable carries the shape it has
     // left: what a second UNWIND of it reads to know its own elements.
     itemDecl->setListShape(arg->getListShape().unwound());
+}
+
+void ReadStmtAnalyzer::throwIfPropertiesParameter(const EntityPattern* entity) const {
+    if (entity->getPropertiesParameter()) {
+        throwError("Parameter maps cannot be used in `MATCH` patterns (use a literal map instead, e.g. `{id: $props.id}`)",
+                   entity);
+    }
 }
 
 void ReadStmtAnalyzer::throwError(std::string_view msg, const void* obj) const {

@@ -470,8 +470,8 @@ private:
     NodePattern* parseNodePattern();
     NodePattern* parseNodeDetail();
     LabelExpr* parseOptionalLabelExpression();
-    MapLiteral* parseOptionalProperties();
-    MapLiteral* parseProperties();
+    Expr* parseOptionalProperties();
+    Expr* parseProperties();
     QuantifiedPath* parseOptionalQuantifiedPath();
     QuantifiedPath* parseQuantifiedPath();
     QuantifiedPath* parseQuantifiedPathRange();
@@ -585,6 +585,7 @@ private:
     size_t skipLabelExpression(size_t offset);
     size_t skipLabelConjunction(size_t offset);
     size_t skipLabelAtom(size_t offset);
+    size_t skipParameter(size_t offset);
 
     static bool startsExpr(CypherTokenKind kind);
     static bool startsLabelAtom(CypherTokenKind kind);

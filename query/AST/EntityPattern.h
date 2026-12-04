@@ -4,7 +4,9 @@ namespace db {
 
 class Symbol;
 class CypherAST;
+class Expr;
 class MapLiteral;
+class ParameterExpr;
 class VarDecl;
 class WhereClause;
 
@@ -13,13 +15,15 @@ public:
     friend CypherAST;
 
     Symbol* getSymbol() const { return _symbol; }
-    MapLiteral* getProperties() const { return _properties; }
+    Expr* getProperties() const { return _properties; }
+    MapLiteral* getPropertiesMap() const;
+    ParameterExpr* getPropertiesParameter() const;
     WhereClause* getWhere() const { return _where; }
 
     VarDecl* getDecl() const { return _decl; }
 
     void setSymbol(Symbol* symbol) { _symbol = symbol; }
-    void setProperties(MapLiteral* properties) { _properties = properties; }
+    void setProperties(Expr* properties) { _properties = properties; }
     void setWhere(WhereClause* where) { _where = where; }
 
     void setDecl(VarDecl* decl) { _decl = decl; }
@@ -30,7 +34,7 @@ protected:
 
 private:
     Symbol* _symbol {nullptr};
-    MapLiteral* _properties {nullptr};
+    Expr* _properties {nullptr};
     WhereClause* _where {nullptr};
     VarDecl* _decl {nullptr};
 };
