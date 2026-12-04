@@ -1,12 +1,28 @@
 #include "MapContainer.h"
 
 #include <algorithm>
+#include <string_view>
 #include <variant>
 
 #include "MapEntryView.h"
 #include "CellUtils.h"
 
 using namespace db;
+
+namespace {
+
+void writeEntry(MapWriteCursor& cursor, const MapBuffer<>::MapKeyValuePair& entry) {
+    const auto write = [&cursor](const auto& value) {
+        using T = std::decay_t<decltype(value)>;
+
+        cursor.writeValue(TypeToCellTag<T>::Tag, value);
+    };
+
+    cursor.writeKey(entry.key);
+    std::visit(write, entry.value);
+}
+
+}
 
 MapContainer::MapContainer()
     : _maps(std::make_unique<MapBuffer<>>()),
@@ -81,14 +97,35 @@ void MapContainer::clear() {
 }
 
 MapView MapContainer::copy(MapView map) {
-    std::vector<MapKeyValuePair> entries;
-    entries.reserve(map.size());
+    bool sorted = true;
+    size_t valueBytes = 0;
+    std::string_view previousKey;
 
     for (const MapEntryView entry : map) {
-        entries.push_back(own(ownedEntry(entry)));
+        const std::string_view key = entry.getKey();
+        sorted = sorted && previousKey <= key;
+        previousKey = key;
+
+        valueBytes += elementValueSize(entry.getValue());
     }
 
-    return insertOwned(entries);
+    if (!sorted) {
+        std::vector<MapKeyValuePair> entries;
+        entries.reserve(map.size());
+
+        for (const MapEntryView entry : map) {
+            entries.push_back(own(ownedEntry(entry)));
+        }
+
+        return insertOwned(entries);
+    }
+
+    MapWriteCursor cursor = _maps->reserveMap(map.size(), valueBytes);
+    for (const MapEntryView entry : map) {
+        writeEntry(cursor, own(ownedEntry(entry)));
+    }
+
+    return cursor.getView();
 }
 
 MapContainer::MapKeyValuePair MapContainer::ownedEntry(MapEntryView entry) {
