@@ -110,14 +110,19 @@ func.func @main() {
 }
 )mlir";
 
-// The predicate runs its body once per element of each row, so it stays on the rows the filter
-// below keeps
-TEST_F(RegionOpsInRowConesTest, keepsAListPredicateFilterAboveTheFilterBelow) {
+TEST_F(RegionOpsInRowConesTest, mergesAListPredicateFilterIntoTheFilterBelow) {
     const mlir::OwningOpRef<mlir::ModuleOp> module = parse(listPredicateFilterOverAFilter);
     ASSERT_TRUE(module);
     ASSERT_TRUE(runPass(*module, mlir::db::createMergeFilters()));
 
-    EXPECT_EQ(countOps<mlir::db::FilterOp>(*module), 2u);
+    llvm::SmallVector<mlir::db::FilterOp> filters = collect<mlir::db::FilterOp>(*module);
+    ASSERT_EQ(filters.size(), 1u);
+    mlir::db::FilterOp filter = filters.front();
+
+    mlir::db::AndOp conjunction = filter.getMask().getDefiningOp<mlir::db::AndOp>();
+    ASSERT_TRUE(conjunction);
+    EXPECT_TRUE(conjunction.getRhs().getDefiningOp<mlir::db::ListPredicate>());
+    EXPECT_TRUE(filter.getColumnsToFilter().front().getDefiningOp<mlir::db::ScanNodesByLabel>());
 }
 
 // MATCH (a:Person), (b:Interest) WHERE CASE WHEN a.hasPhD THEN a.isFrench ELSE false END
