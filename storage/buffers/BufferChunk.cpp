@@ -1,31 +1,46 @@
 #include "BufferChunk.h"
 
 #include <stdint.h>
-#include <stdlib.h>
+
+#include <cstddef>
+#include <new>
+
+#include "CellView.h"
+#include "map/MapEntryView.h"
 
 using namespace db;
 
-template <typename T, size_t N>
-BufferChunk<T, N>::BufferChunk()
-    : _buf(static_cast<T*>(malloc(sizeof(T) * N))),
-    _capacity(N)
+template <typename T>
+BufferChunk<T>* BufferChunk<T>::create(size_t capacity) {
+    static_assert(sizeof(BufferChunk) % alignof(T) == 0);
+
+    void* memory = ::operator new(sizeof(BufferChunk) + capacity * sizeof(T));
+
+    return new (memory) BufferChunk(capacity);
+}
+
+template <typename T>
+void BufferChunk<T>::destroy(BufferChunk* chunk) {
+    chunk->~BufferChunk();
+    ::operator delete(chunk);
+}
+
+template <typename T>
+BufferChunk<T>::BufferChunk(size_t capacity)
+    : _buf(reinterpret_cast<T*>(this + 1)),
+    _capacity(capacity)
 {
 }
 
-template <typename T, size_t N>
-BufferChunk<T, N>::BufferChunk(size_t size)
-    : _buf(static_cast<T*>(malloc(sizeof(T) * size))),
-    _capacity(size)
-{
-}
-
-template <typename T, size_t N>
-BufferChunk<T, N>::~BufferChunk() {
-    free(_buf);
+template <typename T>
+BufferChunk<T>::~BufferChunk() {
 }
 
 namespace db {
 template class BufferChunk<char>;
 template class BufferChunk<float>;
 template class BufferChunk<uint64_t>;
+template class BufferChunk<std::byte>;
+template class BufferChunk<CellView>;
+template class BufferChunk<MapEntryView>;
 }
