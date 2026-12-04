@@ -599,6 +599,11 @@ void DBProgramGenerator::translateStringExpr(const Expr* expr) {
     bioassert(_part._exprMap.contains(lhsExpr), "String operation with unknown LHS operand.");
     bioassert(_part._exprMap.contains(rhsExpr), "String operation with unknown RHS operand.");
 
+    if (strExpr->getType() == EvaluatedType::Null) {
+        _part._exprMap[expr] = nullConstantColumn();
+        return;
+    }
+
     const mlir::Value lhs = _part._exprMap.at(lhsExpr);
     const mlir::Value rhs = _part._exprMap.at(rhsExpr);
     const mlir::Location loc = _opBuilder.getUnknownLoc();

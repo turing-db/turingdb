@@ -901,33 +901,23 @@ void FunctionDecls::initDefault() {
 
     const std::vector<FunctionArgumentType> normalForm = {EvaluatedType::NormalForm};
 
-    const std::vector<std::pair<std::string_view, EvaluatedType>> normalFormFunctions = {
-        {"normalize", EvaluatedType::String},
-        {"is_normalized", EvaluatedType::Bool},
-    };
+    std::vector<FunctionSignature*> normalizes;
+    createOverloads("normalize", {stringOrCell, normalForm}, normalizes);
 
-    for (const auto& [name, resultType] : normalFormFunctions) {
-        std::vector<FunctionSignature*> ofStrings;
-        createOverloads(name, {stringOrCell, normalForm}, ofStrings);
-
-        for (FunctionSignature* ofString : ofStrings) {
-            ofString->setReturnTypes({{resultType}});
-        }
+    for (FunctionSignature* normalize : normalizes) {
+        normalize->setReturnTypes({{EvaluatedType::String}});
     }
 
-    // Only a string has a normal form: normalize() rejects any other value, and IS NORMALIZED
-    // answers null for one, as in Neo4j
-    const std::vector<FunctionArgumentType> nonString = {
-        EvaluatedType::Integer, EvaluatedType::Double, EvaluatedType::Bool, EvaluatedType::List,
-        EvaluatedType::Map, EvaluatedType::NodePattern, EvaluatedType::EdgePattern, EvaluatedType::GraphPath,
-        EvaluatedType::DateTime, EvaluatedType::Duration, EvaluatedType::Point, EvaluatedType::Embedding,
-    };
+    std::vector<FunctionArgumentType> normalizedOperands = stringOrCell;
+    for (FunctionArgumentType& normalizedOperand : normalizedOperands) {
+        normalizedOperand.setReadsAsAStringPredicateOperand(true);
+    }
 
-    std::vector<FunctionSignature*> ofNonStrings;
-    createOverloads("is_normalized", {nonString, normalForm}, ofNonStrings);
+    std::vector<FunctionSignature*> isNormalizeds;
+    createOverloads("is_normalized", {normalizedOperands, normalForm}, isNormalizeds);
 
-    for (FunctionSignature* ofNonString : ofNonStrings) {
-        ofNonString->setReturnTypes({{EvaluatedType::Null}});
+    for (FunctionSignature* isNormalized : isNormalizeds) {
+        isNormalized->setReturnTypes({{EvaluatedType::Bool}});
     }
 
     for (const std::string_view name : {"char_length", "character_length"}) {

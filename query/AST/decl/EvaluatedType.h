@@ -213,6 +213,21 @@ inline bool namesAnEqualityOperand(EvaluatedType e) {
         || e == EvaluatedType::GraphPath;
 }
 
+inline bool namesAValue(EvaluatedType e) {
+    return e == EvaluatedType::Null || namesAnEqualityOperand(e);
+}
+
+// The types STARTS WITH, ENDS WITH, CONTAINS and IS NORMALIZED read characters from. A
+// tagged cell holds the row's type, so a row holding no string answers null there.
+inline bool namesAStringPredicateOperand(EvaluatedType e) {
+    return e == EvaluatedType::String || namesATaggedCell(e);
+}
+
+// The types a string predicate answers null over on every row, as `1 STARTS WITH 'a'` does
+inline bool answersNullAsAStringPredicateOperand(EvaluatedType e) {
+    return namesAValue(e) && !namesAStringPredicateOperand(e);
+}
+
 // Whether both types are numbers, which = and <> compare by value: 32 equals 32.0
 inline bool comparesAsNumbers(EvaluatedType a, EvaluatedType b) {
     const bool aIsANumber = a == EvaluatedType::Integer || a == EvaluatedType::Double;
