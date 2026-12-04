@@ -59,6 +59,9 @@ public:
      */
     MapView insert(std::span<const MapKeyValuePair> entries);
 
+    /// Stores @param entry in no map and returns a stable view of it
+    MapEntryView insertEntry(const MapKeyValuePair& entry);
+
     /**
      * @brief Reserves contiguous storage for a map of @param numEntries entries whose values
      * occupy @param valueBytes bytes in total, commits it, and returns a @ref MapWriteCursor

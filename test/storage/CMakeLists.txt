@@ -143,6 +143,8 @@ add_turing_test(test_storage_schema_id_cell list/SchemaIDCellTest.cpp)
 add_turing_test(test_storage_null_cell_value_byte list/NullCellValueByteTest.cpp)
 add_turing_test(test_storage_corrupt_encoding_decode list/CorruptEncodingDecodeTest.cpp)
 add_turing_test(test_storage_list_copy list/ListCopyTest.cpp)
+add_turing_test(test_storage_list_copy_null_byte list/ListCopyNullByteTest.cpp)
+add_turing_test(test_storage_cell_copy list/CellCopyTest.cpp)
 
 add_turing_test(test_storage_map_copy MapCopyTest.cpp)
 

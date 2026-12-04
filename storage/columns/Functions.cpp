@@ -173,7 +173,7 @@ size_t characterArgument(const types::Int64::Primitive value, std::string_view f
 }
 
 CellView stageCell(QueryListBuffer* listBuffer, const QueryListBuffer::ListItemVariant& element) {
-    return listBuffer->insert(std::span<const QueryListBuffer::ListItemVariant> {&element, 1}).front();
+    return listBuffer->insertCell(element);
 }
 
 // The edge a tagged cell holds, or nothing when it holds a null. Anything else is an edge

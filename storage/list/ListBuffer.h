@@ -57,6 +57,13 @@ public:
      */
     ListView insert(std::span<const ListItemVariant> elements);
 
+    /// Stores @param element as one cell, in no list, and returns a stable view of it
+    CellView insertCell(const ListItemVariant& element);
+
+    /// Stores a copy of the bytes of @param element, a cell that holds its value, in no list,
+    /// and returns a stable view of the copy
+    CellView copyCell(CellView element);
+
     /**
      * @brief Reserves contiguous storage for a list of @param numElements elements whose
      * values occupy @param valueBytes bytes in total, commits it, and returns a
