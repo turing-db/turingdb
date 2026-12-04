@@ -28,10 +28,10 @@ void NLHashJoinIndex::clear() {
 void NLHashJoinIndex::addRows(size_t count) {
     const size_t rowCount = _hashes.size() + count;
 
-    _hashes.resize(rowCount, 0);
-    _nextGroups.resize(rowCount, noRow);
-    _nextInGroup.resize(rowCount, noRow);
-    _groupTails.resize(rowCount, noRow);
+    _hashes.resize(rowCount);
+    _nextGroups.resize(rowCount);
+    _nextInGroup.resize(rowCount);
+    _groupTails.resize(rowCount);
 }
 
 void NLHashJoinIndex::openGroup(size_t row, uint64_t hash) {
@@ -48,7 +48,6 @@ void NLHashJoinIndex::openGroup(size_t row, uint64_t hash) {
 }
 
 void NLHashJoinIndex::addToGroup(size_t head, size_t row) {
-    _hashes[row] = _hashes[head];
     _nextInGroup[row] = noRow;
 
     _nextInGroup[_groupTails[head]] = row;
