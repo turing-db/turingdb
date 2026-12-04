@@ -65,14 +65,27 @@ struct NodeSide {
     bool _isOut {true};
 };
 
+// A hop the walk took: the nodes at its two ends, and the rows it makes per row it reads
+struct WalkedHop {
+    Value _near;
+    Value _far;
+    double _rows {0};
+};
+
 // What an estimate walking a pattern's ops knows of its rows: the labels each node carries,
-// the edges each hop walked, found from the hop and from the node it reached, and the hop
-// the walk last took at each node
+// the edges each hop walked, found from the hop and from the node it reached, the hop the
+// walk last took at each node, the node each column holds, and the hops taken at each node
 struct WalkKnowledge {
     KnownLabels _labels;
     llvm::DenseMap<Operation*, HopEdges> _hops;
     llvm::DenseMap<Value, Operation*> _reachingHops;
     llvm::DenseMap<Value, NodeSide> _lastSides;
+    llvm::DenseMap<Value, Value> _boundNodes;
+    llvm::DenseMap<Operation*, WalkedHop> _walkedHops;
+    llvm::DenseMap<Value, llvm::SmallVector<Operation*, 2>> _hopsAtNodes;
+
+    // The column @param column holds the nodes of: the one they were bound as
+    Value getBoundNode(Value column) const;
 
     // A result an op hands on holds values of the column its rows come from, so it is
     // known as that column is: a filter keeps the labels of the nodes it reads
@@ -227,9 +240,17 @@ private:
     double getDistinctValues(Value side, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
 
     // An equality keeps one row in the distinct values of the side holding more, as
-    // PostgreSQL estimates one over columns it holds no statistics of
+    // PostgreSQL estimates one over columns it holds no statistics of. Two nodes the walk
+    // reached as neighbours of one node are the same once per neighbour it has.
     double getEqualitySelectivity(Value lhs, Value rhs, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
 
+    // @param first and @param second are neighbours of one node through edges of the same
+    // types, that node at the same end of both: @param neighbours is how many it has on the
+    // hop the walk leaves it by, the most over every such node
+    static bool findSharedNeighbours(Value first, Value second, const WalkKnowledge& knowledge, double& neighbours);
+
+    // A list built per row holds a value once in any of its elements, as PostgreSQL estimates
+    // = ANY over an array
     double getMembershipSelectivity(InOp membership, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
 
     double getLeafSelectivity(Value predicate, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
