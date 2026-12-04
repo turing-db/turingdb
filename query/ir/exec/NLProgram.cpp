@@ -939,7 +939,6 @@ void NLCollectState::reset() {
         value._groups.clear();
     }
 
-    _listBuffer.clear();
     _collectedValues.clear();
     _aggregates.clear();
     _aggregates.grow(groupCount);
