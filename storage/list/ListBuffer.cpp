@@ -2,10 +2,8 @@
 
 #include <string.h>
 
-#include <algorithm>
 #include <ranges>
 #include <type_traits>
-#include <vector>
 
 #include "CellTag.h"
 #include "ListByteBuffer.h"
@@ -145,43 +143,6 @@ ListView ListBuffer<N>::writeElements(const Elements& elements) {
     }
 
     return cursor.getView();
-}
-
-template <size_t N>
-ListView ListBuffer<N>::copy(ListView list) {
-    const auto holdsItsValueInline = [](CellView element) { return holdsItsValue(element.getTag()); };
-    if (std::ranges::all_of(list, holdsItsValueInline)) {
-        return writeElements(list.elements());
-    }
-
-    std::vector<ListItemVariant> elements;
-    elements.reserve(list.size());
-
-    for (const CellView element : list) {
-        elements.push_back(ownedItem(element));
-    }
-
-    return insert(elements);
-}
-
-template <size_t N>
-CellView ListBuffer<N>::copy(CellView element) {
-    return insertCell(ownedItem(element));
-}
-
-template <size_t N>
-typename ListBuffer<N>::ListItemVariant ListBuffer<N>::ownedItem(CellView element) {
-    const auto asVariant = [this]<typename T>(const CellView view) -> ListItemVariant {
-        if constexpr (std::same_as<T, ListView>) {
-            return copy(view.getAs<ListView>());
-        } else {
-            return view.getAs<T>();
-        }
-    };
-
-    const CellTagDispatcher dispatcher {element.getTag()};
-
-    return dispatcher.execute(asVariant, element);
 }
 
 template <size_t N>
