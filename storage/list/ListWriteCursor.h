@@ -60,6 +60,10 @@ public:
     template <typename T>
     CellView writeValueAt(size_t index, CellTag tag, const T& value);
 
+    /// Records @param element, a cell stored elsewhere, as the next element of a region
+    /// reserved by @ref ListBuffer::reserveViews, and returns it.
+    CellView writeView(CellView element);
+
 private:
     ListView _view;
     std::byte* _elementWritePtr {nullptr};

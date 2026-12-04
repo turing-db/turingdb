@@ -66,6 +66,12 @@ is a span over the `CellViews` which make up the elements of the list.
 
 We can then have `using types::List::Primitive = ListView`, with the desired properties outlined above.
 
+
+A list's views are always stored together, but its elements' bytes need not be. `ListBuffer::reserveViews`
+builds a list over cells stored elsewhere, which must outlive it. A collect of type-erased cells emits its
+lists this way, over the cells its value store already holds. Every reader goes through the views, one
+element at a time.
+
 ## List properties
 
 `ValueType::List` is a stored property type, held by `TypedPropertyContainer<types::List>` the way a string
