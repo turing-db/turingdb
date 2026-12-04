@@ -141,20 +141,6 @@ bool matchPropertiesWrite(Operation* op, bool& nodeProperty) {
     return false;
 }
 
-Value carryThrough(Operation* op, Value column, mlir::RewriterBase& rewriter) {
-    CarrySet carrySet;
-    const bool carries = matchCarrySet(op, carrySet);
-    bioassert(carries, "A row-mapping op has a carry set");
-
-    for (size_t carriedIndex = 0; carriedIndex < carrySet._count; carriedIndex++) {
-        if (op->getOperand(carrySet._operandOffset + carriedIndex) == column) {
-            return op->getResult(carrySet._resultOffset + carriedIndex);
-        }
-    }
-
-    return appendCarriedColumn(op, column, rewriter);
-}
-
 Value canonicalArgument(Value rows) {
     BlockArgument argument = dyn_cast<BlockArgument>(rows);
     const Value carried = argument ? carriedColumnOf(argument) : Value();

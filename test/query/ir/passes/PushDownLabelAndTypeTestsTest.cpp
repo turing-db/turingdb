@@ -413,18 +413,18 @@ TEST_F(PushDownLabelAndTypeTestsTest, testsEachHopOnTheLabelSetReadBeforeTheWalk
 
 TEST_F(PushDownLabelAndTypeTestsTest, hopsByTypeAndLabelInEveryOrder) {
     const std::vector<std::string_view> queries {
-        "MATCH (a:Person)-[r]->(e)-[]->(x) WHERE r:INTERESTED_IN AND e:Interest AND e.name STARTS WITH 'G' RETURN a, x",
-        "MATCH (a:Person)-[r]->(e)-[]->(x) WHERE r:INTERESTED_IN AND e.name STARTS WITH 'G' AND e:Interest RETURN a, x",
-        "MATCH (a:Person)-[r]->(e)-[]->(x) WHERE e:Interest AND r:INTERESTED_IN AND e.name STARTS WITH 'G' RETURN a, x",
-        "MATCH (a:Person)-[r]->(e)-[]->(x) WHERE e:Interest AND e.name STARTS WITH 'G' AND r:INTERESTED_IN RETURN a, x",
-        "MATCH (a:Person)-[r]->(e)-[]->(x) WHERE e.name STARTS WITH 'G' AND r:INTERESTED_IN AND e:Interest RETURN a, x",
-        "MATCH (a:Person)-[r]->(e)-[]->(x) WHERE e.name STARTS WITH 'G' AND e:Interest AND r:INTERESTED_IN RETURN a, x",
+        "MATCH (a:Person)-[r]->(e)-[]-(x) WHERE r:INTERESTED_IN AND e:Interest AND e.name STARTS WITH 'G' RETURN a, x",
+        "MATCH (a:Person)-[r]->(e)-[]-(x) WHERE r:INTERESTED_IN AND e.name STARTS WITH 'G' AND e:Interest RETURN a, x",
+        "MATCH (a:Person)-[r]->(e)-[]-(x) WHERE e:Interest AND r:INTERESTED_IN AND e.name STARTS WITH 'G' RETURN a, x",
+        "MATCH (a:Person)-[r]->(e)-[]-(x) WHERE e:Interest AND e.name STARTS WITH 'G' AND r:INTERESTED_IN RETURN a, x",
+        "MATCH (a:Person)-[r]->(e)-[]-(x) WHERE e.name STARTS WITH 'G' AND r:INTERESTED_IN AND e:Interest RETURN a, x",
+        "MATCH (a:Person)-[r]->(e)-[]-(x) WHERE e.name STARTS WITH 'G' AND e:Interest AND r:INTERESTED_IN RETURN a, x",
     };
 
     expectOnePlan(queries);
 
     for (const std::string_view query : queries) {
-        expectSeedsFilteredBeforeTheWalk<mlir::db::GetOutEdges>(query);
+        expectSeedsFilteredBeforeTheWalk<mlir::db::GetEdges>(query);
         expectOps<mlir::db::CheckEdgeTypeConstraint, mlir::db::CheckLabelConstraint>(query, 0);
     }
 }

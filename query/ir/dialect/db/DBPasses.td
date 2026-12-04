@@ -23,6 +23,11 @@ def MergeFilters : Pass<"merge_filters"> {
     let dependentDialects = ["mlir::db::DB"];
 }
 
+def MigrateFilterConjuncts : Pass<"migrate_filter_conjuncts"> {
+    let summary = "Move a filter's conjunct past the hops after it where the rows they drop save more than computing it before them, by Hellerstein's predicate migration";
+    let dependentDialects = ["mlir::db::DB"];
+}
+
 def StageFilterConjuncts : Pass<"stage_filter_conjuncts"> {
     let summary = "Split a filter into a chain, its cheap and selective conjuncts first, where computing a costly one over the rows they keep saves more than the extra filter costs";
     let dependentDialects = ["mlir::db::DB"];
