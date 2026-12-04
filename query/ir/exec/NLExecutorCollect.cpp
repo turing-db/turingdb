@@ -765,17 +765,17 @@ void NLExecutor::runCollectLoop(NLExecutionContext* context, NLFunctionData* dat
         const size_t stepGroups = std::min(chunkSize, totalGroups - offset);
 
         groupTable.emitKeys(offset, stepGroups);
+        stepBuffers->clear();
 
         for (NLCollectState::ValueColumn& valueColumn : state->valueColumns()) {
             valueColumn._listEmit(valueColumn._buffer,
                                   valueColumn._groups,
                                   offset,
                                   stepGroups,
-                                  state->listBuffer(),
+                                  stepBuffers->listBuffer(),
                                   valueColumn._output);
         }
 
-        stepBuffers->clear();
         aggregates.emit(offset, stepGroups, stepBuffers);
 
         runBody(context, loopBody);

@@ -201,3 +201,74 @@ TEST_F(RetainedValuesAcrossChunksTest, sortsTheFieldsOfACSVFile) {
                       {"delta", "[delta]"},
                       {"echo", "[echo]"}});
 }
+
+TEST_F(RetainedValuesAcrossChunksTest, sortsTheListsACollectEmits) {
+    expectRetainedBy("UNWIND range(1, 6) AS i WITH i % 3 AS g, i "
+                     "RETURN g, collect('v' + toString(i)) AS l, collect(i) AS n, "
+                     "collect(CASE WHEN i > 3 THEN i ELSE 'w' + toString(i) END) AS c ORDER BY g DESC",
+                     "nl.sort_collect",
+                     {{"0", "[v3, v6]", "[3, 6]", "[w3, 6]"},
+                      {"1", "[v1, v4]", "[1, 4]", "[w1, 4]"},
+                      {"2", "[v2, v5]", "[2, 5]", "[w2, 5]"}});
+}
+
+TEST_F(RetainedValuesAcrossChunksTest, unitesTheListsACollectEmits) {
+    expectRetainedBy("CALL { UNWIND range(1, 4) AS i WITH i % 2 AS g, i RETURN g, collect('a' + toString(i)) AS l "
+                     "UNION ALL "
+                     "UNWIND range(1, 4) AS i WITH i % 2 AS g, i RETURN g, collect('b' + toString(i)) AS l } "
+                     "RETURN g, l",
+                     "nl.row_collect",
+                     {{"0", "[a2, a4]"},
+                      {"0", "[b2, b4]"},
+                      {"1", "[a1, a3]"},
+                      {"1", "[b1, b3]"}});
+}
+
+TEST_F(RetainedValuesAcrossChunksTest, collectsTheListsACollectEmits) {
+    expectRetainedBy("UNWIND range(1, 6) AS i WITH i % 3 AS g, i "
+                     "WITH g, collect('v' + toString(i)) AS l, collect(CASE WHEN i > 3 THEN i ELSE 'w' END) AS c "
+                     "RETURN collect(l) AS ls, collect(c) AS cs",
+                     "nl.collect_update",
+                     {{"[[v1, v4], [v2, v5], [v3, v6]]", "[[w, 4], [w, 5], [w, 6]]"}});
+}
+
+TEST_F(RetainedValuesAcrossChunksTest, groupsOnTheListsACollectEmits) {
+    expectRetainedBy("UNWIND range(1, 6) AS i WITH i % 3 AS g, i "
+                     "WITH g, collect(i % 2) AS l RETURN l, count(*) AS c",
+                     "nl.group_aggregate_update",
+                     {{"[0, 1]", "1"},
+                      {"[1, 0]", "2"}});
+}
+
+TEST_F(RetainedValuesAcrossChunksTest, keepsTheExtremaOfTheListsACollectEmits) {
+    expectRetainedBy("UNWIND range(1, 6) AS i WITH i % 3 AS g, i "
+                     "WITH g, collect('v' + toString(i)) AS l RETURN max(l) AS m",
+                     "nl.aggregate_update",
+                     {{"[v3, v6]"}});
+}
+
+TEST_F(RetainedValuesAcrossChunksTest, padsOptionalRowsCarryingTheListsACollectEmits) {
+    expectRetainedBy("UNWIND range(1, 4) AS i WITH i % 2 AS g, i WITH g, collect('v' + toString(i)) AS l "
+                     "OPTIONAL MATCH (n:Person {age: g}) RETURN g, l, n.name",
+                     "nl.optional_collect",
+                     {{"0", "[v2, v4]", "null"},
+                      {"1", "[v1, v3]", "null"}});
+}
+
+TEST_F(RetainedValuesAcrossChunksTest, keepsTheDistinctListsACollectEmits) {
+    expectRetainedBy("UNWIND range(1, 6) AS i WITH i % 3 AS g, i "
+                     "WITH g, collect(i % 2) AS l RETURN DISTINCT l",
+                     "nl.distinct",
+                     {{"[0, 1]"},
+                      {"[1, 0]"}});
+}
+
+TEST_F(RetainedValuesAcrossChunksTest, collectsTheListsACollectEmitsPerRow) {
+    expectRetainedBy("UNWIND [1, 2, 3] AS k "
+                     "RETURN k, COLLECT { UNWIND range(1, k) AS j WITH j % 2 AS g, j WITH g, collect('v' + toString(j)) AS c "
+                     "RETURN c } AS cs",
+                     "nl.row_lists_collect",
+                     {{"1", "[[v1]]"},
+                      {"2", "[[v1], [v2]]"},
+                      {"3", "[[v1, v3], [v2]]"}});
+}
