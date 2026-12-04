@@ -819,6 +819,13 @@ NLCollectedGroups::NLCollectedGroups() {
 NLCollectedGroups::~NLCollectedGroups() {
 }
 
+void NLCollectedGroups::addValues(std::span<const size_t> groups) {
+    if (!_keyless) {
+        _valueGroups.insert(_valueGroups.end(), groups.begin(), groups.end());
+    }
+    _sorted = false;
+}
+
 void NLCollectedGroups::sort(size_t groupCount, size_t valueCount) {
     if (_sorted) {
         return;

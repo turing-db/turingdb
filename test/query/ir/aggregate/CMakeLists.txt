@@ -228,3 +228,4 @@ add_turing_test(test_query_ir_group_by_numbered_key GroupByNumberedKeyTest.cpp)
 add_turing_test(test_query_ir_group_key_shared_copy GroupKeySharedCopyTest.cpp)
 
 add_turing_test(test_query_ir_collected_groups CollectedGroupsTest.cpp)
+add_turing_test(test_query_ir_collect_fold_runs CollectFoldRunsTest.cpp)
