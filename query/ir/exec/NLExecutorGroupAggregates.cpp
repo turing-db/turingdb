@@ -200,7 +200,9 @@ void groupFoldTaggedSum(NLGroupStatePlaces places,
 
 // Fold a chunk's present values into per-group min (IsMax false) or max (IsMax
 // true) states. The first present value of a group seeds it; a later value
-// replaces it when more extreme. A group with no present value stays null.
+// replaces it when more extreme. A group with no present value stays null. A string,
+// list, map or cell is kept as the view the chunk holds, and the extreme a group ends the
+// chunk with is copied into the store once.
 template <typename Primitive, bool IsMax, typename InputColumn = ColumnOptVector<Primitive>>
 void groupFoldMinMax(NLGroupStatePlaces places,
                      const Column* input,
@@ -211,29 +213,37 @@ void groupFoldMinMax(NLGroupStatePlaces places,
                      NLValueStore& values) {
     const InputColumn* typedInput = static_cast<const InputColumn*>(input);
 
+    const auto keepExtreme = [&](size_t row, const Primitive& value) {
+        NLKeptValue<Primitive>& current = places.getState<NLKeptValue<Primitive>>(groups[row]);
+        if (!current.isKept() || replacesExtremum<Primitive, IsMax>(current.getValue(), value)) {
+            if constexpr (NLViewElement<Primitive>) {
+                current.keepView(value);
+            } else {
+                current.keep(value, values);
+            }
+        }
+    };
+
     if constexpr (std::is_same_v<InputColumn, ColumnOptVector<Primitive>>) {
         const std::vector<Primitive>& inputValues = typedInput->getValues();
 
         typedInput->forEachPresentRun(beginRow, endRow, [&](size_t first, size_t last) {
             for (size_t row = first; row < last; row++) {
-                const Primitive& value = inputValues[row];
-                NLKeptValue<Primitive>& current = places.getState<NLKeptValue<Primitive>>(groups[row]);
-                if (!current.isKept() || replacesExtremum<Primitive, IsMax>(current.getValue(), value)) {
-                    current.keep(value, values);
-                }
+                keepExtreme(row, inputValues[row]);
             }
         });
     } else {
         for (size_t row = beginRow; row < endRow; row++) {
             const std::optional<Primitive> value = presentRow(typedInput, row);
-            if (!value.has_value()) {
-                continue;
+            if (value.has_value()) {
+                keepExtreme(row, *value);
             }
+        }
+    }
 
-            NLKeptValue<Primitive>& current = places.getState<NLKeptValue<Primitive>>(groups[row]);
-            if (!current.isKept() || replacesExtremum<Primitive, IsMax>(current.getValue(), *value)) {
-                current.keep(*value, values);
-            }
+    if constexpr (NLViewElement<Primitive>) {
+        for (size_t row = beginRow; row < endRow; row++) {
+            places.getState<NLKeptValue<Primitive>>(groups[row]).ownViewed(values);
         }
     }
 }
