@@ -233,7 +233,8 @@ public:
     NLByteKeyCells();
     ~NLByteKeyCells();
 
-    // The value of @param key, or the one @param createValue returns for a key no cell holds
+    // The value of @param key, or the one @param createValue returns, given the cell's copy of
+    // the key, for a key no cell holds
     template <typename CreateValue>
     size_t findOrCreate(std::string_view key, CreateValue&& createValue);
 
@@ -266,9 +267,15 @@ public:
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
 
+    // Append to @param buffer the table's copy of the key of each group the last assign created
+    void appendCreatedKeyValues(Column* buffer) const;
+
 private:
     NLByteKeyCells _cells;
     size_t _nullGroup {NLGroupAssignment::NO_GROUP};
+    std::vector<Element> _createdKeys;
+
+    void assignNullGroup(size_t row, NLGroupAssignment& assignment);
 };
 
 // The values a key column has taken, numbered in the order they first appear: a row's key holds
@@ -352,6 +359,13 @@ public:
     // The numbers the last assign gave the values of that key, or null when the table keys
     // them by their bytes
     const NLNumberedKey* getNumberedKey(size_t keyIndex) const;
+
+    // Whether the table keeps a copy of each group's key value, which the group table then
+    // views rather than copies again
+    bool keepsKeyValues() const;
+
+    // Append to @param buffer the key value of each group the last assign created
+    void appendCreatedKeyValues(Column* buffer) const;
 
     void clear();
 
