@@ -94,22 +94,6 @@ public:
      */
     ListView gather(std::span<const CellView> elements);
 
-    /**
-     * @brief Stores the elements of @param list - the elements of a nested list among them
-     * - as one new list in this buffer and returns a @ref ListView over the copy.
-     *
-     * For a value that has to outlive the buffer it was built in. A string or embedding
-     * element keeps only a view of its payload, which is copied no more than the source
-     * list is: the copy stands as long as those payloads do.
-     */
-    ListView copy(ListView list);
-
-    /**
-     * @brief Stores @param element - the elements of a nested list among them - in this
-     * buffer and returns a view of the copy, which stands as long as @ref copy(ListView)'s.
-     */
-    CellView copy(CellView element);
-
     void clear();
 
 private:
@@ -117,9 +101,6 @@ private:
     ListByteBuffer<N> _elements;
     /// Container of @ref CellView, for each element in @ref _elements
     CellViewBuffer<N> _views;
-
-    /// Returns the value @param element holds, a nested list copied into this buffer
-    ListItemVariant ownedItem(CellView element);
 
     template <typename Elements>
     ListView writeElements(const Elements& elements);

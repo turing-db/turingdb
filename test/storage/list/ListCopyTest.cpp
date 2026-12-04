@@ -95,20 +95,6 @@ TEST_F(ListCopyTest, copiesAnEmptyList) {
     EXPECT_TRUE(container.copy(source).empty());
 }
 
-TEST_F(ListCopyTest, copiesAListOfValuesIntoAnotherBuffer) {
-    const ListView source = list({NodeID(3), int64_t {42}, PropertyNull {}});
-
-    ListBuffer<> other;
-    const ListView copy = other.copy(source);
-
-    reuseTheBuffer();
-
-    ASSERT_EQ(copy.size(), 3u);
-    EXPECT_EQ(copy.elements()[0].getAs<NodeID>(), NodeID(3));
-    EXPECT_EQ(copy.elements()[1].getAs<int64_t>(), 42);
-    EXPECT_EQ(copy.elements()[2].getTag(), CellTag::Null);
-}
-
 TEST_F(ListCopyTest, copiesTheMapsPathsAndEmbeddingsAListViews) {
     MapContainer maps;
     std::vector<MapContainer::MapKeyValuePair> entries {{"name", std::string_view {"a value longer than any small-string buffer"}}};
