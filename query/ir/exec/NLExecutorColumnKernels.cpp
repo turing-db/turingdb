@@ -27,7 +27,7 @@ void gatherOptColumn(const Column* input,
     const size_t rowCount = indices.size();
     const std::vector<Element>& inputValues = typedInput->getValues();
 
-    resetForRowWrites(typedOutput, rowCount);
+    resetValidityForRowWrites(typedOutput, rowCount);
     std::vector<Element>& outputValues = typedOutput->getValues();
 
     for (size_t row = 0; row < rowCount; row++) {
@@ -80,7 +80,7 @@ void blockRepeatOptColumn(const Column* input, size_t factor, size_t position, s
     ColumnOptVector<Element>* typedOutput = static_cast<ColumnOptVector<Element>*>(output);
 
     const size_t inputSize = typedInput->size();
-    resetForRowWrites(typedOutput, rowCount);
+    resetValidityForRowWrites(typedOutput, rowCount);
     std::vector<Element>& outputValues = typedOutput->getValues();
 
     size_t outputRow = 0;

@@ -379,7 +379,7 @@ void unwindCollectValueEmit(const Column* values,
     ColumnOptVector<Primitive>* typedOutput = static_cast<ColumnOptVector<Primitive>*>(output);
     const auto& positionsRaw = positions->getRaw();
 
-    resetForRowWrites(typedOutput, positionsRaw.size());
+    resetValidityForRowWrites(typedOutput, positionsRaw.size());
     std::vector<Primitive>& outputRaw = typedOutput->getValues();
 
     for (size_t row = 0; row < positionsRaw.size(); row++) {
