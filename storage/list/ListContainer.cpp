@@ -59,6 +59,14 @@ ListView ListContainer::insertOwned(std::span<const ListItemVariant> elements) {
     return _lists->insert(elements);
 }
 
+CellView ListContainer::insertCell(const ListItemVariant& element) {
+    return _lists->insertCell(own(element));
+}
+
+CellView ListContainer::insertOwnedCell(const ListItemVariant& element) {
+    return _lists->insertCell(element);
+}
+
 void ListContainer::append(ListView list) {
     _views.push_back(list);
 }
@@ -101,9 +109,13 @@ ListView ListContainer::copy(ListView list) {
 }
 
 CellView ListContainer::copy(CellView element) {
-    const ListItemVariant item = ownedItem(element);
+    const CellTag tag = element.getTag();
+    const bool holdsItsBytes = tag != CellTag::Null && holdsItsValue(tag);
+    if (holdsItsBytes) {
+        return _lists->copyCell(element);
+    }
 
-    return insert(std::span<const ListItemVariant> {&item, 1}).front();
+    return insertCell(ownedItem(element));
 }
 
 ListContainer::ListItemVariant ListContainer::ownedItem(CellView element) {

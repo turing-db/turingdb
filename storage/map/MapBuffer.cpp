@@ -46,6 +46,19 @@ MapView MapBuffer<N>::insert(std::span<const MapKeyValuePair> entries) {
 }
 
 template <size_t N>
+MapEntryView MapBuffer<N>::insertEntry(const MapKeyValuePair& entry) {
+    const auto write = [this, &entry](const auto& typed) -> MapEntryView {
+        using T = std::decay_t<decltype(typed)>;
+
+        _entries.reserveContiguous(sizeof(std::string_view) + MapByteBuffer<N>::tagSize() + sizeof(T));
+
+        return _entries.write(entry.key, TypeToCellTag<T>::Tag, typed);
+    };
+
+    return std::visit(write, entry.value);
+}
+
+template <size_t N>
 MapWriteCursor MapBuffer<N>::reserveMap(size_t numEntries, size_t valueBytes) {
     constexpr size_t entryOverhead = sizeof(std::string_view) + MapByteBuffer<N>::tagSize();
     const size_t numBytes = numEntries * entryOverhead + valueBytes;

@@ -358,7 +358,7 @@ template <typename T>
 inline CellView stagedCell(QueryListBuffer* listBuffer, T value) {
     const QueryListBuffer::ListItemVariant element {value};
 
-    return listBuffer->insert(std::span<const QueryListBuffer::ListItemVariant> {&element, 1}).front();
+    return listBuffer->insertCell(element);
 }
 
 template <typename T>
