@@ -62,15 +62,16 @@ size_t NLHashJoinIndex::getFirstGroup(uint64_t hash) const {
     return _buckets[hash & (_buckets.size() - 1)];
 }
 
+// The array grows in place, within the capacity a clear keeps: doubling splits each bucket's
+// chain between it and the bucket the old count past it
 void NLHashJoinIndex::growBuckets() {
-    std::vector<size_t> oldBuckets;
-    oldBuckets.swap(_buckets);
+    const size_t oldCount = _buckets.size();
+    const size_t bucketCount = std::max(minimumBucketCount, oldCount * 2);
+    _buckets.resize(bucketCount, noRow);
 
-    const size_t bucketCount = std::max(minimumBucketCount, oldBuckets.size() * 2);
-    _buckets.assign(bucketCount, noRow);
-
-    for (const size_t bucket : oldBuckets) {
-        size_t head = bucket;
+    for (size_t bucket = 0; bucket < oldCount; bucket++) {
+        size_t head = _buckets[bucket];
+        _buckets[bucket] = noRow;
 
         while (head != noRow) {
             const size_t next = _nextGroups[head];
