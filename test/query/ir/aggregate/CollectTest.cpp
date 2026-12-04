@@ -608,6 +608,55 @@ TEST_F(CollectTest, unwindSpansEmitChunks) {
     EXPECT_EQ(rows, expected);
 }
 
+// A chunk of (group, element) pairs starts and ends inside a group, and past green's empty
+// group, at every chunk size below the four elements
+TEST_F(CollectTest, unwindSpansEmitChunksOfEverySize) {
+    auto graph = buildCollectGraph();
+    const FrozenCommitTx transaction = graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+
+    for (const size_t chunkSize : {size_t {1}, size_t {2}, size_t {3}}) {
+        SCOPED_TRACE(chunkSize);
+
+        KeyedStringValueSink names;
+        runLoweredProgram(unwindNamesProgram, reader.getView(), names, chunkSize);
+
+        std::vector<KeyedStringValueSink::Row> nameRows;
+        names.sortedRows(nameRows);
+
+        const std::vector<KeyedStringValueSink::Row> expectedNames {
+            {std::nullopt, "Zoe"},
+            {"blue", "Cara"},
+            {"red", "Ann"},
+            {"red", "Bob"},
+        };
+        EXPECT_EQ(nameRows, expectedNames);
+
+        KeyedInt64ValueSink scores;
+        runLoweredProgram(unwindScoresProgram, reader.getView(), scores, chunkSize);
+
+        std::vector<KeyedInt64ValueSink::Row> scoreRows;
+        scores.sortedRows(scoreRows);
+
+        const std::vector<KeyedInt64ValueSink::Row> expectedScores {
+            {std::nullopt, 5},
+            {"blue", 100},
+            {"red", 10},
+            {"red", 20},
+        };
+        EXPECT_EQ(scoreRows, expectedScores);
+
+        StringValueSink keyless;
+        runLoweredProgram(unwindNamesKeylessProgram, reader.getView(), keyless, chunkSize);
+
+        std::vector<std::optional<std::string>> keylessRows;
+        keyless.sortedRows(keylessRows);
+
+        const std::vector<std::optional<std::string>> expectedKeyless {"Ann", "Bob", "Cara", "Zoe"};
+        EXPECT_EQ(keylessRows, expectedKeyless);
+    }
+}
+
 // A grouped collect over a graph with no nodes folds no row, so it emits no group.
 TEST_F(CollectTest, collectGroupedEmptyGraphEmitsNothing) {
     auto graph = buildEmptyCollectGraph();

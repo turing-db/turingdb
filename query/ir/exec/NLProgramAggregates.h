@@ -602,6 +602,10 @@ public:
         return _keyless ? index : _positions[_groupStarts[group] + index];
     }
 
+    // Write the buffer positions of @param count of @param group's values, from its value at
+    // @param firstIndex on, to @param output
+    void copyPositions(size_t group, size_t firstIndex, size_t count, size_t* output) const;
+
     void clear();
 
 private:
