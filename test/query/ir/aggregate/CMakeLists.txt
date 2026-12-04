@@ -231,3 +231,4 @@ add_turing_test(test_query_ir_group_key_equal_values GroupKeyEqualValuesTest.cpp
 
 add_turing_test(test_query_ir_collected_groups CollectedGroupsTest.cpp)
 add_turing_test(test_query_ir_collect_fold_runs CollectFoldRunsTest.cpp)
+add_allocation_counting_test(test_query_ir_collect_list_emit_allocation CollectListEmitAllocationTest.cpp)
