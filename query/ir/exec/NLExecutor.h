@@ -215,14 +215,9 @@ public:
     // input column - the single empty row, when this step holds a row at all.
     static void runExistsMark(NLExecutionContext* context, NLFunctionData* data);
 
-    // The answer phase of an EXISTS: lay the matched flags out as the boolean chunk the
-    // expression stands for, one per input row of the step.
-    static void runExistsResult(NLExecutionContext* context, NLFunctionData* data);
-
-    // The counting siblings of the EXISTS mark and result: count this step's rows toward
-    // the input rows they came from, and lay the counts out
+    // The counting sibling of the EXISTS mark: count this step's rows toward the input rows
+    // they came from
     static void runCountSubqueryTally(NLExecutionContext* context, NLFunctionData* data);
-    static void runCountSubqueryResult(NLExecutionContext* context, NLFunctionData* data);
 
     // Empty a row lists accumulator and lay its row tag out over this step's rows; runs
     // each time its block runs.
