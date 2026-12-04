@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <cstddef>
 
 #include "CellView.h"
@@ -10,10 +11,7 @@
 using namespace db;
 
 template <typename T, size_t N>
-RawBuffer<T, N>::RawBuffer()
-    : _first(BufferChunk<T>::create(N)),
-    _last(_first)
-{
+RawBuffer<T, N>::RawBuffer() {
 }
 
 template <typename T, size_t N>
@@ -35,6 +33,12 @@ void RawBuffer<T, N>::allocateNext(size_t capacity) {
 
 template <typename T, size_t N>
 void RawBuffer<T, N>::reserveContiguous(size_t numTs) {
+    if (!_first) {
+        _first = BufferChunk<T>::create(std::max(N, numTs));
+        _last = _first;
+        return;
+    }
+
     while (!_last->canFit(numTs) && _last->_next) {
         _last = _last->_next;
     }
@@ -49,6 +53,10 @@ void RawBuffer<T, N>::reserveContiguous(size_t numTs) {
 
 template <typename T, size_t N>
 void RawBuffer<T, N>::clear() {
+    if (!_first) {
+        return;
+    }
+
     BufferChunk<T>* kept = _first;
     kept->_size = 0;
 

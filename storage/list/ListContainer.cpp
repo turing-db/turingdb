@@ -25,9 +25,6 @@ void writeElement(ListWriteCursor& cursor, const ListBuffer<>::ListItemVariant& 
 }
 
 ListContainer::ListContainer()
-    : _lists(std::make_unique<ListBuffer<>>()),
-    _strings(std::make_unique<StringBuffer>()),
-    _embeddings(std::make_unique<EmbeddingBuffer>())
 {
 }
 
@@ -66,7 +63,7 @@ ListView ListContainer::insert(std::span<const ListItemVariant> elements) {
         valueBytes += std::visit(sizeOf, element);
     }
 
-    ListWriteCursor cursor = _lists->reserveList(elements.size(), valueBytes);
+    ListWriteCursor cursor = getListBuffer().reserveList(elements.size(), valueBytes);
     for (const ListItemVariant& element : elements) {
         writeElement(cursor, own(element));
     }
@@ -75,15 +72,15 @@ ListView ListContainer::insert(std::span<const ListItemVariant> elements) {
 }
 
 ListView ListContainer::insertOwned(std::span<const ListItemVariant> elements) {
-    return _lists->insert(elements);
+    return getListBuffer().insert(elements);
 }
 
 CellView ListContainer::insertCell(const ListItemVariant& element) {
-    return _lists->insertCell(own(element));
+    return getListBuffer().insertCell(own(element));
 }
 
 CellView ListContainer::insertOwnedCell(const ListItemVariant& element) {
-    return _lists->insertCell(element);
+    return getListBuffer().insertCell(element);
 }
 
 void ListContainer::append(ListView list) {
@@ -91,9 +88,15 @@ void ListContainer::append(ListView list) {
 }
 
 void ListContainer::clear() {
-    _lists->clear();
-    _strings->clear();
-    _embeddings->clear();
+    if (_lists) {
+        _lists->clear();
+    }
+    if (_strings) {
+        _strings->clear();
+    }
+    if (_embeddings) {
+        _embeddings->clear();
+    }
     if (_paths) {
         _paths->clear();
     }
@@ -114,7 +117,7 @@ MapContainer& ListContainer::getMaps() {
 ListView ListContainer::copy(ListView list) {
     const auto holdsItsValueInline = [](CellView element) { return holdsItsValue(element.getTag()); };
     if (std::ranges::all_of(list, holdsItsValueInline)) {
-        return _lists->gather(list.elements());
+        return getListBuffer().gather(list.elements());
     }
 
     size_t valueBytes = 0;
@@ -122,7 +125,7 @@ ListView ListContainer::copy(ListView list) {
         valueBytes += elementValueSize(element);
     }
 
-    ListWriteCursor cursor = _lists->reserveList(list.size(), valueBytes);
+    ListWriteCursor cursor = getListBuffer().reserveList(list.size(), valueBytes);
     for (const CellView element : list) {
         writeElement(cursor, own(ownedItem(element)));
     }
@@ -134,7 +137,7 @@ CellView ListContainer::copy(CellView element) {
     const CellTag tag = element.getTag();
     const bool holdsItsBytes = tag != CellTag::Null && holdsItsValue(tag);
     if (holdsItsBytes) {
-        return _lists->copyCell(element);
+        return getListBuffer().copyCell(element);
     }
 
     return insertCell(ownedItem(element));
@@ -156,6 +159,22 @@ ListContainer::ListItemVariant ListContainer::ownedItem(CellView element) {
     return dispatcher.execute(asVariant, element);
 }
 
+StringBuffer& ListContainer::getStrings() {
+    if (!_strings) {
+        _strings = std::make_unique<StringBuffer>();
+    }
+
+    return *_strings;
+}
+
+ListContainer::EmbeddingBuffer& ListContainer::getEmbeddings() {
+    if (!_embeddings) {
+        _embeddings = std::make_unique<EmbeddingBuffer>();
+    }
+
+    return *_embeddings;
+}
+
 ListContainer::PathBuffer& ListContainer::getPaths() {
     if (!_paths) {
         _paths = std::make_unique<PathBuffer>();
@@ -164,14 +183,22 @@ ListContainer::PathBuffer& ListContainer::getPaths() {
     return *_paths;
 }
 
+ListBuffer<>& ListContainer::getListBuffer() {
+    if (!_lists) {
+        _lists = std::make_unique<ListBuffer<>>();
+    }
+
+    return *_lists;
+}
+
 ListContainer::ListItemVariant ListContainer::own(const ListItemVariant& element) {
     const auto copyPayload = [this](const auto& value) -> ListItemVariant {
         using T = std::decay_t<decltype(value)>;
 
         if constexpr (std::same_as<T, types::String::Primitive>) {
-            return _strings->insert(value);
+            return getStrings().insert(value);
         } else if constexpr (std::same_as<T, types::Embedding::Primitive>) {
-            return _embeddings->insert(value);
+            return getEmbeddings().insert(value);
         } else if constexpr (std::same_as<T, PathView>) {
             return getPaths().insert(value.getIDs());
         } else {

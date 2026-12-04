@@ -9,8 +9,8 @@
 namespace db {
 
 // A linked list of chunks that never move, so a pointer into one stays valid until clear().
-// The first chunk holds N elements, each next one twice the last up to 1 MiB, or one reservation.
-// clear() keeps every chunk but those past 1 MiB, and the next fills refill them in order.
+// The first reservation allocates N elements, each next chunk twice the last up to 1 MiB, or
+// one reservation. clear() keeps every chunk but those past 1 MiB, and the next fills reuse them.
 template <typename T, size_t N = 4096>
 class RawBuffer {
 public:
