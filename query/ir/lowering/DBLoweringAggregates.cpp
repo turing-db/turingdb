@@ -510,7 +510,7 @@ void DBLowering::lowerCollect(mlir::db::Collect collect) {
 
     for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
         const size_t chunkIndex = keyCount + valueIndex;
-        chunks[chunkIndex] = listItemChunk(chunks[chunkIndex]);
+        chunks[chunkIndex] = collectedValueChunk(chunks[chunkIndex]);
     }
 
     // A reduction beside the lists reads its input as it does under a grouped
@@ -563,6 +563,8 @@ void DBLowering::lowerCollect(mlir::db::Collect collect) {
         mlir::Type listElement = valueElement;
         if (const auto nullable = mlir::dyn_cast<storage::NullableType>(valueElement)) {
             listElement = nullable.getValueType();
+        } else if (mlir::isa<storage::BoolType>(valueElement)) {
+            listElement = _builder.getI1Type();
         }
 
         chunkTypes.push_back(nl::ChunkType::get(context, storage::ListType::get(context, listElement)));

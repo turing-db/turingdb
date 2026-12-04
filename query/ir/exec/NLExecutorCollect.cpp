@@ -316,9 +316,10 @@ void collectTaggedListEmit(const Column* values,
     });
 }
 
-// The list and map sibling of collectValidIDFoldDistinct: two cells are the same value
-// when their elements are, so a cell keys by the container serialized element by element
-// rather than by its view's own span, which two equal containers never share.
+// The sibling of collectValidIDFoldDistinct for a chunk holding a value in every row. Two
+// lists or maps are the same value when their elements are, so a cell keys by the container
+// serialized element by element rather than by its view's own span, which two equal
+// containers never share.
 template <typename Container>
 void collectContainerFoldDistinct(Column* values,
                                   const Column* input,
@@ -615,10 +616,10 @@ NLCollectListEmitFunction NLExecutor::selectCollectListEmit(NLChunkKind kind) {
     return selected;
 }
 
-void NLExecutor::selectCollectEntityHandlers(NLChunkKind kind,
-                                             bool distinctValues,
-                                             NLCollectFoldFunction& fold,
-                                             NLCollectListEmitFunction& listEmit) {
+void NLExecutor::selectCollectPlainHandlers(NLChunkKind kind,
+                                            bool distinctValues,
+                                            NLCollectFoldFunction& fold,
+                                            NLCollectListEmitFunction& listEmit) {
     switch (kind) {
         case NLChunkKind::NodeID:
             return selectCollectIDHandlers<NodeID>(distinctValues, fold, listEmit);
@@ -629,7 +630,10 @@ void NLExecutor::selectCollectEntityHandlers(NLChunkKind kind,
         break;
 
         default:
-            throw IRException("collect does not support this chunk kind");
+            return dispatchCollectedChunkKind(kind, [&]<typename Element>() {
+                fold = distinctValues ? &collectContainerFoldDistinct<Element> : &collectCellFold<Element>;
+                listEmit = &collectListEmit<Element>;
+            });
         break;
     }
 }

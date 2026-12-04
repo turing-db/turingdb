@@ -943,12 +943,12 @@ public:
     static NLCellAbsentFunction selectTaggedCellAbsent();
     static NLCellAbsentFunction selectValueCellAbsent(NLChunkKind kind);
 
-    // The fold and list-emit for an entity chunk of this kind, whose elements carry a
-    // node or edge ID. An edge-type ID is no entity, so the kind is rejected.
-    static void selectCollectEntityHandlers(NLChunkKind kind,
-                                            bool distinctValues,
-                                            NLCollectFoldFunction& fold,
-                                            NLCollectListEmitFunction& listEmit);
+    // The fold and list-emit for a chunk of this kind holding a value in every row: a node
+    // or an edge, whose invalid ID is the null an OPTIONAL MATCH left, or a scalar.
+    static void selectCollectPlainHandlers(NLChunkKind kind,
+                                           bool distinctValues,
+                                           NLCollectFoldFunction& fold,
+                                           NLCollectListEmitFunction& listEmit);
 
     // The handlers a collect of a list or a map column reads, @tparam Container being a
     // ListView or a MapView: the cells nest into a list of lists or a list of maps.
