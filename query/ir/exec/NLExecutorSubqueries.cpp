@@ -211,18 +211,6 @@ void NLExecutor::runExistsMark(NLExecutionContext* context, NLFunctionData* data
     }
 }
 
-void NLExecutor::runExistsResult(NLExecutionContext* context, NLFunctionData* data) {
-    NLExistsResultData* result = static_cast<NLExistsResultData*>(data);
-    const NLExistsState* state = result->getState();
-
-    const std::vector<bool>& matched = state->matched();
-
-    std::vector<CustomBool>& answer = result->getResult()->getRaw();
-    answer.resize(matched.size());
-
-    std::copy(matched.begin(), matched.end(), answer.begin());
-}
-
 void NLExecutor::runCountSubqueryTally(NLExecutionContext* context, NLFunctionData* data) {
     NLCountSubqueryTallyData* tally = static_cast<NLCountSubqueryTallyData*>(data);
     NLCountSubqueryState* state = tally->getState();
@@ -236,16 +224,4 @@ void NLExecutor::runCountSubqueryTally(NLExecutionContext* context, NLFunctionDa
     }
 
     state->addTaggedRows(tag->getRaw());
-}
-
-void NLExecutor::runCountSubqueryResult(NLExecutionContext* context, NLFunctionData* data) {
-    NLCountSubqueryResultData* result = static_cast<NLCountSubqueryResultData*>(data);
-    const NLCountSubqueryState* state = result->getState();
-
-    const std::vector<uint64_t>& counts = state->getCounts();
-
-    std::vector<uint64_t>& answer = result->getResult()->getRaw();
-    answer.resize(counts.size());
-
-    std::copy(counts.begin(), counts.end(), answer.begin());
 }
