@@ -62,4 +62,8 @@ BlockArgument carryIntoRegion(Region& region, Value column, mlir::RewriterBase& 
 // result count is fixed once built, hence the rebuild.
 Value appendCarriedColumn(Operation* op, Value column, mlir::RewriterBase& rewriter);
 
+// The result @param op carries @param column out as, appended to its carry set where it does
+// not carry it yet
+Value carryThrough(Operation* op, Value column, mlir::RewriterBase& rewriter);
+
 }

@@ -51,6 +51,9 @@ public:
     // @param selectivityOf gives the share of the rows it tests a predicate keeps
     bool plan(FilterOp filter, llvm::function_ref<double(Value)> selectivityOf, FilterStages& stages);
 
+    // What computing @param op costs per row, on RowCostOpInterface's scale
+    double rowCostOf(Operation* op);
+
 private:
     struct RankedConjunct {
         Value _value;
@@ -107,7 +110,6 @@ private:
     void collectCrossings(Block* block, Operation::operand_range columns);
     void chooseStageStarts(size_t columnCount);
     void fillStages(FilterOp filter, FilterStages& stages);
-    double rowCostOf(Operation* op);
     double ownRowCostOf(Operation* op);
 
     llvm::ArrayRef<Operation*> getCone(const RankedConjunct& conjunct) const;
