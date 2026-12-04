@@ -23,14 +23,17 @@ using namespace db;
 namespace {
 
 template <typename Element>
-void appendOwnedRun(std::vector<Element>& valuesRaw, std::span<const Element> run, NLValueStore& store) {
+void appendOwnedRun(std::vector<Element>& valuesRaw,
+                    std::span<const Element> rows,
+                    NLValueStore::OwnedRun<Element>& ownedRun,
+                    NLValueStore& store) {
     const size_t base = valuesRaw.size();
-    valuesRaw.resize(base + run.size());
+    valuesRaw.resize(base + rows.size());
 
-    std::transform(run.begin(),
-                   run.end(),
+    std::transform(rows.begin(),
+                   rows.end(),
                    valuesRaw.begin() + base,
-                   [&store](const Element& element) { return store.ownElement(element); });
+                   [&](const Element& element) { return ownedRun.own(store, element); });
 }
 
 // Append a chunk's present values to the flat value buffer, recording the group of each.
@@ -47,11 +50,12 @@ void collectFold(Column* values,
     const ColumnOptVector<Primitive>* typedInput = static_cast<const ColumnOptVector<Primitive>*>(input);
     const std::vector<Primitive>& inputValues = typedInput->getValues();
     const std::span<const size_t> rowGroups {groups};
+    NLValueStore::OwnedRun<Primitive> ownedRun;
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
         const size_t rowCount = last - first;
 
-        appendOwnedRun<Primitive>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), store);
+        appendOwnedRun<Primitive>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), ownedRun, store);
         valueGroups.addValues(rowGroups.subspan(first, rowCount));
     });
 }
@@ -69,13 +73,14 @@ void collectFoldDistinct(Column* values,
     auto& valuesRaw = static_cast<ColumnVector<Primitive>*>(values)->getRaw();
     const ColumnOptVector<Primitive>* typedInput = static_cast<const ColumnOptVector<Primitive>*>(input);
     const std::vector<Primitive>& inputValues = typedInput->getValues();
+    NLValueStore::OwnedRun<Primitive> ownedRun;
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
         for (size_t row = first; row < last; row++) {
             if (!distinct->isNew(row)) {
                 continue;
             }
-            valuesRaw.push_back(store.ownElement(inputValues[row]));
+            valuesRaw.push_back(ownedRun.own(store, inputValues[row]));
             valueGroups.addValue(groups[row]);
         }
     });
@@ -92,8 +97,9 @@ void collectCellFold(Column* values,
                      NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Cell>*>(values)->getRaw();
     const auto& inputRaw = static_cast<const ColumnVector<Cell>*>(input)->getRaw();
+    NLValueStore::OwnedRun<Cell> ownedRun;
 
-    appendOwnedRun<Cell>(valuesRaw, inputRaw, store);
+    appendOwnedRun<Cell>(valuesRaw, inputRaw, ownedRun, store);
     valueGroups.addValues(std::span {groups}.first(inputRaw.size()));
 }
 
@@ -215,13 +221,14 @@ void collectTaggedFold(Column* values,
                        NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
     const std::vector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
+    NLValueStore::OwnedRun<CellView> ownedRun;
 
     for (size_t row = 0; row < inputRaw.size(); row++) {
         const std::optional<CellView> element = presentCell(inputRaw[row]);
         if (!element) {
             continue;
         }
-        valuesRaw.push_back(store.ownElement(*element));
+        valuesRaw.push_back(ownedRun.own(store, *element));
         valueGroups.addValue(groups[row]);
     }
 }
@@ -236,6 +243,7 @@ void collectTaggedFoldDistinct(Column* values,
                                NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
     const std::vector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
+    NLValueStore::OwnedRun<CellView> ownedRun;
 
     for (size_t row = 0; row < inputRaw.size(); row++) {
         const std::optional<CellView> element = presentCell(inputRaw[row]);
@@ -248,7 +256,7 @@ void collectTaggedFoldDistinct(Column* values,
         if (!distinct->isNew(row)) {
             continue;
         }
-        valuesRaw.push_back(store.ownElement(*element));
+        valuesRaw.push_back(ownedRun.own(store, *element));
         valueGroups.addValue(group);
     }
 }
@@ -294,6 +302,7 @@ void collectContainerFoldDistinct(Column* values,
                                   NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Container>*>(values)->getRaw();
     const auto& inputRaw = static_cast<const ColumnVector<Container>*>(input)->getRaw();
+    NLValueStore::OwnedRun<Container> ownedRun;
 
     for (size_t row = 0; row < inputRaw.size(); row++) {
         const size_t group = groups[row];
@@ -301,7 +310,7 @@ void collectContainerFoldDistinct(Column* values,
         if (!distinct->isNew(row)) {
             continue;
         }
-        valuesRaw.push_back(store.ownElement(inputRaw[row]));
+        valuesRaw.push_back(ownedRun.own(store, inputRaw[row]));
         valueGroups.addValue(group);
     }
 }
@@ -320,11 +329,12 @@ void collectOptContainerFold(Column* values,
     const ColumnOptVector<Container>* typedInput = static_cast<const ColumnOptVector<Container>*>(input);
     const std::vector<Container>& inputValues = typedInput->getValues();
     const std::span<const size_t> rowGroups {groups};
+    NLValueStore::OwnedRun<Container> ownedRun;
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
         const size_t rowCount = last - first;
 
-        appendOwnedRun<Container>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), store);
+        appendOwnedRun<Container>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), ownedRun, store);
         valueGroups.addValues(rowGroups.subspan(first, rowCount));
     });
 }
@@ -339,13 +349,14 @@ void collectOptContainerFoldDistinct(Column* values,
     auto& valuesRaw = static_cast<ColumnVector<Container>*>(values)->getRaw();
     const ColumnOptVector<Container>* typedInput = static_cast<const ColumnOptVector<Container>*>(input);
     const std::vector<Container>& inputValues = typedInput->getValues();
+    NLValueStore::OwnedRun<Container> ownedRun;
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
         for (size_t row = first; row < last; row++) {
             if (!distinct->isNew(row)) {
                 continue;
             }
-            valuesRaw.push_back(store.ownElement(inputValues[row]));
+            valuesRaw.push_back(ownedRun.own(store, inputValues[row]));
             valueGroups.addValue(groups[row]);
         }
     });

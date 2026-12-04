@@ -70,6 +70,13 @@ TEST_F(CollectedGroupsTest, collectsValuesOfEveryType) {
                                 {"1", "[1, x3, 5]", "[[1, 1], [3, 3], [5, 5]]", "[{i: 1}, {i: 3}, {i: 5}]", "[1, 3, 5]"}});
 }
 
+TEST_F(CollectedGroupsTest, collectsRepeatedTextsAndTextsBuiltPerStep) {
+    expectRowsAtEveryChunkSize("UNWIND range(1, 8) AS i WITH i % 2 AS g, CASE WHEN i < 5 THEN 'low' ELSE toString(i) + 'abc' END AS t "
+                               "RETURN g, collect(t) AS l ORDER BY g",
+                               {{"0", "[low, low, 6abc, 8abc]"},
+                                {"1", "[low, low, 5abc, 7abc]"}});
+}
+
 TEST_F(CollectedGroupsTest, collectsTheNodesAndPathsOfEachGroup) {
     expectRowsAtEveryChunkSize("MATCH p = (n:Person)-[:INTERESTED_IN]->(m) "
                                "RETURN n.name AS name, collect(m.name) AS interests, size(collect(p)) AS paths, "
