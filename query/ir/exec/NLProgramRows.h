@@ -264,11 +264,14 @@ public:
 
     // Record one column: its buffer, the scratch the trim gathers the survivors
     // into (null when unbounded - no trimming happens), and the gather that fills
-    // one from the other. Kept parallel, one entry per collected column.
-    void addColumnBuffer(Column* buffer, Column* temp, NLGatherFunction gather) {
+    // one from the other. Kept parallel, one entry per collected column. A bounded
+    // column of views is appended as views and copied in only for the rows a trim
+    // keeps, through reownRows.
+    void addColumnBuffer(Column* buffer, Column* temp, NLGatherFunction gather, NLReownRowsFunction reownRows) {
         _buffers.push_back(buffer);
         _tempBuffers.push_back(temp);
         _gathers.push_back(gather);
+        _reownRows.push_back(reownRows);
     }
 
     const std::vector<Column*>& buffers() const { return _buffers; }
@@ -282,8 +285,11 @@ public:
 
     // For a bounded accumulator, once the buffers have grown well past the bound,
     // drop all but the best topK rows so memory stays O(topK). A no-op when
-    // unbounded or still within the bound.
-    void trimIfNeeded();
+    // unbounded or still within the bound. Then copy into the store the views of
+    // the rows this step appended from @param firstNewRow on that are still held.
+    void trimIfNeeded(size_t firstNewRow);
+
+    size_t getRowCount() const { return _buffers.empty() ? 0 : _buffers.front()->size(); }
 
     // Compute the row permutation that orders the buffers by the keys, stable so
     // rows equal on every key keep their collected order; for a bounded
@@ -307,12 +313,16 @@ private:
     // them, reclaiming the rest. Called by trimIfNeeded once the buffers overflow.
     void trimToTopK(size_t rowCount);
 
+    void ownAppendedRows(size_t firstNewRow, bool trimmed);
+
     // One buffer per collected column, row-aligned, grown by nl.sort_collect.
     std::vector<Column*> _buffers;
 
     // Per-buffer compaction scratch and gather, used only by a bounded trim.
     std::vector<Column*> _tempBuffers;
     std::vector<NLGatherFunction> _gathers;
+    std::vector<NLReownRowsFunction> _reownRows;
+    std::vector<size_t> _appendedRows;
 
     // The sort keys, most significant first.
     std::vector<Key> _keys;

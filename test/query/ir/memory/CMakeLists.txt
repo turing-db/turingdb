@@ -38,3 +38,6 @@ target_sources(test_query_ir_grouped_extreme_memory PRIVATE HeapSamplingSink.cpp
 
 add_call_v3_test(test_query_ir_string_key_memory StringKeyMemoryTest.cpp)
 target_sources(test_query_ir_string_key_memory PRIVATE HeapSamplingSink.cpp)
+
+add_call_v3_test(test_query_ir_topk_sort_memory TopKSortMemoryTest.cpp)
+target_sources(test_query_ir_topk_sort_memory PRIVATE HeapSamplingSink.cpp)
