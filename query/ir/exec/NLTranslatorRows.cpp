@@ -532,10 +532,6 @@ void NLTranslator::translateSortLoop(const IteratorConfig& config,
     NLSortLoopData* loopData = _program->allocFunctionData<NLSortLoopData>(state);
     loopData->setLimit(limit);
 
-    // Reserve the permutation-slice scratch so the per-step gather stays
-    // allocation-free, the same as the edge loop's indices column.
-    loopData->getIndices()->reserve(_program->getChunkSize());
-
     // Each loop variable is filled from its buffer by gathering the rows the
     // current emit step covers, in permutation order. The buffer is the read
     // side, the loop variable the write side - the NLCarriedColumn (input,
@@ -688,10 +684,6 @@ void NLTranslator::translateDistinctFilter(nl::DistinctFilter filter, NLStmtCont
     NLDistinctState* state = distinctStateFor(filter.getState());
 
     NLDistinctFilterData* data = _program->allocFunctionData<NLDistinctFilterData>(state);
-
-    // Reserve the surviving-indices scratch so the per-step gather stays
-    // allocation-free, the same as the edge and sort loops' indices column.
-    data->getIndices()->reserve(_program->getChunkSize());
 
     // One fresh output column per input, walked in step with the results the
     // downstream consumers are mapped to.

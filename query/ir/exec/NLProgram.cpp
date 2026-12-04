@@ -741,7 +741,7 @@ void NLGroupTable::emitKeys(size_t begin, size_t count) {
 
 void NLGroupTable::gatherKeys(const ColumnVector<size_t>* groups) {
     for (const KeyColumn& key : _keyColumns) {
-        key._gather(key._buffer, groups, key._output);
+        key._gather(key._buffer, groups->getRaw(), key._output);
     }
 }
 
@@ -949,7 +949,7 @@ void NLSortState::trimToTopK(size_t rowCount) {
     // column, then copy them back. Each column is independent and reads its own
     // buffer before overwriting it, so the shared kept-index list stays valid.
     for (size_t columnIndex = 0; columnIndex < _buffers.size(); columnIndex++) {
-        _gathers[columnIndex](_buffers[columnIndex], &_keptIndices, _tempBuffers[columnIndex]);
+        _gathers[columnIndex](_buffers[columnIndex], _keptIndices.getRaw(), _tempBuffers[columnIndex]);
         _buffers[columnIndex]->assign(_tempBuffers[columnIndex]);
     }
 }
