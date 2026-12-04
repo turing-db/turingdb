@@ -44,11 +44,15 @@ Station addStation(GraphWriter& writer, std::string_view crs, std::string_view n
     return Station {station, nlc};
 }
 
-NodeID addCallingPoint(GraphWriter& writer, std::initializer_list<std::string_view> labels, std::string_view service, const Station& station) {
+NodeID addCallingPoint(GraphWriter& writer, std::initializer_list<std::string_view> labels, std::string_view service, const Station& station, std::optional<int64_t> arrive) {
     const NodeID callingPoint = writer.addNode(labels);
     writer.addNodeProperty<types::String>(callingPoint, "service", std::string_view {service});
     writer.addNodeProperty<types::String>(callingPoint, "nlc", std::string_view {station.nlc});
-    writer.addEdge("ARRIVE", callingPoint, station.node);
+
+    const EdgeRecord arrival = writer.addEdge("ARRIVE", callingPoint, station.node);
+    if (arrive) {
+        writer.addEdgeProperty<types::Int64>(arrival, "time", int64_t {*arrive});
+    }
 
     return callingPoint;
 }
@@ -57,7 +61,7 @@ NodeID addCallingPoint(GraphWriter& writer, std::initializer_list<std::string_vi
 void addService(GraphWriter& writer, std::string_view day, std::string_view service, std::initializer_list<Call> calls) {
     std::optional<NodeID> previous;
     for (const Call& call : calls) {
-        const NodeID callingPoint = addCallingPoint(writer, {"MODE"}, service, *call.station);
+        const NodeID callingPoint = addCallingPoint(writer, {"MODE"}, service, *call.station, call.arrive);
 
         if (call.arrive) {
             writer.addNodeProperty<types::Int64>(callingPoint, "arrive", int64_t {*call.arrive});
@@ -77,12 +81,12 @@ void addService(GraphWriter& writer, std::string_view day, std::string_view serv
 }
 
 void addFixedLink(GraphWriter& writer, std::string_view service, const Station& from, const Station& to, int64_t start, int64_t end) {
-    const NodeID opening = addCallingPoint(writer, {"MODE", "FIXED"}, service, from);
+    const NodeID opening = addCallingPoint(writer, {"MODE", "FIXED"}, service, from, {});
     writer.addNodeProperty<types::Int64>(opening, "start", int64_t {start});
     writer.addNodeProperty<types::Int64>(opening, "end", int64_t {end});
     writer.addEdge("WED", from.node, opening);
 
-    const NodeID closing = addCallingPoint(writer, {"MODE"}, service, to);
+    const NodeID closing = addCallingPoint(writer, {"MODE"}, service, to, {});
     writer.addEdge("NEXT", opening, closing);
 }
 
@@ -193,8 +197,16 @@ void JourneyTest::expectSortedRows(std::string_view query, const ParameterMap* p
 }
 
 void JourneyTest::expectOrderedRows(std::string_view query, const Rows& expected) {
+    expectRowsInOrder(query, nullptr, expected);
+}
+
+void JourneyTest::expectOrderedRows(std::string_view query, const ParameterMap& parameters, const Rows& expected) {
+    expectRowsInOrder(query, &parameters, expected);
+}
+
+void JourneyTest::expectRowsInOrder(std::string_view query, const ParameterMap* parameters, const Rows& expected) {
     Rows actual;
-    run(query, nullptr, actual);
+    run(query, parameters, actual);
 
     std::string actualText;
     describeRows(actual, actualText);

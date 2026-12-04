@@ -21,9 +21,9 @@ namespace turing::test {
 class TuringTestEnv;
 
 // A rail timetable after a customer's ticketing graph. A service is a chain of MODE calling
-// points joined by NEXT, each ARRIVEs at its STATION, and a WED edge runs from a station to
-// each calling point boardable there. A FIXED calling point opens a link that runs between a
-// start and an end time. Times are minutes after midnight.
+// points joined by NEXT, each ARRIVEs at its STATION at its arrival time, and a WED edge runs
+// from a station to each calling point boardable there. A FIXED calling point opens a link
+// that runs between a start and an end time. Times are minutes after midnight.
 class JourneyTest : public TuringTest {
 public:
     JourneyTest();
@@ -92,6 +92,7 @@ protected:
     void expectRows(std::string_view query, const Rows& expected);
     void expectRows(std::string_view query, const db::ParameterMap& parameters, const Rows& expected);
     void expectOrderedRows(std::string_view query, const Rows& expected);
+    void expectOrderedRows(std::string_view query, const db::ParameterMap& parameters, const Rows& expected);
 
 private:
     const std::string _graphName {"timetable"};
@@ -101,6 +102,7 @@ private:
     void buildTimetable(db::Graph* graph);
     void run(std::string_view query, const db::ParameterMap* parameters, Rows& rows);
     void expectSortedRows(std::string_view query, const db::ParameterMap* parameters, const Rows& expected);
+    void expectRowsInOrder(std::string_view query, const db::ParameterMap* parameters, const Rows& expected);
 };
 
 }
