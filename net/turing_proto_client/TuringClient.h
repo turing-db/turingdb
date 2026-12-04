@@ -22,7 +22,6 @@ namespace db {
 
 class LocalMemory;
 class ParameterMap;
-class DataframeManager;
 
 }
 

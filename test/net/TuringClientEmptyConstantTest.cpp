@@ -74,10 +74,10 @@ protected:
             result._rowCount += dataframe->getLogicalRowCount();
             result._columns.clear();
 
-            for (const NamedColumn* namedColumn : dataframe->cols()) {
-                const Column* column = namedColumn->getColumn();
+            for (const NamedColumn& namedColumn : dataframe->cols()) {
+                const Column* column = namedColumn.getColumn();
                 result._columns.push_back(ReceivedColumn {
-                    ._name = std::string(namedColumn->getName()),
+                    ._name = namedColumn.getName(),
                     ._kind = column->getKind(),
                 });
             }

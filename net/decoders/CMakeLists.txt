@@ -5,7 +5,6 @@ add_library(turing_db_decoders_s STATIC
 	ParameterMapValueStore.cpp
 	TuringProtoParameterReader.cpp
 	TuringSink.cpp
-	TuringSinkColumnContainer.cpp
 	TuringValueStore.cpp)
 
 target_include_directories(turing_db_decoders_s

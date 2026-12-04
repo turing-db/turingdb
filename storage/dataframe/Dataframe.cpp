@@ -3,13 +3,7 @@
 #include <algorithm>
 #include <sstream>
 
-#include "NamedColumn.h"
 #include "columns/Column.h"
-#include "columns/ColumnConst.h"
-#include "columns/ColumnVector.h"
-
-#include "FatalException.h"
-#include "columns/ContainerKind.h"
 
 using namespace db;
 
@@ -18,16 +12,15 @@ Dataframe::Dataframe() = default;
 Dataframe::~Dataframe() = default;
 
 void Dataframe::clear() {
-    for (const NamedColumn* ncols : _cols) {
-        ncols->getColumn()->clear();
+    for (const NamedColumn& column : _columns) {
+        column.getColumn()->clear();
     }
 
     _declaredRowCount.reset();
 }
 
-void Dataframe::addColumn(NamedColumn* column) {
-    _cols.push_back(column);
-    _tagToColumnMap.insert(column->getTag().getValue(), column);
+void Dataframe::addColumn(Column* column, std::string_view name) {
+    _columns.emplace_back(column, name);
 }
 
 size_t Dataframe::getLogicalRowCount() const {
@@ -36,63 +29,27 @@ size_t Dataframe::getLogicalRowCount() const {
     }
 
     size_t maxSize = 0;
-    for (const NamedColumn* ncol : _cols) {
-        const Column* col = ncol->getColumn();
-        maxSize = std::max(maxSize, col->size());
+    for (const NamedColumn& column : _columns) {
+        maxSize = std::max(maxSize, column.getColumn()->size());
     }
     return maxSize;
 }
 
-bool Dataframe::isRectangular() const {
-    constexpr ContainerKind::Code colConstKind =
-        ColumnKind::extractContainerKind(ColumnConst<int>::staticKind());
-
-    std::optional<size_t> expectedRowCount(std::nullopt);
-
-    for (const NamedColumn* ncol : _cols) {
-        bioassert(ncol && ncol->getColumn(),
-                  "Attempted to check shape of dataframe with null column.");
-
-        const Column* col = ncol->getColumn();
-        const ContainerKind::Code containerKind = col->getContainerKind();
-
-        // ColumnConst can be any size, ignore it
-        if (containerKind == colConstKind) {
-            continue;
-        }
-
-        // All other columns must be the same size
-        const size_t actualSize = col->size();
-        // If we haven't encountered a non-ColumnConst yet, set the expected row
-        // count to be the size of this column
-        if (!expectedRowCount.has_value()) {
-            expectedRowCount = actualSize;
-        }
-        // All sized columns should be the same size as the expected size
-        if (actualSize != expectedRowCount) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
 void Dataframe::dump(std::ostream& out) const {
-    if (_cols.empty()) {
+    if (_columns.empty()) {
         return;
     }
 
-    std::vector<std::ostringstream> colStreams(_cols.size());
-    for (size_t i = 0; i < _cols.size(); ++i) {
-        const NamedColumn* col = _cols[i];
-        col->getColumn()->dump(colStreams[i]);
+    std::vector<std::ostringstream> columnStreams(_columns.size());
+    for (size_t i = 0; i < _columns.size(); ++i) {
+        _columns[i].getColumn()->dump(columnStreams[i]);
     }
 
-    std::vector<std::vector<std::string>> colLines;
-    colLines.reserve(_cols.size());
+    std::vector<std::vector<std::string>> columnLines;
+    columnLines.reserve(_columns.size());
     size_t maxLines = 0;
 
-    for (auto& ss : colStreams) {
+    for (auto& ss : columnStreams) {
         std::vector<std::string> lines;
         std::string line;
         std::istringstream in(ss.str());
@@ -100,18 +57,18 @@ void Dataframe::dump(std::ostream& out) const {
             lines.push_back(line);
         }
         maxLines = std::max(maxLines, lines.size());
-        colLines.push_back(std::move(lines));
+        columnLines.push_back(std::move(lines));
     }
 
-    for (const NamedColumn* col : _cols) {
-        out << "Column $" << col->getTag().getValue() << '[' << col->getName() << ']'
+    for (size_t i = 0; i < _columns.size(); ++i) {
+        out << "Column $" << i << '[' << _columns[i].getName() << ']'
             << "\t";
     }
     out << '\n';
 
     for (size_t row = 0; row < maxLines; ++row) {
-        for (size_t c = 0; c < _cols.size(); ++c) {
-            const auto& lines = colLines[c];
+        for (size_t columnIndex = 0; columnIndex < _columns.size(); ++columnIndex) {
+            const auto& lines = columnLines[columnIndex];
             if (row < lines.size()) {
                 out << lines[row];
             } else {
@@ -121,42 +78,4 @@ void Dataframe::dump(std::ostream& out) const {
         }
         out << "\n";
     }
-}
-
-void Dataframe::copyFromLine(const Dataframe* other, size_t startRow, size_t rowCount) {
-    const NamedColumns& otherColumns = other->cols();
-    const size_t copySize = std::min(_cols.size(), otherColumns.size());
-    for (size_t i = 0; i < copySize; i++) {
-        Column* otherColumn = otherColumns[i]->getColumn();
-        Column* column = _cols[i]->getColumn();
-        column->assignFromLine(otherColumn, startRow, rowCount);
-    }
-}
-
-void Dataframe::copyFrom(const Dataframe* other) {
-    const NamedColumns& otherColumns = other->cols();
-    const size_t copySize = std::min(_cols.size(), otherColumns.size());
-    for (size_t i = 0; i < copySize; i++) {
-        Column* otherColumn = otherColumns[i]->getColumn();
-        Column* column = _cols[i]->getColumn();
-        column->assign(otherColumn);
-    }
-}
-
-bool Dataframe::hasSameShape(const Dataframe* other) const {
-    const size_t colCount = _cols.size();
-    if (colCount != other->size()) {
-        return false;
-    }
-
-    const auto& otherCols = other->cols();
-    for (size_t i = 0; i < colCount; i++) {
-        const Column* col = _cols[i]->getColumn();
-        const Column* otherCol = otherCols[i]->getColumn();
-        if (col->getKind() != otherCol->getKind()) {
-            return false;
-        }
-    }
-
-    return true;
 }

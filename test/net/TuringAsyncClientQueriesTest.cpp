@@ -24,12 +24,12 @@ std::string makeQuery(std::string_view prefix, size_t rowCount) {
 }
 
 void appendStrings(const Dataframe* dataframe, std::vector<std::string_view>& strings) {
-    const Dataframe::NamedColumns& columns = dataframe->cols();
+    const std::span<const NamedColumn> columns = dataframe->cols();
     ASSERT_EQ(columns.size(), 1u);
 
-    const NamedColumn* column = columns.front();
-    const ColumnVector<std::string_view>* plainStrings = column->as<ColumnVector<std::string_view>>();
-    const ColumnOptVector<std::string_view>* nullableStrings = column->as<ColumnOptVector<std::string_view>>();
+    const NamedColumn& column = columns.front();
+    const ColumnVector<std::string_view>* plainStrings = column.as<ColumnVector<std::string_view>>();
+    const ColumnOptVector<std::string_view>* nullableStrings = column.as<ColumnOptVector<std::string_view>>();
 
     if (plainStrings != nullptr) {
         strings.insert(strings.end(), plainStrings->begin(), plainStrings->end());
