@@ -863,6 +863,51 @@ void NLGroupAggregateState::reset() {
     _aggregates.clear();
 }
 
+NLCollectedGroups::NLCollectedGroups() {
+}
+
+NLCollectedGroups::~NLCollectedGroups() {
+}
+
+void NLCollectedGroups::sort(size_t groupCount, size_t valueCount) {
+    const bool holdsTheseGroups = _keyless || _groupStarts.size() == groupCount + 1;
+    if (_sorted && holdsTheseGroups) {
+        return;
+    }
+
+    _sorted = true;
+    _valueCount = valueCount;
+
+    if (_keyless) {
+        return;
+    }
+
+    _groupStarts.assign(groupCount + 1, 0);
+    for (const size_t group : _valueGroups) {
+        _groupStarts[group]++;
+    }
+
+    std::exclusive_scan(_groupStarts.begin(), _groupStarts.end(), _groupStarts.begin(), size_t {0});
+
+    // A group's start is its cursor while its positions are placed, so it ends at the next
+    // group's start; shifting the starts right puts them back
+    _positions.resize(_valueGroups.size());
+    for (size_t position = 0; position < _valueGroups.size(); position++) {
+        _positions[_groupStarts[_valueGroups[position]]++] = position;
+    }
+
+    std::shift_right(_groupStarts.begin(), _groupStarts.end(), 1);
+    _groupStarts[0] = 0;
+}
+
+void NLCollectedGroups::clear() {
+    _valueGroups.clear();
+    _groupStarts.clear();
+    _positions.clear();
+    _valueCount = 0;
+    _sorted = false;
+}
+
 NLCollectState::ValueColumn& NLCollectState::unwoundColumn() {
     if (_valueColumns.size() != 1) {
         throw IRException("nl.unwind_collect must drain an accumulator holding a single collected column");
@@ -884,8 +929,7 @@ void NLCollectState::reset() {
         if (value._distinct) {
             value._distinct->clear();
         }
-        value._groupPositions.clear();
-        value._groupPositions.resize(groupCount);
+        value._groups.clear();
     }
 
     _listBuffer.clear();

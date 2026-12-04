@@ -135,6 +135,18 @@ void expectedCollect(size_t size,
     }
 }
 
+// A value appended before the fold sits in group GROUP_COUNT, outside the compared groups
+void positionsOfGroups(NLCollectedGroups& valueGroups, size_t valueCount, std::vector<std::vector<size_t>>& positions) {
+    valueGroups.sort(GROUP_COUNT + 1, valueCount);
+
+    positions.assign(GROUP_COUNT, {});
+    for (size_t group = 0; group < GROUP_COUNT; group++) {
+        for (size_t index = 0; index < valueGroups.getValueCount(group); index++) {
+            positions[group].push_back(valueGroups.getPosition(group, index));
+        }
+    }
+}
+
 void rowRanges(size_t size, std::vector<RowRange>& ranges) {
     ranges = {RowRange {0, size}, RowRange {1, size - 1}, RowRange {62, std::min(size, size_t {66})}, RowRange {size - 1, size}};
 }
@@ -315,7 +327,7 @@ TEST_F(NullableKeyReaderTest, collectsPresentValuesUnderTheirGroups) {
 
         std::vector<size_t> groups(size);
         for (size_t row = 0; row < size; row++) {
-            groups[row] = row % 3;
+            groups[row] = row % GROUP_COUNT;
         }
 
         for (const std::set<size_t>& nullRows : shapes) {
@@ -324,13 +336,17 @@ TEST_F(NullableKeyReaderTest, collectsPresentValuesUnderTheirGroups) {
 
             ColumnVector<int64_t> collected;
             collected.push_back(-1);
-            std::vector<std::vector<size_t>> groupPositions(3);
+            NLCollectedGroups valueGroups;
+            valueGroups.addValue(GROUP_COUNT);
             NLValueStore store;
 
-            fold(&collected, &input, groups, groupPositions, nullptr, store);
+            fold(&collected, &input, groups, valueGroups, nullptr, store);
+
+            std::vector<std::vector<size_t>> groupPositions;
+            positionsOfGroups(valueGroups, collected.size(), groupPositions);
 
             std::vector<int64_t> expectedValues {-1};
-            std::vector<std::vector<size_t>> expectedPositions(3);
+            std::vector<std::vector<size_t>> expectedPositions(GROUP_COUNT);
             for (size_t row = 0; row < size; row++) {
                 if (!nullRows.contains(row)) {
                     expectedPositions[groups[row]].push_back(expectedValues.size());
@@ -369,10 +385,14 @@ TEST_F(NullableKeyReaderTest, collectsDistinctValuesUnderTheirGroups) {
 
             ColumnVector<int64_t> collected;
             collected.push_back(-1);
-            std::vector<std::vector<size_t>> groupPositions(GROUP_COUNT);
+            NLCollectedGroups valueGroups;
+            valueGroups.addValue(GROUP_COUNT);
             NLValueStore store;
 
-            fold(&collected, &input, groups, groupPositions, &distinct, store);
+            fold(&collected, &input, groups, valueGroups, &distinct, store);
+
+            std::vector<std::vector<size_t>> groupPositions;
+            positionsOfGroups(valueGroups, collected.size(), groupPositions);
 
             std::vector<int64_t> expectedValues;
             std::vector<std::vector<size_t>> expectedPositions;
@@ -416,10 +436,13 @@ TEST_F(NullableKeyReaderTest, collectsPresentListsUnderTheirGroups) {
                 distinct.assign(&groupColumn, &input);
 
                 ColumnVector<ListView> collected;
-                std::vector<std::vector<size_t>> groupPositions(GROUP_COUNT);
+                NLCollectedGroups valueGroups;
                 NLValueStore store;
 
-                folds[isDistinct ? 1 : 0](&collected, &input, groups, groupPositions, &distinct, store);
+                folds[isDistinct ? 1 : 0](&collected, &input, groups, valueGroups, &distinct, store);
+
+                std::vector<std::vector<size_t>> groupPositions;
+                positionsOfGroups(valueGroups, collected.size(), groupPositions);
 
                 std::vector<int64_t> expectedValues;
                 std::vector<std::vector<size_t>> expectedPositions;
