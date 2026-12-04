@@ -907,6 +907,14 @@ void NLCollectedGroups::sort(size_t groupCount, size_t valueCount) {
     _groupStarts[0] = 0;
 }
 
+void NLCollectedGroups::copyPositions(size_t group, size_t firstIndex, size_t count, size_t* output) const {
+    if (_keyless) {
+        std::iota(output, output + count, firstIndex);
+    } else {
+        std::copy_n(_positions.begin() + _groupStarts[group] + firstIndex, count, output);
+    }
+}
+
 void NLCollectedGroups::clear() {
     _valueGroups.clear();
     _groupStarts.clear();
