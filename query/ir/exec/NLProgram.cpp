@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <limits>
 #include <numeric>
+#include <ranges>
 
 #include "NLExecutionContext.h"
 #include "NLRuntimeProperty.h"
@@ -941,7 +943,7 @@ bool NLSortState::rowLess(size_t leftRow, size_t rightRow) const {
     return false;
 }
 
-void NLSortState::trimIfNeeded() {
+void NLSortState::trimIfNeeded(size_t firstNewRow) {
     if (!_bounded || _buffers.empty()) {
         return;
     }
@@ -954,11 +956,35 @@ void NLSortState::trimIfNeeded() {
     const size_t rowCount = _buffers.front()->size();
     const size_t maxSize = std::numeric_limits<size_t>::max();
     const size_t trimThreshold = _topK > maxSize / 2 ? maxSize : 2 * _topK;
-    if (rowCount <= trimThreshold) {
-        return;
+    const bool trims = rowCount > trimThreshold;
+
+    if (trims) {
+        trimToTopK(rowCount);
     }
 
-    trimToTopK(rowCount);
+    ownAppendedRows(firstNewRow, trims);
+}
+
+// The rows this step appended hold views into the buffers of the step that built them: the
+// ones still held are copied into the store before that step runs again
+void NLSortState::ownAppendedRows(size_t firstNewRow, bool trimmed) {
+    _appendedRows.clear();
+
+    if (trimmed) {
+        const std::vector<size_t>& kept = _keptIndices.getRaw();
+        std::ranges::copy_if(std::views::iota(size_t {0}, kept.size()),
+                             std::back_inserter(_appendedRows),
+                             [&kept, firstNewRow](size_t position) { return kept[position] >= firstNewRow; });
+    } else {
+        _appendedRows.resize(getRowCount() - firstNewRow);
+        std::iota(_appendedRows.begin(), _appendedRows.end(), firstNewRow);
+    }
+
+    for (size_t columnIndex = 0; columnIndex < _buffers.size(); columnIndex++) {
+        if (const NLReownRowsFunction reownRows = _reownRows[columnIndex]) {
+            reownRows(_buffers[columnIndex], _appendedRows, _values);
+        }
+    }
 }
 
 void NLSortState::trimToTopK(size_t rowCount) {

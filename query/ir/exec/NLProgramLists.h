@@ -31,11 +31,6 @@ namespace db {
 // empty one. One per source column shape, selected during translation.
 using NLCellAbsentFunction = bool (*)(const Column* source, size_t row);
 
-// Copy every view a column holds - or only those of @param rows - into @param values, so
-// the store they were copied into before can be emptied
-using NLReownFunction = void (*)(Column* column, NLValueStore& values);
-using NLReownRowsFunction = void (*)(Column* column, const std::vector<size_t>& rows, NLValueStore& values);
-
 // Row-wise list build (nl.make_list): row r of the result is the list of row r of every
 // element column, written into the query's list buffer as one contiguous run. Every
 // element column carries rows and they are row-aligned, so the first of them gives the

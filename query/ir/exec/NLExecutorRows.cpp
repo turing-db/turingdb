@@ -215,17 +215,19 @@ void NLExecutor::runSortReset(NLExecutionContext* context, NLFunctionData* data)
 
 void NLExecutor::runSortCollect(NLExecutionContext* context, NLFunctionData* data) {
     const NLSortCollectData* collect = static_cast<NLSortCollectData*>(data);
+    NLSortState* state = collect->getState();
+    const size_t firstNewRow = state->getRowCount();
 
     // Append this step's chunk of every column onto its buffer's tail; the
     // columns are taken together so the buffers stay row-aligned.
     for (const NLSortCollectData::Append& append : collect->appends()) {
-        appendCollectedChunk(append, collect->getState()->values());
+        appendCollectedChunk(append, state->values());
     }
 
     // For a bounded (top-K) accumulator, drop all but the best k once the buffers
     // have grown past the bound, so memory stays O(k) rather than O(rows). A
     // no-op for an unbounded sort.
-    collect->getState()->trimIfNeeded();
+    state->trimIfNeeded(firstNewRow);
 }
 
 void NLExecutor::runSortLoop(NLExecutionContext* context, NLFunctionData* data) {
