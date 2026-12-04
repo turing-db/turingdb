@@ -209,16 +209,24 @@ public:
         }
 
         ElementType own(NLValueStore& store, const ElementType& view) {
-            static_assert(std::is_trivially_copyable_v<ElementType>);
+            if constexpr (!NLViewElement<ElementType>) {
+                return view;
+            } else {
+                static_assert(std::is_trivially_copyable_v<ElementType>);
 
-            const bool repeats = _owned && std::memcmp(&_source, &view, sizeof(ElementType)) == 0;
-            if (!repeats) {
-                _source = view;
-                _copy = store.ownElement(view);
-                _owned = true;
+                const bool repeats = _owned && std::memcmp(&_source, &view, sizeof(ElementType)) == 0;
+                if (!repeats) {
+                    const bool takesLastCopy = _continues && !_owned && viewSameValue(_copy, view);
+                    if (!takesLastCopy) {
+                        _copy = store.ownElement(view);
+                    }
+
+                    _source = view;
+                    _owned = true;
+                }
+
+                return _copy;
             }
-
-            return _copy;
         }
 
     private:

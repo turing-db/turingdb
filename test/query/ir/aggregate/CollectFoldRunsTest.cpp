@@ -109,6 +109,42 @@ TEST(CollectFoldRunsTest, collectsTheStringsOfPresentRowsIntoTheStore) {
     }
 }
 
+TEST(CollectFoldRunsTest, sharesTheCopyOfAViewConsecutiveRowsRepeatWithinAChunk) {
+    const NLCollectFoldFunction fold = NLExecutor::selectCollectFold(NLChunkKind::String);
+    std::vector<size_t> groups;
+    groupsOfRows(groups);
+    groups.resize(4);
+
+    std::string first = "a first value longer than any small-string buffer";
+    const std::string second = "a second value longer than any small-string buffer";
+
+    ColumnOptVector<std::string_view> input;
+    input.push_back(first);
+    input.push_back(first);
+    input.push_back(second);
+    input.push_back(first);
+
+    ColumnVector<std::string_view> collected;
+    NLCollectedGroups valueGroups;
+    NLValueStore store;
+
+    fold(&collected, &input, groups, valueGroups, nullptr, store);
+
+    first.assign(first.size(), '#');
+    fold(&collected, &input, groups, valueGroups, nullptr, store);
+
+    const std::vector<std::string_view>& values = collected.getRaw();
+    ASSERT_EQ(values.size(), 8u);
+    EXPECT_EQ(values[0].data(), values[1].data());
+    EXPECT_EQ(values[0], "a first value longer than any small-string buffer");
+    EXPECT_EQ(values[2], second);
+    EXPECT_EQ(values[3], "a first value longer than any small-string buffer");
+    EXPECT_EQ(values[4], std::string(first.size(), '#'));
+    EXPECT_EQ(values[4].data(), values[5].data());
+    EXPECT_EQ(values[6], second);
+    EXPECT_EQ(values[7], std::string(first.size(), '#'));
+}
+
 TEST(CollectFoldRunsTest, collectsEveryListOfAChunkIntoTheStore) {
     NLCollectFoldFunction fold = nullptr;
     NLCollectListEmitFunction listEmit = nullptr;
