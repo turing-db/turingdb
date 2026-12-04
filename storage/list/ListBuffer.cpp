@@ -14,15 +14,6 @@
 
 using namespace db;
 
-namespace {
-
-size_t elementValueSize(const CellView element) {
-    const CellTagDispatcher dispatch {element.getTag()};
-    return dispatch.execute([]<typename T>(auto&&) { return sizeof(T); }, element);
-}
-
-}
-
 template <size_t N>
 ListView ListBuffer<N>::insert(std::span<const ListItemVariant> elements) {
     // For each element, calculate the bytes taken by the tag + the raw bytes of the type

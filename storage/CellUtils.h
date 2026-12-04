@@ -83,6 +83,12 @@ struct CellTagDispatcher {
         throw FatalException("Unknown CellTag.");
     }
 };
+
+/// The bytes the value of @param element takes after its tag
+inline size_t elementValueSize(const CellView element) {
+    const CellTagDispatcher dispatch {element.getTag()};
+    return dispatch.execute([]<typename T>(auto&&) { return sizeof(T); }, element);
+}
     
 /// Helpers to convert types to tags
 template <typename T>
