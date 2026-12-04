@@ -406,8 +406,6 @@ public:
         _columns.push_back(column);
     }
 
-    ColumnVector<size_t>* getIndices() { return &_indices; }
-
     NLLimitState* getLimit() const { return _limit; }
     void setLimit(NLLimitState* limit) { _limit = limit; }
 
@@ -418,7 +416,6 @@ private:
     NLSortState* _state {nullptr};
     NLLimitState* _limit {nullptr};
     std::vector<NLCarriedColumn> _columns;
-    ColumnVector<size_t> _indices;
     NLStmtContainer _stmts;
 };
 
@@ -486,15 +483,10 @@ public:
         _keyColumns.push_back(column._input);
     }
 
-    ColumnVector<size_t>* getIndices() { return &_indices; }
-
 private:
     NLDistinctState* _state {nullptr};
     std::vector<FilterColumn> _columns;
     std::vector<const Column*> _keyColumns;
-
-    // Scratch for this step's surviving row indices, fed to the per-column gather
-    ColumnVector<size_t> _indices;
 };
 
 class NLFilterData : public NLFunctionData {

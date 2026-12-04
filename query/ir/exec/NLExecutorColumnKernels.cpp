@@ -19,20 +19,19 @@ namespace {
 
 template <typename Element>
 void gatherOptColumn(const Column* input,
-                     const ColumnVector<size_t>* indices,
+                     std::span<const size_t> indices,
                      Column* output) {
     const ColumnOptVector<Element>* typedInput = static_cast<const ColumnOptVector<Element>*>(input);
     ColumnOptVector<Element>* typedOutput = static_cast<ColumnOptVector<Element>*>(output);
 
-    const std::vector<size_t>& indicesRaw = indices->getRaw();
-    const size_t rowCount = indicesRaw.size();
+    const size_t rowCount = indices.size();
     const std::vector<Element>& inputValues = typedInput->getValues();
 
     resetForRowWrites(typedOutput, rowCount);
     std::vector<Element>& outputValues = typedOutput->getValues();
 
     for (size_t row = 0; row < rowCount; row++) {
-        outputValues[row] = inputValues[indicesRaw[row]];
+        outputValues[row] = inputValues[indices[row]];
     }
 
     if (typedInput->getNullCount() == 0) {
@@ -40,7 +39,7 @@ void gatherOptColumn(const Column* input,
     }
 
     for (size_t row = 0; row < rowCount; row++) {
-        if (!typedInput->isValid(indicesRaw[row])) {
+        if (!typedInput->isValid(indices[row])) {
             typedOutput->setNull(row);
         }
     }
@@ -200,8 +199,8 @@ void copyRangeConstColumn(const Column* input, size_t inputOffset, size_t rowCou
     output->assignFromLine(input, inputOffset, rowCount);
 }
 
-void gatherConstColumn(const Column* input, const ColumnVector<size_t>* indices, Column* output) {
-    output->assignFromLine(input, 0, indices->size());
+void gatherConstColumn(const Column* input, std::span<const size_t> indices, Column* output) {
+    output->assignFromLine(input, 0, indices.size());
 }
 
 // Append every row of an input chunk onto the tail of a growing buffer of the

@@ -535,7 +535,7 @@ void gatherProcedureCarriedColumns(NLProcedureLoopData* loopData) {
 
     for (const NLCarriedColumn& carriedColumn : loopData->carriedColumns()) {
         const NLGatherFunction gather = carriedColumn.getGatherFunc();
-        gather(carriedColumn.getInput(), indices, carriedColumn.getOutput());
+        gather(carriedColumn.getInput(), indices->getRaw(), carriedColumn.getOutput());
     }
 }
 
@@ -860,7 +860,7 @@ void NLExecutor::runUnwindLoop(NLExecutionContext* context, NLFunctionData* data
 
         for (const NLCarriedColumn& carriedColumn : loopData->carriedColumns()) {
             const auto gatherFunc = carriedColumn.getGatherFunc();
-            gatherFunc(carriedColumn.getInput(), rows, carriedColumn.getOutput());
+            gatherFunc(carriedColumn.getInput(), rows->getRaw(), carriedColumn.getOutput());
         }
 
         runBody(context, loopBody);
@@ -896,7 +896,7 @@ void NLExecutor::runUnwindRangeLoop(NLExecutionContext* context, NLFunctionData*
 
         for (const NLCarriedColumn& carriedColumn : loopData->carriedColumns()) {
             const auto gatherFunc = carriedColumn.getGatherFunc();
-            gatherFunc(carriedColumn.getInput(), rows, carriedColumn.getOutput());
+            gatherFunc(carriedColumn.getInput(), rows->getRaw(), carriedColumn.getOutput());
         }
 
         runBody(context, loopBody);
@@ -951,7 +951,7 @@ void NLExecutor::runUnwindComputedLoop(NLExecutionContext* context, NLFunctionDa
 
         for (const NLCarriedColumn& argument : loopData->sourceArguments()) {
             const auto gatherFunc = argument.getGatherFunc();
-            gatherFunc(argument.getInput(), runRows, argument.getOutput());
+            gatherFunc(argument.getInput(), runRows->getRaw(), argument.getOutput());
         }
 
         runBody(context, sourceStmts);
@@ -967,7 +967,7 @@ void NLExecutor::runUnwindComputedLoop(NLExecutionContext* context, NLFunctionDa
                 elementEmit(source, rows, positions, loopData->getElementOutput());
             } else if (elementCell) {
                 const auto gatherFunc = elementCell->getGatherFunc();
-                gatherFunc(elementCell->getInput(), rows, elementCell->getOutput());
+                gatherFunc(elementCell->getInput(), rows->getRaw(), elementCell->getOutput());
             }
 
             std::ranges::transform(rowsRaw, rowsRaw.begin(), [runStart](size_t row) {
@@ -976,7 +976,7 @@ void NLExecutor::runUnwindComputedLoop(NLExecutionContext* context, NLFunctionDa
 
             for (const NLCarriedColumn& carriedColumn : loopData->carriedColumns()) {
                 const auto gatherFunc = carriedColumn.getGatherFunc();
-                gatherFunc(carriedColumn.getInput(), rows, carriedColumn.getOutput());
+                gatherFunc(carriedColumn.getInput(), rows->getRaw(), carriedColumn.getOutput());
             }
 
             runBody(context, loopBody);

@@ -57,13 +57,13 @@ void runEdgeLoopSteps(NLExecutionContext* context,
 
         // Column many not have been allocated (=nullptr) if its var wasn't used
         if (gatheredNodeIDs) {
-            gatherColumn<NodeID>(loopData->getInput(), indices, gatheredNodeIDs);
+            gatherColumn<NodeID>(loopData->getInput(), indices->getRaw(), gatheredNodeIDs);
         }
 
         // Transform all the columns in the carried set according to indices
         for (const NLCarriedColumn& carriedColumn : loopData->carriedColumns()) {
             const auto gatherFunc = carriedColumn.getGatherFunc();
-            gatherFunc(carriedColumn.getInput(), indices, carriedColumn.getOutput());
+            gatherFunc(carriedColumn.getInput(), indices->getRaw(), carriedColumn.getOutput());
         }
 
         runBody(context, loopBody);

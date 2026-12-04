@@ -120,7 +120,7 @@ void runElementBody(NLExecutionContext* context, NLElementBodyData* data, NLElem
 
         for (const NLCarriedColumn& carriedColumn : data->carriedColumns()) {
             const auto gatherFunc = carriedColumn.getGatherFunc();
-            gatherFunc(carriedColumn.getInput(), rows, carriedColumn.getOutput());
+            gatherFunc(carriedColumn.getInput(), rows->getRaw(), carriedColumn.getOutput());
         }
 
         runBody(context, body);
@@ -200,7 +200,7 @@ void foldElements(NLExecutionContext* context, NLFoldData* fold, TestStep testSt
 
             for (const NLCarriedColumn& carriedColumn : fold->carriedColumns()) {
                 const auto gatherFunc = carriedColumn.getGatherFunc();
-                gatherFunc(carriedColumn.getInput(), fold->getRows(), carriedColumn.getOutput());
+                gatherFunc(carriedColumn.getInput(), fold->getRows()->getRaw(), carriedColumn.getOutput());
             }
 
             runBody(context, body);
@@ -395,7 +395,7 @@ void NLExecutor::runAllReduce(NLExecutionContext* context, NLFunctionData* data)
     unknownRows.assign(sourceRows, false);
 
     foldElements(context, allReduce, [&](std::vector<size_t>& endedRows) {
-        accumulatorGather(accumulator, rows, testedAccumulator);
+        accumulatorGather(accumulator, rows->getRaw(), testedAccumulator);
         runBody(context, predicate);
 
         const std::vector<size_t>& rowsRaw = rows->getRaw();

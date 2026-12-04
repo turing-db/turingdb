@@ -380,7 +380,7 @@ public:
             std::copy_n(candidateNodes.begin() + begin, count, ends->begin());
 
             for (const NLHopImport& import : imports) {
-                import._gather(import._source, &_seedRows, import._chunk);
+                import._gather(import._source, _seedRows.getRaw(), import._chunk);
             }
 
             runBody(_context, stmts);

@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <optional>
+#include <span>
 
 #include "NLStepBuffers.h"
 #include "columns/ColumnVector.h"
@@ -13,7 +14,7 @@ namespace db {
 // Type of handles per column type that writes the input rows selected
 // by the indices column into output
 using NLGatherFunction = void (*)(const Column* input,
-                                  const ColumnVector<size_t>* indices,
+                                  std::span<const size_t> indices,
                                   Column* output);
 
 // A cross product pairs every outer row with every inner row, so the pair at

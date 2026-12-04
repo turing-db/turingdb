@@ -130,8 +130,7 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
 
     const NLStmtContainer* loopBody = loopData->getStmts();
     const size_t chunkSize = context->getChunkSize();
-    ColumnVector<size_t>* indices = loopData->getIndices();
-    std::vector<size_t>& indicesRaw = indices->getRaw();
+    std::vector<size_t>& indicesRaw = loopData->getIndices()->getRaw();
 
     const NLLimitState* limit = loopData->getLimit();
     const auto budgetLeft = [&]() { return !limit || limit->getRemaining() > 0; };
@@ -147,7 +146,7 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
         std::iota(indicesRaw.begin(), indicesRaw.end(), offset);
 
         for (const NLOptionalDrainLoopData::DrainColumn& column : loopData->columns()) {
-            column._gather(column._buffer, indices, column._output);
+            column._gather(column._buffer, indicesRaw, column._output);
         }
 
         runBody(context, loopBody);
@@ -159,8 +158,7 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
     const size_t missedRows = missedRaw.size();
     for (size_t offset = 0; offset < missedRows && budgetLeft(); offset += chunkSize) {
         const size_t stepRows = std::min(chunkSize, missedRows - offset);
-
-        indicesRaw.assign(missedRaw.begin() + offset, missedRaw.begin() + offset + stepRows);
+        const std::span<const size_t> indices = std::span<const size_t> {missedRaw}.subspan(offset, stepRows);
 
         for (const NLOptionalDrainLoopData::DrainColumn& column : loopData->columns()) {
             if (column._input) {

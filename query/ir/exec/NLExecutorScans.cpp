@@ -772,7 +772,7 @@ void NLExecutor::runFetchNodes(NLExecutionContext* context, NLFunctionData* data
     fetch->getFetch()(fetch->getIDs(), context, indices, nodes);
 
     for (const NLFilterData::FilterColumn& column : fetch->getColumns()) {
-        column._gather(column._input, indices, column._output);
+        column._gather(column._input, indices->getRaw(), column._output);
     }
 }
 
@@ -785,7 +785,7 @@ void NLExecutor::runFetchEdges(NLExecutionContext* context, NLFunctionData* data
     fetch->getFetch()(context, fetch);
 
     for (const NLFilterData::FilterColumn& column : fetch->getColumns()) {
-        column._gather(column._input, indices, column._output);
+        column._gather(column._input, indices->getRaw(), column._output);
     }
 }
 

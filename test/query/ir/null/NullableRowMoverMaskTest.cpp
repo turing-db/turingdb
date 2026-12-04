@@ -110,7 +110,7 @@ TEST_F(NullableRowMoverMaskTest, gather) {
         Int64Column input;
         fillColumn(input, ROW_COUNT, nullRows);
 
-        gather(&input, &indices, &output);
+        gather(&input, indices.getRaw(), &output);
 
         Rows expected;
         for (const size_t index : indices.getRaw()) {

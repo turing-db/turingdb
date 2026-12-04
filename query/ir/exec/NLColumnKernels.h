@@ -1,5 +1,7 @@
 #pragma once
 
+#include <span>
+
 #include "columns/ColumnOptVector.h"
 #include "columns/ColumnVector.h"
 #include "columns/ColumnOperand.h"
@@ -23,18 +25,17 @@ void resetForRowWrites(ColumnOptVector<T>* column, size_t size) {
 // Gather rows of a carried column by applying indices
 template <typename ElementType>
 void gatherColumn(const Column* input,
-                  const ColumnVector<size_t>* indices,
+                  std::span<const size_t> indices,
                   Column* output) {
     const ColumnVector<ElementType>* typedInput = static_cast<const ColumnVector<ElementType>*>(input);
     ColumnVector<ElementType>* typedOutput = static_cast<ColumnVector<ElementType>*>(output);
 
-    typedOutput->resize(indices->size());
-    const auto& indicesRaw = indices->getRaw();
+    typedOutput->resize(indices.size());
     auto& typedInputRaw = typedInput->getRaw();
     auto& typedOutputRaw = typedOutput->getRaw();
 
-    for (size_t row = 0; row < indicesRaw.size(); row++) {
-        typedOutputRaw[row] = typedInputRaw[indicesRaw[row]];
+    for (size_t row = 0; row < indices.size(); row++) {
+        typedOutputRaw[row] = typedInputRaw[indices[row]];
     }
 }
 
