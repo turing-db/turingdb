@@ -453,14 +453,14 @@ void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionDat
     std::vector<uint64_t>& hashes = *probe->getHashScratch();
     hashKeys(key, hashes);
 
-    ColumnVector<size_t>* probeIndices = probe->getProbeIndices();
-    ColumnVector<size_t>* buildIndices = probe->getBuildIndices();
-    std::vector<size_t>& probeRaw = probeIndices->getRaw();
-    std::vector<size_t>& buildRaw = buildIndices->getRaw();
-
     const size_t chunkSize = context->getChunkSize();
     const NLLimitState* limit = probe->getLimit();
     const NLStmtContainer* loopBody = probe->getStmts();
+
+    std::vector<size_t>& probeRaw = probe->getProbeIndices()->getRaw();
+    std::vector<size_t>& buildRaw = probe->getBuildIndices()->getRaw();
+    probeRaw.resize(chunkSize);
+    buildRaw.resize(chunkSize);
 
     // Walk the pairs a chunk at a time, holding the probe row reached and the next row of
     // its group to pair, so a step can start and end partway through one row's matches.
@@ -476,11 +476,9 @@ void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionDat
         }
 
         const size_t stepBudget = std::min(chunkSize, remaining);
+        size_t pairCount = 0;
 
-        probeRaw.clear();
-        buildRaw.clear();
-
-        while (probeRow < rowCount && probeRaw.size() < stepBudget) {
+        while (probeRow < rowCount && pairCount < stepBudget) {
             if (!inGroup) {
                 if (!keyIsMatchable(key, probeRow)) {
                     probeRow++;
@@ -493,9 +491,10 @@ void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionDat
 
             // Every row of the group carries the key this probe row matched, so the group
             // is walked without comparing again.
-            while (match != NLHashJoinIndex::noRow && probeRaw.size() < stepBudget) {
-                probeRaw.push_back(probeRow);
-                buildRaw.push_back(match);
+            while (match != NLHashJoinIndex::noRow && pairCount < stepBudget) {
+                probeRaw[pairCount] = probeRow;
+                buildRaw[pairCount] = match;
+                pairCount++;
 
                 match = index.getNextInGroup(match);
             }
@@ -506,18 +505,21 @@ void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionDat
             }
         }
 
-        if (probeRaw.empty()) {
+        if (pairCount == 0) {
             return;
         }
 
+        const std::span<const size_t> probePairs = std::span {probeRaw}.first(pairCount);
+        const std::span<const size_t> buildPairs = std::span {buildRaw}.first(pairCount);
+
         for (const NLCarriedColumn& column : probe->probeColumns()) {
             const NLGatherFunction gather = column.getGatherFunc();
-            gather(column.getInput(), probeIndices->getRaw(), column.getOutput());
+            gather(column.getInput(), probePairs, column.getOutput());
         }
 
         for (const NLCarriedColumn& column : probe->buildColumns()) {
             const NLGatherFunction gather = column.getGatherFunc();
-            gather(column.getInput(), buildIndices->getRaw(), column.getOutput());
+            gather(column.getInput(), buildPairs, column.getOutput());
         }
 
         runBody(context, loopBody);
