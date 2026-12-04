@@ -127,6 +127,7 @@ TEST_F(CostModelSettingsTest, defaultsAreTheFormerConstants) {
     EXPECT_EQ(costModel._maxLimitForValueHashJoinHeuristic, 10000u);
     EXPECT_EQ(costModel._rangeSelectivity, 1.0 / 3.0);
     EXPECT_EQ(costModel._membershipSelectivityCeiling, 0.5);
+    EXPECT_EQ(costModel._stringMatchSelectivity, 0.005);
     EXPECT_EQ(costModel._defaultDistinctValues, 200.0);
     EXPECT_EQ(costModel._booleanDistinctValues, 2.0);
     EXPECT_EQ(costModel._uncountableRows, 10.0);
@@ -166,17 +167,18 @@ TEST_F(CostModelSettingsTest, stageFilterConjunctsReadsTheDefaultDistinctValues)
     EXPECT_FALSE(readsOverFilteredRows(query, "name", costModel));
 }
 
-// A prefix test keeps every row as far as the estimate knows, so it runs last, unless reading
-// and testing the name cost nothing: a conjunct that costs nothing runs first
+// A prefix test keeps 1 row in 200, so it runs before the range and the age is read over the
+// rows it keeps, unless testing a string costs 100 comparisons
 TEST_F(CostModelSettingsTest, stageFilterConjunctsReadsTheRowCosts) {
     const std::string_view query = "MATCH (n:Person) WHERE n.age > 30 AND n.name STARTS WITH 'R' RETURN count(n)";
 
     CostModelSettings costModel;
-    EXPECT_TRUE(readsOverFilteredRows(query, "name", costModel));
-
-    costModel._storageReadRowCost = 0.0;
-    costModel._stringTestRowCost = 0.0;
+    EXPECT_TRUE(readsOverFilteredRows(query, "age", costModel));
     EXPECT_FALSE(readsOverFilteredRows(query, "name", costModel));
+
+    costModel._stringTestRowCost = 100.0;
+    EXPECT_TRUE(readsOverFilteredRows(query, "name", costModel));
+    EXPECT_FALSE(readsOverFilteredRows(query, "age", costModel));
 }
 
 int main(int argc, char** argv) {

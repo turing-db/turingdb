@@ -18,6 +18,10 @@ struct CostModelSettings {
     double _rangeSelectivity {1.0 / 3.0};
     double _membershipSelectivityCeiling {0.5};
 
+    // PostgreSQL's share of rows a pattern match keeps in a column it holds no statistics of
+    // (DEFAULT_MATCH_SEL), for STARTS WITH, ENDS WITH and CONTAINS
+    double _stringMatchSelectivity {0.005};
+
     // PostgreSQL's count of distinct values in a column it holds no statistics of
     // (DEFAULT_NUM_DISTINCT): as many as the rows, up to this many, and two in a boolean one
     double _defaultDistinctValues {200};
