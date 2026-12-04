@@ -103,10 +103,9 @@ private:
 };
 
 // nl.limit_truncate data: the counter whose emitThisStep sizes the copy and the
-// columns to cut. Each NLCrossColumn pairs an input chunk with its fresh output
-// chunk and the broadcast that fills one from the other - a block-repeat with
-// factor 1, which copies each input row once and stops at emitThisStep, i.e. the
-// prefix [0, emitThisStep). It never mutates the counter (nl.limit_update does).
+// columns to cut. Each NLCopiedColumn pairs an input chunk with its fresh output
+// chunk and the range copy of its prefix [0, emitThisStep). It never mutates the
+// counter (nl.limit_update does).
 class NLLimitTruncateData : public NLFunctionData {
 public:
     NLLimitTruncateData(NLLimitState* state)
@@ -116,40 +115,15 @@ public:
 
     NLLimitState* getState() const { return _state; }
 
-    const std::vector<NLCrossColumn>& columns() const { return _columns; }
+    const std::vector<NLCopiedColumn>& columns() const { return _columns; }
 
-    void addColumn(const NLCrossColumn& column) {
+    void addColumn(const NLCopiedColumn& column) {
         _columns.push_back(column);
     }
 
 private:
     NLLimitState* _state {nullptr};
-    std::vector<NLCrossColumn> _columns;
-};
-
-// One column used as operand of nl.skip_truncate: its input chunk, the fresh
-// output chunk to fill, and the range copy that lifts the surviving suffix from
-// one into the other. The skip sibling of NLCrossColumn - it pairs the same input
-// and output, but its copy takes an offset rather than a broadcast factor.
-class NLSkipColumn {
-public:
-    NLSkipColumn(const Column* input,
-                 Column* output,
-                 NLCopyFunction copy)
-        : _input(input),
-        _output(output),
-        _copy(copy)
-    {
-    }
-
-    const Column* getInput() const { return _input; }
-    Column* getOutput() const { return _output; }
-    NLCopyFunction getCopy() const { return _copy; }
-
-private:
-    const Column* _input {nullptr};
-    Column* _output {nullptr};
-    NLCopyFunction _copy {nullptr};
+    std::vector<NLCopiedColumn> _columns;
 };
 
 // nl.skip data: resets a counter to the number of rows to drop each time the
@@ -194,13 +168,13 @@ private:
 };
 
 // nl.skip_truncate data: the counter whose skipThisStep/emitThisStep size the copy
-// and the columns to cut. Each NLSkipColumn pairs an input chunk with its fresh
+// and the columns to cut. Each NLCopiedColumn pairs an input chunk with its fresh
 // output chunk and the range copy that lifts the surviving suffix
 // [skipThisStep, skipThisStep + emitThisStep) into it. It never mutates the counter
 // (nl.skip_update does). The skip sibling of NLLimitTruncateData.
 class NLSkipTruncateData : public NLFunctionData {
 public:
-    using SkipColumns = std::vector<NLSkipColumn>;
+    using SkipColumns = std::vector<NLCopiedColumn>;
 
     NLSkipTruncateData(NLSkipState* state)
         : _state(state)
@@ -211,7 +185,7 @@ public:
 
     const SkipColumns& columns() const { return _columns; }
 
-    void addColumn(const NLSkipColumn& column) {
+    void addColumn(const NLCopiedColumn& column) {
         _columns.push_back(column);
     }
 
@@ -658,7 +632,7 @@ private:
     std::vector<NLSortCollectData::Append> _appends;
 };
 
-// nl.for over nl.row_drain data: the emit phase of a row accumulator, which gathers the
+// nl.for over nl.row_drain data: the emit phase of a row accumulator, which copies the
 // collected rows chunk by chunk into the loop variables
 class NLRowLoopData : public NLFunctionData {
 public:
@@ -669,13 +643,11 @@ public:
 
     NLRowState* getState() const { return _state; }
 
-    const std::vector<NLCarriedColumn>& columns() const { return _columns; }
+    const std::vector<NLCopiedColumn>& columns() const { return _columns; }
 
-    void addColumn(const NLCarriedColumn& column) {
+    void addColumn(const NLCopiedColumn& column) {
         _columns.push_back(column);
     }
-
-    ColumnVector<size_t>* getIndices() { return &_indices; }
 
     NLLimitState* getLimit() const { return _limit; }
     void setLimit(NLLimitState* limit) { _limit = limit; }
@@ -686,8 +658,7 @@ public:
 private:
     NLRowState* _state {nullptr};
     NLLimitState* _limit {nullptr};
-    std::vector<NLCarriedColumn> _columns;
-    ColumnVector<size_t> _indices;
+    std::vector<NLCopiedColumn> _columns;
     NLStmtContainer _stmts;
 };
 

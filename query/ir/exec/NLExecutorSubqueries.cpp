@@ -130,23 +130,19 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
 
     const NLStmtContainer* loopBody = loopData->getStmts();
     const size_t chunkSize = context->getChunkSize();
-    std::vector<size_t>& indicesRaw = loopData->getIndices()->getRaw();
 
     const NLLimitState* limit = loopData->getLimit();
     const auto budgetLeft = [&]() { return !limit || limit->getRemaining() > 0; };
 
     // The rows the pattern matched, re-chunked out of the buffers the collect grew. A
-    // chunk never mixes them with the padded ones: the two are gathered from different
+    // chunk never mixes them with the padded ones: the two are read from different
     // columns, so each step reads one or the other.
     const size_t matchedRows = state->getMatchedRowCount();
     for (size_t offset = 0; offset < matchedRows && budgetLeft(); offset += chunkSize) {
         const size_t stepRows = std::min(chunkSize, matchedRows - offset);
 
-        indicesRaw.resize(stepRows);
-        std::iota(indicesRaw.begin(), indicesRaw.end(), offset);
-
         for (const NLOptionalDrainLoopData::DrainColumn& column : loopData->columns()) {
-            column._gather(column._buffer, indicesRaw, column._output);
+            column._copy(column._buffer, offset, stepRows, column._output);
         }
 
         runBody(context, loopBody);
