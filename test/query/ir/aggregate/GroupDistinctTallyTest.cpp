@@ -50,8 +50,8 @@ protected:
         _interpreter->setChunkSize(ChunkConfig::CHUNK_SIZE);
     }
 
-    // The kinds of the hash tables that number the values of the DISTINCT aggregates and
-    // collects of the query's grouping at function scope
+    // The kinds of the hash tables the DISTINCT aggregates and collects of the query's grouping
+    // at function scope key their values in
     void expectTallyTables(std::string_view query, const std::vector<NLGroupHashTableKind>& expected) {
         SystemAccessor system = _env->getSystemManager().accessUnique();
         const ProcedureManager* procedures = system.getProcedures();
@@ -128,13 +128,13 @@ protected:
 
 TEST_F(GroupDistinctTallyTest, choosesAHashTableForEachValueShape) {
     expectTallyTables("MATCH (p:Person)-->(i) RETURN p.isFrench, count(DISTINCT i), collect(DISTINCT i)",
-                      {NLGroupHashTableKind::Fixed64, NLGroupHashTableKind::Fixed64});
-    expectTallyTables("MATCH (n) RETURN n.isFrench, count(DISTINCT n.hasPhD)", {NLGroupHashTableKind::NullableDirect8});
+                      {NLGroupHashTableKind::Fixed128, NLGroupHashTableKind::Fixed128});
+    expectTallyTables("MATCH (n) RETURN n.isFrench, count(DISTINCT n.hasPhD)", {NLGroupHashTableKind::Fixed64});
     expectTallyTables("MATCH (n) RETURN n.isFrench, count(DISTINCT n.age), sum(DISTINCT n.age)",
-                      {NLGroupHashTableKind::NullableFixed64, NLGroupHashTableKind::NullableFixed64});
+                      {NLGroupHashTableKind::Fixed128, NLGroupHashTableKind::Fixed128});
     expectTallyTables("MATCH (n) RETURN n.isFrench, count(DISTINCT n.name)", {NLGroupHashTableKind::NullableString});
     expectTallyTables("UNWIND [1, 'a'] AS c RETURN c, count(DISTINCT c)", {NLGroupHashTableKind::Serialized});
-    expectTallyTables("UNWIND range(1, 3) AS x RETURN collect(DISTINCT x)", {NLGroupHashTableKind::NullableFixed64});
+    expectTallyTables("UNWIND range(1, 3) AS x RETURN collect(DISTINCT x)", {NLGroupHashTableKind::Fixed128});
 }
 
 TEST_F(GroupDistinctTallyTest, chargesEachValueOfAGroupOnce) {

@@ -645,11 +645,25 @@ NLGroupDistinctTally::NLGroupDistinctTally() {
 NLGroupDistinctTally::~NLGroupDistinctTally() {
 }
 
+// A value of up to 8 bytes is keyed beside its group in one table. Any other is numbered first,
+// and its number keyed beside the group.
 void NLGroupDistinctTally::setValueKey(const NLGroupHashKey& valueKey) {
+    _keysPairs = valueKey._shape == NLGroupKeyShape::Fixed && valueKey._packing._width <= sizeof(uint64_t);
+
+    NLGroupHashKey rowGroupKey;
+
+    if (_keysPairs) {
+        NLGroupHashTable::buildNarrowRowGroupKey(rowGroupKey);
+
+        _pairs.addKey(rowGroupKey);
+        _pairs.addKey(valueKey);
+        _pairs.chooseTable();
+        return;
+    }
+
     _values.addKey(valueKey);
     _values.chooseTable();
 
-    NLGroupHashKey rowGroupKey;
     NLGroupHashTable::buildRowGroupKey(rowGroupKey);
 
     _pairs.addKey(rowGroupKey);
@@ -660,11 +674,16 @@ void NLGroupDistinctTally::setValueKey(const NLGroupHashKey& valueKey) {
 void NLGroupDistinctTally::assign(const Column* rowGroups, const Column* values) {
     const size_t rowCount = rowGroups->size();
 
-    const std::array<const Column*, 1> valueColumns {values};
-    _values.assign(valueColumns, rowCount);
+    if (_keysPairs) {
+        const std::array<const Column*, 2> pairColumns {rowGroups, values};
+        _pairs.assign(pairColumns, rowCount);
+    } else {
+        const std::array<const Column*, 1> valueColumns {values};
+        _values.assign(valueColumns, rowCount);
 
-    const std::array<const Column*, 2> pairColumns {rowGroups, _values.getRowGroupColumn()};
-    _pairs.assign(pairColumns, rowCount);
+        const std::array<const Column*, 2> pairColumns {rowGroups, _values.getRowGroupColumn()};
+        _pairs.assign(pairColumns, rowCount);
+    }
 
     _newRows.assign(rowCount, 0);
     for (const size_t row : _pairs.getNewGroupRows()) {

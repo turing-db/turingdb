@@ -343,6 +343,10 @@ public:
     // Key a column of group indices, such as getRowGroupColumn's, in another table
     static void buildRowGroupKey(NLGroupHashKey& key);
 
+    // The same key packed in the low 6 bytes of a group index, so a value of up to 8 bytes and
+    // its null bit pack beside it in 16
+    static void buildNarrowRowGroupKey(NLGroupHashKey& key);
+
     size_t getGroupCount() const { return _groupCount; }
 
     // The numbers the last assign gave the values of that key, or null when the table keys
