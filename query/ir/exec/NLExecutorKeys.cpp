@@ -550,16 +550,21 @@ void groupGatherAppendColumn(const Column* input,
     const auto& inputRaw = static_cast<const ColumnVector<ElementType>*>(input)->getRaw();
     auto& bufferRaw = static_cast<ColumnVector<ElementType>*>(buffer)->getRaw();
 
+    const size_t base = bufferRaw.size();
     const size_t rowCount = rows.size();
+    bufferRaw.resize(base + rowCount);
+
+    HeldCopyRun<ElementType> heldCopies;
+
     for (size_t index = 0; index < rowCount; index++) {
         const ElementType& value = inputRaw[rows[index]];
         const size_t heldGroup = heldGroups.empty() ? NLGroupAssignment::NO_GROUP : heldGroups[index];
+        ElementType& appended = bufferRaw[base + index];
 
-        if (heldGroup == NLGroupAssignment::NO_GROUP) {
-            bufferRaw.push_back(values.ownElement(inputRaw[rows[index]]));
+        if (heldGroup != NLGroupAssignment::NO_GROUP && heldCopies.takesCopy(bufferRaw[heldGroup], heldGroup, value)) {
+            appended = bufferRaw[heldGroup];
         } else {
-            const ElementType held = bufferRaw[heldGroup];
-            bufferRaw.push_back(held);
+            appended = values.ownElement(value);
         }
     }
 }
@@ -574,22 +579,29 @@ void groupGatherAppendOptColumn(const Column* input,
     ColumnOptVector<Element>* typedBuffer = static_cast<ColumnOptVector<Element>*>(buffer);
     const std::vector<Element>& inputValues = typedInput->getValues();
 
+    const size_t base = typedBuffer->size();
     const size_t rowCount = rows.size();
+    typedBuffer->resizeValid(base + rowCount);
+    std::vector<Element>& bufferValues = typedBuffer->getValues();
+
+    HeldCopyRun<Element> heldCopies;
+
     for (size_t index = 0; index < rowCount; index++) {
         const size_t row = rows[index];
         const size_t heldGroup = heldGroups.empty() ? NLGroupAssignment::NO_GROUP : heldGroups[index];
+        const size_t appended = base + index;
 
-        if (heldGroup != NLGroupAssignment::NO_GROUP) {
-            if (typedBuffer->isValid(heldGroup)) {
-                const Element held = typedBuffer->getValues()[heldGroup];
-                typedBuffer->push_back(held);
-            } else {
-                typedBuffer->pushNull();
-            }
+        const bool takesHeldCopy = heldGroup != NLGroupAssignment::NO_GROUP
+                                && typedInput->isValid(row)
+                                && typedBuffer->isValid(heldGroup)
+                                && heldCopies.takesCopy(bufferValues[heldGroup], heldGroup, inputValues[row]);
+
+        if (takesHeldCopy) {
+            bufferValues[appended] = bufferValues[heldGroup];
         } else if (typedInput->isValid(row)) {
-            typedBuffer->push_back(values.ownElement(inputValues[row]));
+            bufferValues[appended] = values.ownElement(inputValues[row]);
         } else {
-            typedBuffer->pushNull();
+            typedBuffer->setNull(appended);
         }
     }
 }
