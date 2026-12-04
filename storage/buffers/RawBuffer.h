@@ -9,11 +9,14 @@
 namespace db {
 
 // A linked list of chunks that never move, so a pointer into one stays valid until clear().
-// The first chunk holds N elements, each next one twice the last up to 1 MiB, or one reservation.
-// clear() keeps every chunk but those past 1 MiB, and the next fills refill them in order.
+// The first chunk holds N elements and each next one twice the last, up to 1 MiB, or the
+// reservation it is made for when that is larger. clear() keeps the chunks of up to 1 MiB,
+// MAX_KEPT_BYTES of them at most, and the next fills reuse them.
 template <typename T, size_t N = 4096>
 class RawBuffer {
 public:
+    static constexpr size_t MAX_KEPT_BYTES = 16 * 1024 * 1024;
+
     RawBuffer();
     ~RawBuffer();
 
@@ -31,6 +34,7 @@ public:
 private:
     static constexpr size_t MAX_GROWN_CHUNK_BYTES = 1024 * 1024;
     static constexpr size_t MAX_GROWN_CAPACITY = std::max(N, MAX_GROWN_CHUNK_BYTES / sizeof(T));
+    static constexpr size_t MAX_KEPT_CAPACITY = std::max(N, MAX_KEPT_BYTES / sizeof(T));
 
     BufferChunk<T>* _first {nullptr};
     BufferChunk<T>* _last {nullptr};

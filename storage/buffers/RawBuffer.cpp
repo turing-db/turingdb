@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <cstddef>
 
 #include "CellView.h"
@@ -10,10 +11,7 @@
 using namespace db;
 
 template <typename T, size_t N>
-RawBuffer<T, N>::RawBuffer()
-    : _first(BufferChunk<T>::create(N)),
-    _last(_first)
-{
+RawBuffer<T, N>::RawBuffer() {
 }
 
 template <typename T, size_t N>
@@ -31,11 +29,11 @@ RawBuffer<T, N>::~RawBuffer() {
 // reservation does not fit stay behind it for the next ones.
 template <typename T, size_t N>
 void RawBuffer<T, N>::reserveContiguous(size_t numTs) {
-    while (!_last->canFit(numTs) && _last->_next) {
-        _last = _last->_next;
-    }
-
-    if (_last->canFit(numTs)) {
+    if (!_first) {
+        _first = BufferChunk<T>::create(std::max(N, numTs));
+        _last = _first;
+        return;
+    } else if (_last->canFit(numTs)) {
         return;
     }
 
@@ -59,25 +57,30 @@ void RawBuffer<T, N>::reserveContiguous(size_t numTs) {
 
 template <typename T, size_t N>
 void RawBuffer<T, N>::clear() {
-    BufferChunk<T>* kept = _first;
-    kept->_size = 0;
+    BufferChunk<T>* chunk = _first;
+    BufferChunk<T>** keptLink = &_first;
+    size_t keptCapacity = 0;
 
-    BufferChunk<T>* chunk = _first->_next;
     while (chunk) {
         BufferChunk<T>* next = chunk->_next;
 
-        if (chunk->_capacity > MAX_GROWN_CAPACITY) {
-            BufferChunk<T>::destroy(chunk);
-        } else {
+        const bool keepsChunk = chunk->_capacity <= MAX_GROWN_CAPACITY
+                             && keptCapacity + chunk->_capacity <= MAX_KEPT_CAPACITY;
+
+        if (keepsChunk) {
             chunk->_size = 0;
-            kept->_next = chunk;
-            kept = chunk;
+            keptCapacity += chunk->_capacity;
+
+            *keptLink = chunk;
+            keptLink = &chunk->_next;
+        } else {
+            BufferChunk<T>::destroy(chunk);
         }
 
         chunk = next;
     }
 
-    kept->_next = nullptr;
+    *keptLink = nullptr;
     _last = _first;
 }
 

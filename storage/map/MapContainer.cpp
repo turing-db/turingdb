@@ -25,9 +25,6 @@ void writeEntry(MapWriteCursor& cursor, const MapBuffer<>::MapKeyValuePair& entr
 }
 
 MapContainer::MapContainer()
-    : _maps(std::make_unique<MapBuffer<>>()),
-    _strings(std::make_unique<StringBuffer>()),
-    _embeddings(std::make_unique<EmbeddingBuffer>())
 {
 }
 
@@ -78,7 +75,7 @@ MapView MapContainer::insertOwned(std::span<MapKeyValuePair> entries) {
         std::stable_sort(entries.begin(), entries.end(), byKey);
     }
 
-    return _maps->insert(entries);
+    return getMapBuffer().insert(entries);
 }
 
 void MapContainer::append(MapView map) {
@@ -86,9 +83,15 @@ void MapContainer::append(MapView map) {
 }
 
 void MapContainer::clear() {
-    _maps->clear();
-    _strings->clear();
-    _embeddings->clear();
+    if (_maps) {
+        _maps->clear();
+    }
+    if (_strings) {
+        _strings->clear();
+    }
+    if (_embeddings) {
+        _embeddings->clear();
+    }
     if (_paths) {
         _paths->clear();
     }
@@ -120,7 +123,7 @@ MapView MapContainer::copy(MapView map) {
         return insertOwned(entries);
     }
 
-    MapWriteCursor cursor = _maps->reserveMap(map.size(), valueBytes);
+    MapWriteCursor cursor = getMapBuffer().reserveMap(map.size(), valueBytes);
     for (const MapEntryView entry : map) {
         writeEntry(cursor, own(ownedEntry(entry)));
     }
@@ -144,6 +147,22 @@ MapContainer::MapKeyValuePair MapContainer::ownedEntry(MapEntryView entry) {
     return {entry.getKey(), CellTagDispatcher {value.getTag()}.execute(asVariant, value)};
 }
 
+StringBuffer& MapContainer::getStrings() {
+    if (!_strings) {
+        _strings = std::make_unique<StringBuffer>();
+    }
+
+    return *_strings;
+}
+
+MapContainer::EmbeddingBuffer& MapContainer::getEmbeddings() {
+    if (!_embeddings) {
+        _embeddings = std::make_unique<EmbeddingBuffer>();
+    }
+
+    return *_embeddings;
+}
+
 MapContainer::PathBuffer& MapContainer::getPaths() {
     if (!_paths) {
         _paths = std::make_unique<PathBuffer>();
@@ -152,14 +171,22 @@ MapContainer::PathBuffer& MapContainer::getPaths() {
     return *_paths;
 }
 
+MapBuffer<>& MapContainer::getMapBuffer() {
+    if (!_maps) {
+        _maps = std::make_unique<MapBuffer<>>();
+    }
+
+    return *_maps;
+}
+
 MapContainer::MapKeyValuePair MapContainer::own(const MapKeyValuePair& entry) {
     const auto copyPayload = [this](const auto& value) -> MapBuffer<>::MapItemVariant {
         using T = std::decay_t<decltype(value)>;
 
         if constexpr (std::same_as<T, types::String::Primitive>) {
-            return _strings->insert(value);
+            return getStrings().insert(value);
         } else if constexpr (std::same_as<T, types::Embedding::Primitive>) {
-            return _embeddings->insert(value);
+            return getEmbeddings().insert(value);
         } else if constexpr (std::same_as<T, PathView>) {
             return getPaths().insert(value.getIDs());
         } else {
@@ -167,5 +194,5 @@ MapContainer::MapKeyValuePair MapContainer::own(const MapKeyValuePair& entry) {
         }
     };
 
-    return {_strings->insert(entry.key), std::visit(copyPayload, entry.value)};
+    return {getStrings().insert(entry.key), std::visit(copyPayload, entry.value)};
 }
