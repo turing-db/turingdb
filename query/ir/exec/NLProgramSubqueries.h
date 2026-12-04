@@ -243,14 +243,15 @@ private:
 // nl.for over nl.optional_drain data: the emit phase of an OPTIONAL MATCH. Holds the
 // accumulator and, per column, the buffer the matched rows are read from, the input chunk
 // a missed row's value is read from - null for a column the pattern binds, which a missed
-// row has no value for - the loop variable to fill, and the gather and null fill that
-// write it. The indices scratch holds the row slice of the current emit step.
+// row has no value for - the loop variable to fill, and the copy, gather and null fill that
+// write it.
 class NLOptionalDrainLoopData : public NLFunctionData {
 public:
     struct DrainColumn {
         const Column* _buffer {nullptr};
         const Column* _input {nullptr};
         Column* _output {nullptr};
+        NLCopyFunction _copy {nullptr};
         NLGatherFunction _gather {nullptr};
         NLFillNullFunction _fillNull {nullptr};
     };
@@ -266,8 +267,6 @@ public:
 
     void addColumn(const DrainColumn& column) { _columns.push_back(column); }
 
-    ColumnVector<size_t>* getIndices() { return &_indices; }
-
     NLLimitState* getLimit() const { return _limit; }
     void setLimit(NLLimitState* limit) { _limit = limit; }
 
@@ -278,7 +277,6 @@ private:
     NLOptionalState* _state {nullptr};
     NLLimitState* _limit {nullptr};
     std::vector<DrainColumn> _columns;
-    ColumnVector<size_t> _indices;
     NLStmtContainer _stmts;
 };
 

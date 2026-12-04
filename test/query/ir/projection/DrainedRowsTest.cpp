@@ -187,3 +187,15 @@ TEST_F(DrainedRowsTest, repeatsANullableColumnAcrossAProduct) {
                                 {"Remy", "32", "Cooking"},
                                 {"Suhas", "null", "Cooking"}});
 }
+
+TEST_F(DrainedRowsTest, truncatesAConstantAndAListToALimit) {
+    expectRowsAtEveryChunkSize("MATCH (n:Person) WITH n.name AS name, labels(n) AS labels, 1 AS one LIMIT 3 "
+                               "MATCH (i:Interest) WHERE i.name STARTS WITH 'C' RETURN name, labels, one, i.name ORDER BY name, i.name",
+                               "nl.limit_truncate",
+                               {{"Adam", "[Person, Founder, Bioinformatics]", "1", "Computers"},
+                                {"Adam", "[Person, Founder, Bioinformatics]", "1", "Cooking"},
+                                {"Maxime", "[Person, Bioinformatics]", "1", "Computers"},
+                                {"Maxime", "[Person, Bioinformatics]", "1", "Cooking"},
+                                {"Remy", "[Person, SoftwareEngineering, Founder]", "1", "Computers"},
+                                {"Remy", "[Person, SoftwareEngineering, Founder]", "1", "Cooking"}});
+}

@@ -270,50 +270,10 @@ void NLTranslator::translateLimitTruncate(nl::LimitTruncate truncate, NLStmtCont
     const mlir::OperandRange columns = truncate.getColumns();
     const mlir::ResultRange results = truncate.getResults();
     for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
-        addTruncateColumn(columns[columnIndex], results[columnIndex], data);
+        data->addColumn(buildTruncatedColumn(columns[columnIndex], results[columnIndex]));
     }
 
     body->emplaceStmt(&NLExecutor::runLimitTruncate, data);
-}
-
-void NLTranslator::addTruncateColumn(mlir::Value inputValue,
-                                     mlir::Value resultValue,
-                                     NLLimitTruncateData* data) {
-    const Column* input = getColumn(inputValue);
-
-    const auto chunkType = mlir::cast<nl::ChunkType>(inputValue.getType());
-    const mlir::Type elementType = chunkType.getElementType();
-
-    // The output keeps the input's element type; only the row count is cut. The
-    // copy is a block-repeat with factor 1 (each input row once, stopping at
-    // emitThisStep), so it reuses the block-repeat broadcast families the cross
-    // product uses.
-    Column* output = nullptr;
-    NLBroadcastFunction copyPrefix = nullptr;
-
-    if (isConstantColumn(input)) {
-        output = _memory->allocSame(input);
-        copyPrefix = NLExecutor::selectConstBlockRepeatFunction();
-    } else if (isNullableList(elementType)) {
-        output = allocOptListColumn();
-        copyPrefix = NLExecutor::selectOptListBlockRepeatFunction();
-    } else if (const auto nullableType = mlir::dyn_cast<storage::NullableType>(elementType)) {
-        const NLChunkKind kind = chunkKindFromNullableValue(nullableType.getValueType());
-        output = allocOptColumnForKind(kind);
-        copyPrefix = NLExecutor::selectOptBlockRepeatFunction(kind);
-    } else if (mlir::isa<storage::AnyType>(elementType)) {
-        output = allocCellColumn();
-        copyPrefix = NLExecutor::selectCellBlockRepeatFunction();
-    } else {
-        const NLChunkKind kind = getChunkKind(chunkType);
-        output = allocColumnForKind(kind);
-        copyPrefix = NLExecutor::selectBlockRepeatFunction(kind);
-    }
-
-    _valueSlots[resultValue] = output;
-
-    const NLCrossColumn truncateColumn(input, output, copyPrefix);
-    data->addColumn(truncateColumn);
 }
 
 NLLimitState* NLTranslator::limitStateFor(mlir::Value handle) const {
@@ -368,49 +328,46 @@ void NLTranslator::translateSkipTruncate(nl::SkipTruncate truncate, NLStmtContai
     const mlir::OperandRange columns = truncate.getColumns();
     const mlir::ResultRange results = truncate.getResults();
     for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
-        addSkipColumn(columns[columnIndex], results[columnIndex], data);
+        data->addColumn(buildTruncatedColumn(columns[columnIndex], results[columnIndex]));
     }
 
     body->emplaceStmt(&NLExecutor::runSkipTruncate, data);
 }
 
-void NLTranslator::addSkipColumn(mlir::Value inputValue,
-                                 mlir::Value resultValue,
-                                 NLSkipTruncateData* data) {
+NLCopiedColumn NLTranslator::buildTruncatedColumn(mlir::Value inputValue, mlir::Value resultValue) {
     const Column* input = getColumn(inputValue);
 
     const auto chunkType = mlir::cast<nl::ChunkType>(inputValue.getType());
     const mlir::Type elementType = chunkType.getElementType();
 
-    // The output keeps the input's element type; only the dropped prefix is
-    // removed. The copy is a range copy of the surviving suffix to the front of a
-    // fresh chunk, so it uses the copy families.
+    // The output keeps the input's element type; only the rows cut are removed. The
+    // copy is a range copy of the rows kept to the front of a fresh chunk, so it uses
+    // the copy families.
     Column* output = nullptr;
-    NLCopyFunction copySuffix = nullptr;
+    NLCopyFunction copy = nullptr;
 
     if (isConstantColumn(input)) {
         output = _memory->allocSame(input);
-        copySuffix = NLExecutor::selectConstCopyFunction();
+        copy = NLExecutor::selectConstCopyFunction();
     } else if (isNullableList(elementType)) {
         output = allocOptListColumn();
-        copySuffix = NLExecutor::selectOptListCopyFunction();
+        copy = NLExecutor::selectOptListCopyFunction();
     } else if (const auto nullableType = mlir::dyn_cast<storage::NullableType>(elementType)) {
         const NLChunkKind kind = chunkKindFromNullableValue(nullableType.getValueType());
         output = allocOptColumnForKind(kind);
-        copySuffix = NLExecutor::selectOptCopyFunction(kind);
+        copy = NLExecutor::selectOptCopyFunction(kind);
     } else if (mlir::isa<storage::AnyType>(elementType)) {
         output = allocCellColumn();
-        copySuffix = NLExecutor::selectCellCopyFunction();
+        copy = NLExecutor::selectCellCopyFunction();
     } else {
         const NLChunkKind kind = getChunkKind(chunkType);
         output = allocColumnForKind(kind);
-        copySuffix = NLExecutor::selectCopyFunction(kind);
+        copy = NLExecutor::selectCopyFunction(kind);
     }
 
     _valueSlots[resultValue] = output;
 
-    const NLSkipColumn skipColumn(input, output, copySuffix);
-    data->addColumn(skipColumn);
+    return NLCopiedColumn(input, output, copy);
 }
 
 NLSkipState* NLTranslator::skipStateFor(mlir::Value handle) const {
@@ -625,7 +582,6 @@ void NLTranslator::translateRowLoop(const IteratorConfig& config,
 
     NLRowLoopData* loopData = _program->allocFunctionData<NLRowLoopData>(state);
     loopData->setLimit(limit);
-    loopData->getIndices()->reserve(_program->getChunkSize());
 
     for (size_t columnIndex = 0; columnIndex < bufferCount; columnIndex++) {
         const mlir::Value loopVariable = loopBody.getArgument(static_cast<unsigned>(columnIndex));
@@ -633,9 +589,9 @@ void NLTranslator::translateRowLoop(const IteratorConfig& config,
         Column* output = allocColumnForChunkType(loopVariable.getType());
         _valueSlots[loopVariable] = output;
 
-        const NLCarriedColumn column(state->buffer(columnIndex),
-                                     output,
-                                     selectGatherForChunkType(loopVariable.getType()));
+        const NLCopiedColumn column(state->buffer(columnIndex),
+                                    output,
+                                    selectCopyForChunkType(loopVariable.getType()));
         loopData->addColumn(column);
 
         if (state->isTagged()) {

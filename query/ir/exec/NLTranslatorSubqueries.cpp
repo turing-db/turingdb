@@ -88,10 +88,6 @@ void NLTranslator::translateOptionalDrainLoop(const IteratorConfig& config,
     NLOptionalDrainLoopData* loopData = _program->allocFunctionData<NLOptionalDrainLoopData>(state);
     loopData->setLimit(limit);
 
-    // Reserve the row-slice scratch so the per-step gather stays allocation-free, the same
-    // as the edge loop's indices column.
-    loopData->getIndices()->reserve(_program->getChunkSize());
-
     // The columns the pattern joined onto come first, in the order it yielded them back,
     // so the first inputColumns().size() of them are the ones a missed row is rebuilt from.
     const std::vector<const Column*>& inputColumns = state->inputColumns();
@@ -109,6 +105,7 @@ void NLTranslator::translateOptionalDrainLoop(const IteratorConfig& config,
         column._buffer = state->buffers()[columnIndex];
         column._input = joinedOnto ? inputColumns[columnIndex] : nullptr;
         column._output = output;
+        column._copy = selectCopyForChunkType(chunkType);
         column._gather = selectGatherForChunkType(chunkType);
         column._fillNull = joinedOnto ? nullptr : selectFillNullForChunkType(chunkType);
 

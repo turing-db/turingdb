@@ -179,6 +179,8 @@ void copyRangeColumn(const Column* input, size_t inputOffset, size_t rowCount, C
     ColumnVector<ElementType>* typedOutput = static_cast<ColumnVector<ElementType>*>(output);
 
     const auto& inputRaw = typedInput->getRaw();
+    bioassert(inputOffset + rowCount <= inputRaw.size(), "copyRangeColumn: the range is past the end of the input");
+
     auto& outputRaw = typedOutput->getRaw();
     outputRaw.resize(rowCount);
 

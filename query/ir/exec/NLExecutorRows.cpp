@@ -1,7 +1,6 @@
 #include "NLExecutor.h"
 
 #include <algorithm>
-#include <numeric>
 #include <span>
 #include <string_view>
 
@@ -120,13 +119,12 @@ void NLExecutor::runLimitTruncate(NLExecutionContext* context, NLFunctionData* d
     const NLLimitTruncateData* truncate = static_cast<NLLimitTruncateData*>(data);
     const size_t emitThisStep = truncate->getState()->getEmitThisStep();
 
-    // Block-repeat with factor 1 emits each input row once and stops at
-    // emitThisStep, so it copies exactly the prefix [0, emitThisStep) into the
-    // fresh output chunk. Reads emitThisStep (set by the preceding
-    // nl.limit_update); never mutates the counter.
-    for (const NLCrossColumn& column : truncate->columns()) {
-        const NLBroadcastFunction copyPrefix = column.getBroadcast();
-        copyPrefix(column.getInput(), 1, 0, emitThisStep, column.getOutput());
+    // Copy the prefix [0, emitThisStep) of each column into the fresh output chunk.
+    // Reads emitThisStep (set by the preceding nl.limit_update); never mutates the
+    // counter.
+    for (const NLCopiedColumn& column : truncate->columns()) {
+        const NLCopyFunction copyPrefix = column.getCopy();
+        copyPrefix(column.getInput(), 0, emitThisStep, column.getOutput());
     }
 }
 
@@ -150,7 +148,7 @@ void NLExecutor::runSkipTruncate(NLExecutionContext* context, NLFunctionData* da
     // (set by the preceding nl.skip_update); never mutates the counter.
     const size_t offset = state->getSkipThisStep();
     const size_t rowCount = state->getEmitThisStep();
-    for (const NLSkipColumn& column : truncate->columns()) {
+    for (const NLCopiedColumn& column : truncate->columns()) {
         const NLCopyFunction copySuffix = column.getCopy();
         copySuffix(column.getInput(), offset, rowCount, column.getOutput());
     }
@@ -309,7 +307,6 @@ void NLExecutor::runRowLoop(NLExecutionContext* context, NLFunctionData* data) {
 
     const NLStmtContainer* loopBody = loopData->getStmts();
     const size_t chunkSize = context->getChunkSize();
-    ColumnVector<size_t>* indices = loopData->getIndices();
 
     const NLLimitState* limit = loopData->getLimit();
 
@@ -320,13 +317,18 @@ void NLExecutor::runRowLoop(NLExecutionContext* context, NLFunctionData* data) {
     const auto runIteration = [&](size_t offset) {
         const size_t stepRows = std::min(chunkSize, totalRows - offset);
 
-        std::vector<size_t>& indicesRaw = indices->getRaw();
-        indicesRaw.resize(stepRows);
-        std::iota(indicesRaw.begin(), indicesRaw.end(), offset);
+        if (rowsByTag.empty()) {
+            for (const NLCopiedColumn& column : columns) {
+                const NLCopyFunction copy = column.getCopy();
+                copy(column.getInput(), offset, stepRows, column.getOutput());
+            }
+        } else {
+            const std::span<const size_t> stepRowsByTag = rowsByTag.subspan(offset, stepRows);
 
-        for (const NLCarriedColumn& column : loopData->columns()) {
-            const NLGatherFunction gather = column.getGatherFunc();
-            gather(column.getInput(), indicesRaw, column.getOutput());
+            for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+                const NLCopiedColumn& column = columns[columnIndex];
+                gathers[columnIndex](column.getInput(), stepRowsByTag, column.getOutput());
+            }
         }
 
         runBody(context, loopBody);
