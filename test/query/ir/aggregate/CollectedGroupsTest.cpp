@@ -77,6 +77,21 @@ TEST_F(CollectedGroupsTest, collectsRepeatedTextsAndTextsBuiltPerStep) {
                                 {"1", "[low, low, 5abc, 7abc]"}});
 }
 
+TEST_F(CollectedGroupsTest, collectsEveryScalarKindIntoItsList) {
+    expectRowsAtEveryChunkSize("UNWIND range(1, 6) AS i WITH i % 3 AS g, i WHERE i <> 3 "
+                               "RETURN g, collect(i) AS ints, collect(toFloat(i) / 2) AS doubles, collect(i > 3) AS bools, "
+                               "collect(toString(i)) AS strings, collect(datetime('2024-01-0' + toString(i) + 'T00:00:00Z')) AS times, "
+                               "collect(duration(i)) AS durations, collect(point({x: i, y: 0})) AS points ORDER BY g",
+                               {{"0", "[6]", "[3.000000]", "[true]", "[6]", "[2024-01-06T00:00:00Z]", "[PT0.000006S]",
+                                 "[point({x: 6.0, y: 0.0, crs: 'cartesian'})]"},
+                                {"1", "[1, 4]", "[0.500000, 2.000000]", "[false, true]", "[1, 4]",
+                                 "[2024-01-01T00:00:00Z, 2024-01-04T00:00:00Z]", "[PT0.000001S, PT0.000004S]",
+                                 "[point({x: 1.0, y: 0.0, crs: 'cartesian'}), point({x: 4.0, y: 0.0, crs: 'cartesian'})]"},
+                                {"2", "[2, 5]", "[1.000000, 2.500000]", "[false, true]", "[2, 5]",
+                                 "[2024-01-02T00:00:00Z, 2024-01-05T00:00:00Z]", "[PT0.000002S, PT0.000005S]",
+                                 "[point({x: 2.0, y: 0.0, crs: 'cartesian'}), point({x: 5.0, y: 0.0, crs: 'cartesian'})]"}});
+}
+
 TEST_F(CollectedGroupsTest, collectsTheNodesAndPathsOfEachGroup) {
     expectRowsAtEveryChunkSize("MATCH p = (n:Person)-[:INTERESTED_IN]->(m) "
                                "RETURN n.name AS name, collect(m.name) AS interests, size(collect(p)) AS paths, "

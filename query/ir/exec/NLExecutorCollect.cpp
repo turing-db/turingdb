@@ -7,6 +7,8 @@
 #include "columns/ColumnOptVector.h"
 #include "columns/ColumnVector.h"
 #include "CellOrder.h"
+#include "CellUtils.h"
+#include "list/ListWriteCursor.h"
 #include "metadata/PropertyType.h"
 
 #include "NLProgram.h"
@@ -381,9 +383,9 @@ void unwindCollectValueEmit(const Column* values,
     }
 }
 
-// Emit a chunk of per-group lists (nl.collect): for each group in [begin, begin+count),
-// gather its elements from the flat buffer into the list buffer as one contiguous run
-// and store the resulting ListView in the list output.
+// Emit a chunk of per-group lists (nl.collect): the lists of the groups in [begin, begin+count)
+// are written one after another into one region of the list buffer, each group's elements a
+// contiguous run of it, and each group's ListView is stored in the list output.
 template <typename Primitive>
 void collectListEmit(const Column* values,
                      const NLCollectedGroups& valueGroups,
@@ -394,21 +396,27 @@ void collectListEmit(const Column* values,
     const auto& valuesRaw = static_cast<const ColumnVector<Primitive>*>(values)->getRaw();
     auto& outputRaw = static_cast<ColumnVector<ListView>*>(output)->getRaw();
 
-    outputRaw.clear();
-    outputRaw.reserve(count);
+    size_t elementCount = 0;
+    for (size_t group = begin; group < begin + count; group++) {
+        elementCount += valueGroups.getValueCount(group);
+    }
 
-    std::vector<ListBuffer<>::ListItemVariant> elements;
+    ListWriteCursor cursor = listBuffer.reserveList(elementCount, elementCount * sizeof(Primitive));
+    const ListView region = cursor.getView();
+
+    outputRaw.resize(count);
+
+    size_t firstElement = 0;
     for (size_t index = 0; index < count; index++) {
         const size_t group = begin + index;
         const size_t valueCount = valueGroups.getValueCount(group);
 
-        elements.clear();
-        elements.reserve(valueCount);
         for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
-            elements.push_back(ListBuffer<>::ListItemVariant {valuesRaw[valueGroups.getPosition(group, valueIndex)]});
+            cursor.writeValue(TypeToCellTag<Primitive>::Tag, valuesRaw[valueGroups.getPosition(group, valueIndex)]);
         }
 
-        outputRaw.push_back(listBuffer.insert(elements));
+        outputRaw[index] = region.slice(firstElement, valueCount);
+        firstElement += valueCount;
     }
 }
 
