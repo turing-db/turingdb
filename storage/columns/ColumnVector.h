@@ -116,6 +116,8 @@ public:
 
     void clear() override { _data.clear(); }
 
+    void swap(ColumnVector& other) noexcept { _data.swap(other._data); }
+
     void resize(size_t size) { _data.resize(size); }
 
     void push_back(const T& v) { _data.push_back(v); }

@@ -17,6 +17,9 @@ using NLGatherFunction = void (*)(const Column* input,
                                   std::span<const size_t> indices,
                                   Column* output);
 
+// Exchange the rows of two columns of one type
+using NLSwapFunction = void (*)(Column* first, Column* second);
+
 // A cross product pairs every outer row with every inner row, so the pair at
 // position p is outer row p/M with inner row p%M (M being the inner row count).
 // An input column holds only its N or M values, so filling a column of pairs

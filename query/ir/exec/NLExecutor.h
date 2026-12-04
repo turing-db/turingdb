@@ -752,6 +752,7 @@ public:
     // for a column of values
     static NLReownFunction selectReownFunction(const Column* column);
     static NLReownRowsFunction selectReownRowsFunction(const Column* column);
+    static NLSwapFunction selectSwapFunction(const Column* column);
     static NLGatherFunction selectOptListGatherFunction();
     static NLCompareFunction selectOptListCompareFunction();
     static NLKeyAppendFunction selectOptListKeyAppendFunction();

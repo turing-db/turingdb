@@ -434,6 +434,7 @@ void NLTranslator::translateSortCollect(nl::SortCollect collect, NLStmtContainer
 
         Column* tempColumn = bounded ? allocColumnForChunkType(column.getType()) : nullptr;
         const NLGatherFunction gather = bounded ? selectGatherForChunkType(column.getType()) : nullptr;
+        const NLSwapFunction swap = bounded ? NLExecutor::selectSwapFunction(bufferColumn) : nullptr;
 
         const mlir::Type columnType = column.getType();
         const NLOwnedAppendFunction ownedAppend = NLExecutor::selectOwnedAppendFunction(bufferColumn);
@@ -443,7 +444,7 @@ void NLTranslator::translateSortCollect(nl::SortCollect collect, NLStmtContainer
         const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(columnType);
         const NLReownRowsFunction reownRows = bounded && ownedAppend ? NLExecutor::selectReownRowsFunction(bufferColumn) : nullptr;
 
-        state->addColumnBuffer(bufferColumn, tempColumn, gather, reownRows);
+        state->addColumnBuffer(bufferColumn, tempColumn, gather, swap, reownRows);
 
         data->addAppend(NLSortCollectData::Append {getColumn(column),
                                                    bufferColumn,
