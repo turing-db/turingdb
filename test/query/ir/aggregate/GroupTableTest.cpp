@@ -274,6 +274,20 @@ TEST_F(GroupTableTest, groupsListsAndMaps) {
                               {{"{a: 1}", "3"}, {"{a: 0}", "3"}});
 }
 
+TEST_F(GroupTableTest, appendsTheKeyValueAnEarlierGroupHolds) {
+    expectRowsInEveryChunking("MATCH p = (n:Person)-[:INTERESTED_IN]->(i) UNWIND [1, 2] AS k "
+                              "WITH p, k, count(*) AS c "
+                              "RETURN k, sum(c), min(nodes(p)[0].name), max(nodes(p)[1].name), max(length(p))",
+                              {{"1", "15", "Adam", "Travel", "1"}, {"2", "15", "Adam", "Travel", "1"}});
+    expectRowsInEveryChunking("UNWIND [[1], null, [1], null, [2, 3]] AS l UNWIND [1, 2] AS k RETURN l, k, count(*)",
+                              {{"[1]", "1", "2"}, {"[1]", "2", "2"}, {"null", "1", "2"}, {"null", "2", "2"},
+                               {"[2, 3]", "1", "1"}, {"[2, 3]", "2", "1"}});
+    expectRowsInEveryChunking("UNWIND range(1, 6) AS x UNWIND [1, 2] AS k WITH [x % 3, 'a'] AS l, k, count(*) AS c "
+                              "RETURN k, l, c",
+                              {{"1", "[0, a]", "2"}, {"1", "[1, a]", "2"}, {"1", "[2, a]", "2"},
+                               {"2", "[0, a]", "2"}, {"2", "[1, a]", "2"}, {"2", "[2, a]", "2"}});
+}
+
 TEST_F(GroupTableTest, groupsTheStringsAHopRepeats) {
     expectRowsInEveryChunking("MATCH (p:Person)-[:INTERESTED_IN]->(i) RETURN p.name, count(*)",
                               {{"Adam", "2"}, {"Cyrus", "2"}, {"Doruk", "1"}, {"Luc", "2"}, {"Martina", "1"},
