@@ -584,6 +584,8 @@ public:
         _sorted = false;
     }
 
+    void addValues(std::span<const size_t> groups);
+
     // Sort the @param valueCount values the buffer holds into their @param groupCount groups,
     // unless no value and no group was added since the last sort
     void sort(size_t groupCount, size_t valueCount);
