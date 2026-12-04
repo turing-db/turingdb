@@ -136,6 +136,8 @@ add_turing_test(test_query_ir_property_equality_estimate PropertyEqualityEstimat
 
 add_turing_test(test_query_ir_hop_type_check_behind_a_filter HopTypeCheckBehindAFilterTest.cpp)
 
+add_turing_test(test_query_ir_walk_node_equality_estimate WalkNodeEqualityEstimateTest.cpp)
+
 add_turing_test(test_query_ir_reroot_pattern_at_seed RerootPatternAtSeedTest.cpp)
 target_sources(test_query_ir_reroot_pattern_at_seed PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
 target_include_directories(test_query_ir_reroot_pattern_at_seed PRIVATE ${IR_TEST_DIR})

@@ -180,6 +180,11 @@ Operation* mlir::db::findTypedHop(Value edgeTypes, llvm::function_ref<Value(Valu
     return owner;
 }
 
+Value WalkKnowledge::getBoundNode(Value column) const {
+    const Value bound = _boundNodes.lookup(column);
+    return bound ? bound : column;
+}
+
 void WalkKnowledge::handOn(Operation* op) {
     ColumnCarrierOpInterface carrier = dyn_cast<ColumnCarrierOpInterface>(op);
     if (!carrier) {
@@ -209,6 +214,9 @@ void WalkKnowledge::handOn(Value rowSource, Value column) {
         const NodeSide sourceSide = lastSide->second;
         _lastSides[column] = sourceSide;
     }
+
+    const Value boundNode = getBoundNode(rowSource);
+    _boundNodes[column] = boundNode;
 }
 
 RowEstimator::RowEstimator(const ::db::CardinalityEstimation& estimation, const CostModelSettings& costModel)
@@ -348,6 +356,15 @@ HopEstimate RowEstimator::walkHop(Operation* hop,
     estimate._edgesRead = readLift * countHopEdges(read) / nodes;
     if (reachesLabelledNodes) {
         estimate._rows = rowsLift * countHopEdges(edges) / nodes;
+    }
+
+    if (relatesToEarlierHops) {
+        const Value near = knowledge.getBoundNode(from);
+        const Value far = knowledge.getBoundNode(to);
+
+        knowledge._walkedHops[hop] = WalkedHop {._near = near, ._far = far, ._rows = estimate._rows};
+        knowledge._hopsAtNodes[near].push_back(hop);
+        knowledge._hopsAtNodes[far].push_back(hop);
     }
 
     return estimate;
@@ -681,16 +698,82 @@ double RowEstimator::getDistinctValues(Value side, llvm::function_ref<Value(Valu
 }
 
 double RowEstimator::getEqualitySelectivity(Value lhs, Value rhs, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
+    const Value lhsEntity = comparedEntityColumn(lhs);
+    const Value rhsEntity = comparedEntityColumn(rhs);
+    const bool comparesNodes = lhsEntity && rhsEntity && isNodeColumn(lhsEntity) && isNodeColumn(rhsEntity);
+
+    if (comparesNodes) {
+        const Value first = knowledge.getBoundNode(nodeOf(lhsEntity));
+        const Value second = knowledge.getBoundNode(nodeOf(rhsEntity));
+
+        double neighbours = 0;
+        if (findSharedNeighbours(first, second, knowledge, neighbours)) {
+            return 1 / std::max(1.0, neighbours);
+        }
+    }
+
     const double lhsValues = getDistinctValues(lhs, nodeOf, knowledge);
     const double rhsValues = getDistinctValues(rhs, nodeOf, knowledge);
 
     return getEqualityShare(std::max(lhsValues, rhsValues));
 }
 
+bool RowEstimator::findSharedNeighbours(Value first, Value second, const WalkKnowledge& knowledge, double& neighbours) {
+    const auto hopsAt = [&knowledge](Value node) {
+        const auto hops = knowledge._hopsAtNodes.find(node);
+        return hops != knowledge._hopsAtNodes.end() ? llvm::ArrayRef<Operation*>(hops->second) : llvm::ArrayRef<Operation*>();
+    };
+
+    bool found = false;
+    for (Operation* const firstHop : hopsAt(first)) {
+        const WalkedHop& firstEnds = knowledge._walkedHops.find(firstHop)->second;
+        const HopEdges& firstEdges = knowledge._hops.find(firstHop)->second;
+        const bool firstLeavesShared = firstEnds._far == first;
+        const Value shared = firstLeavesShared ? firstEnds._near : firstEnds._far;
+        const bool sharedIsFirstSource = firstLeavesShared == firstEdges._leavesSource;
+
+        for (Operation* const secondHop : hopsAt(shared)) {
+            const WalkedHop& secondEnds = knowledge._walkedHops.find(secondHop)->second;
+            const HopEdges& secondEdges = knowledge._hops.find(secondHop)->second;
+            const bool secondLeavesShared = secondEnds._near == shared;
+            const Value reached = secondLeavesShared ? secondEnds._far : secondEnds._near;
+            const bool sharedIsSecondSource = secondLeavesShared == secondEdges._leavesSource;
+
+            const bool sameEdges = firstEdges._isTyped == secondEdges._isTyped && firstEdges._types == secondEdges._types;
+            const bool neighboursOnOneSide = sharedIsFirstSource == sharedIsSecondSource;
+            const bool leftByAHop = firstLeavesShared || secondLeavesShared;
+            if (secondHop == firstHop || reached != second || !sameEdges || !neighboursOnOneSide || !leftByAHop) {
+                continue;
+            }
+
+            if (firstLeavesShared) {
+                neighbours = std::max(neighbours, firstEnds._rows);
+            }
+
+            if (secondLeavesShared) {
+                neighbours = std::max(neighbours, secondEnds._rows);
+            }
+
+            found = true;
+        }
+    }
+
+    return found;
+}
+
 double RowEstimator::getMembershipSelectivity(InOp membership, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
+    MakeList list = membership.getRhs().getDefiningOp<MakeList>();
     ConstantOp constant = membership.getRhs().getDefiningOp<ConstantOp>();
     const ArrayAttr elements = constant ? dyn_cast<ArrayAttr>(constant.getValue()) : ArrayAttr();
-    if (!elements) {
+
+    if (list) {
+        double missed = 1;
+        for (const Value listed : list.getElements()) {
+            missed *= 1 - getEqualitySelectivity(membership.getLhs(), listed, nodeOf, knowledge);
+        }
+
+        return 1 - missed;
+    } else if (!elements) {
         return _costModel._membershipSelectivityCeiling;
     }
 
