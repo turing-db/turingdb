@@ -21,6 +21,19 @@ using namespace db;
 namespace nl = mlir::nl;
 namespace storage = mlir::storage;
 
+namespace {
+
+bool isScalarValueElement(mlir::Type valueElement) {
+    const ValueType valueType = elementTypeToValueType(valueElement);
+    const bool isScalar = valueType != ValueType::Invalid
+                       && valueType != ValueType::List
+                       && valueType != ValueType::Map;
+
+    return isScalar || storage::namesASchemaID(valueElement);
+}
+
+}
+
 mlir::Value DBLowering::listItemChunk(mlir::Value chunk) {
     const mlir::Type element = mlir::cast<nl::ChunkType>(chunk.getType()).getElementType();
     if (mlir::isReadAsCells(element)) {
@@ -28,6 +41,18 @@ mlir::Value DBLowering::listItemChunk(mlir::Value chunk) {
     }
 
     return nullableValueChunk(chunk);
+}
+
+mlir::Value DBLowering::collectedValueChunk(mlir::Value chunk) {
+    const mlir::Type chunkType = chunk.getType();
+    const mlir::Type element = mlir::cast<nl::ChunkType>(chunkType).getElementType();
+    const bool isPlainScalar = !mlir::isReadAsCells(element)
+                            && isScalarValueElement(chunkValueElement(_builder, chunkType));
+    if (isPlainScalar) {
+        return chunk;
+    }
+
+    return listItemChunk(chunk);
 }
 
 mlir::Value DBLowering::toAnyChunk(mlir::Value chunk, mlir::Type chunkType) {
@@ -113,12 +138,7 @@ mlir::Value DBLowering::nullableValueChunk(mlir::Value chunk) {
         valueElement = _builder.getIntegerType(64, /*isSigned=*/false);
     }
 
-    const ValueType valueType = elementTypeToValueType(valueElement);
-    const bool isScalar = valueType != ValueType::Invalid
-                       && valueType != ValueType::List
-                       && valueType != ValueType::Map;
-    const bool isSchemaID = storage::namesASchemaID(valueElement);
-    if (!isScalar && !isSchemaID) {
+    if (!isScalarValueElement(valueElement)) {
         throw IRException("Only a scalar value column can be read as a nullable value column");
     }
 
