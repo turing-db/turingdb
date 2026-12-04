@@ -240,7 +240,7 @@ def ConcatOp : BinaryOp<"concat", [MayRaise, DeclareOpInterfaceMethods<Condition
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def IndexOf : BinaryOp<"index_of", [Pure]> {
+def IndexOf : BinaryOp<"index_of", [Pure, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
   let summary = "Row-wise position of the first element of a list equal to a value";
 
   let description = [{
