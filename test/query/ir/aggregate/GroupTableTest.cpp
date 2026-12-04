@@ -274,6 +274,18 @@ TEST_F(GroupTableTest, groupsListsAndMaps) {
                               {{"{a: 1}", "3"}, {"{a: 0}", "3"}});
 }
 
+TEST_F(GroupTableTest, groupsTheStringsAHopRepeats) {
+    expectRowsInEveryChunking("MATCH (p:Person)-[:INTERESTED_IN]->(i) RETURN p.name, count(*)",
+                              {{"Adam", "2"}, {"Cyrus", "2"}, {"Doruk", "1"}, {"Luc", "2"}, {"Martina", "1"},
+                               {"Maxime", "2"}, {"Remy", "3"}, {"Suhas", "2"}});
+    expectRowsInEveryChunking("MATCH (i)<-[:INTERESTED_IN]-(p) RETURN i.name, count(*)",
+                              {{"Bio", "2"}, {"Cooking", "2"}, {"Gym", "3"}, {"Travel", "1"}, {"Animals", "1"},
+                               {"Computers", "2"}, {"Padel", "1"}, {"Ghosts", "1"}, {"Eighties", "1"}, {"JiuJitsu", "1"}});
+    expectRowsInEveryChunking("MATCH (p:Person) OPTIONAL MATCH (p)-[:INTERESTED_IN]->(i) "
+                              "RETURN CASE WHEN i.name < 'H' THEN null ELSE p.name END AS n, count(*)",
+                              {{"null", "12"}, {"Cyrus", "1"}, {"Maxime", "1"}, {"Suhas", "1"}});
+}
+
 TEST_F(GroupTableTest, numbersTheGroupsOfOneListMapOrCellKeyInOrder) {
     expectRowsInOrderInEveryChunking("UNWIND [3, 1, 3, 2, 1, null] AS x RETURN [x] AS l, count(*)",
                                      {{"[3]", "2"}, {"[1]", "2"}, {"[2]", "1"}, {"[null]", "1"}});
