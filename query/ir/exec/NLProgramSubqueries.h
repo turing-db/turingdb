@@ -130,10 +130,11 @@ public:
     // nl.row_lists_buffer's block runs.
     void reset(size_t rowCount);
 
-    void stage(size_t row, const ListBuffer<>::ListItemVariant& value);
+    void stage(size_t row, ListBuffer<>::ListItemVariant& value);
 
     // One list per row of the step, in row order, built into @param lists: the values that
-    // row's body rows staged, and the empty list for a row the body produced none for.
+    // row's body rows staged, and the empty list for a row the body produced none for. A
+    // list views the cells the staging copied in, which stay until the next reset.
     void buildLists(ListBuffer<>& listBuffer, std::vector<ListView>& lists);
 
 private:
@@ -141,17 +142,17 @@ private:
 
     // What the body's rows contributed and, row-aligned with it, the row each value belongs
     // to: they are staged in the order the body walked them, which is not the rows'.
-    std::vector<ListBuffer<>::ListItemVariant> _values;
+    std::vector<CellView> _cells;
     std::vector<size_t> _rows;
 
-    // The copies of the staged values, which the body's later steps would otherwise empty
-    // the buffers of
+    // The cells the staged values were copied into, which the body's later steps would
+    // otherwise empty the buffers of
     NLValueStore _stagedValues;
 
-    // The values under the row they belong to, where each row's run of them starts and how
+    // The cells under the row they belong to, where each row's run of them starts and how
     // far that run has been filled: held here so a step pays for the buffers once rather
     // than once per build.
-    std::vector<ListBuffer<>::ListItemVariant> _ordered;
+    std::vector<CellView> _ordered;
     std::vector<size_t> _starts;
     std::vector<size_t> _next;
 };
