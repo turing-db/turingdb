@@ -13,7 +13,6 @@ PendingAdjacency::~PendingAdjacency() {
 }
 
 void PendingAdjacency::index(const CommitWriteBuffer& writeBuffer,
-                             size_t firstQueryEdge,
                              size_t firstPendingNodeID,
                              size_t firstPendingEdgeID) {
     const CommitWriteBuffer::PendingEdges& edges = writeBuffer.pendingEdges();
@@ -23,7 +22,7 @@ void PendingAdjacency::index(const CommitWriteBuffer& writeBuffer,
     if (!_indexed || droppedMore) {
         _outgoing.clear();
         _incoming.clear();
-        _indexedEdges = firstQueryEdge;
+        _indexedEdges = 0;
         _indexedDeletions = dropped.size();
         _indexed = true;
     }

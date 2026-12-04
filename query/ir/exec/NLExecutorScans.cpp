@@ -197,7 +197,7 @@ void fetchNamedNodes(const Column* ids, const NLExecutionContext* context, Colum
     std::vector<size_t>& rows = indices->getRaw();
     std::vector<NodeID>& fetched = nodes->getRaw();
 
-    const ScannedNodes scanned(*context->getView(), context->getWriteBuffer(), context->getFirstQueryNode());
+    const ScannedNodes scanned(*context->getView(), context->getWriteBuffer());
 
     const size_t rowCount = cells->size();
     for (size_t row = 0; row < rowCount; row++) {
@@ -247,7 +247,7 @@ void fetchNamedEdges(const NLExecutionContext* context, NLFetchEdgesData* fetch)
     std::vector<size_t>& indices = fetch->getIndices()->getRaw();
     const bool undirected = fetch->isUndirected();
 
-    const ScannedEdges scanned(*context->getView(), context->getWriteBuffer(), context->getFirstQueryEdge());
+    const ScannedEdges scanned(*context->getView(), context->getWriteBuffer());
 
     std::vector<EdgeRecord>& rows = fetch->getRows();
     rows.clear();
@@ -458,7 +458,7 @@ void NLExecutor::runConstScanNodesLoop(NLExecutionContext* context, NLFunctionDa
     const size_t chunkSize = context->getChunkSize();
     const GraphView* view = context->getView();
 
-    const ScannedNodes scanned(*view, context->getWriteBuffer(), context->getFirstQueryNode());
+    const ScannedNodes scanned(*view, context->getWriteBuffer());
 
     std::vector<NodeID>& listed = loopData->getListedNodeIDs();
     listed.clear();
@@ -529,7 +529,7 @@ void NLExecutor::runConstScanEdgesLoop(NLExecutionContext* context, NLFunctionDa
     ColumnEdgeTypes* edgeTypes = loopData->getEdgeTypes();
     ColumnNodeIDs* targets = loopData->getTargets();
 
-    const ScannedEdges scanned(*view, context->getWriteBuffer(), context->getFirstQueryEdge());
+    const ScannedEdges scanned(*view, context->getWriteBuffer());
 
     std::vector<EdgeID>& listed = loopData->getListedEdgeIDs();
     listed.clear();

@@ -88,7 +88,6 @@ NLPendingEdgeHop::NLPendingEdgeHop(NLExecutionContext* context,
         return;
     }
 
-    _firstQueryEdge = context->getFirstQueryEdge();
     _firstPendingNodeID = committedNodeCount(context->getView());
     _firstPendingEdgeID = committedEdgeCount(context->getView());
 
@@ -192,7 +191,7 @@ void NLPendingEdgeHop::nextRun() {
 }
 
 bool NLPendingEdgeHop::walks(size_t offset, NodeID& other) const {
-    if (offset < _firstQueryEdge || _writeBuffer->deletedPendingEdges().contains(offset)) {
+    if (_writeBuffer->deletedPendingEdges().contains(offset)) {
         return false;
     }
 
@@ -220,8 +219,6 @@ NLPendingEdgeScan::NLPendingEdgeScan(NLExecutionContext* context, NLScanEdgesLoo
     _tgts(loopData->getTargets()),
     _pendingEdgeCount(_writeBuffer ? _writeBuffer->numPendingEdges() : 0)
 {
-    _edge = context->getFirstQueryEdge();
-
     if (_pendingEdgeCount == 0) {
         return;
     }

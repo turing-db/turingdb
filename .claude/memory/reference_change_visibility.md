@@ -1,16 +1,17 @@
 ---
 name: change-commit-visibility
-description: Within a change, MATCH sees the change's COMMITted tip (read-your-own-writes works after COMMIT, not just data from before the change); after SUBMIT you must checkout head
+description: Within a change, a statement reads every write an earlier statement of the change staged, with or without COMMIT; after SUBMIT you must checkout head
 metadata:
   type: reference
 ---
 
-Write/read visibility across TuringDB changes (verified empirically 2026-07-09 against a local build; this is engine behavior and can evolve — re-verify with a `CREATE`/`COMMIT`/`MATCH` sequence if it matters).
+Write/read visibility across TuringDB changes. This is engine behavior and can evolve; re-verify with a `CREATE`/`MATCH` sequence if it matters.
 
-**Within an open change, reads see the change's committed tip — not its uncommitted buffer.** Statement writes stage in a `CommitWriteBuffer` (`storage/versioning/`) and only become queryable at `COMMIT`:
-- `CREATE (...)` then `MATCH` in the same change with **no `COMMIT` between → 0 rows** (the write is still buffered, invisible).
-- `CREATE (...)`, then `COMMIT`, then `MATCH` in the **same change (before `SUBMIT`) → visible.** Read-your-own-writes DOES hold once you `COMMIT`. It is NOT true that a change can only see data committed before it started — that is a common misconception.
+**Within an open change, a statement reads everything earlier statements of the change wrote, committed or not.** Statement writes stage in a `CommitWriteBuffer` (`storage/versioning/`), and the v3 readers (node and edge scans, hops, variable-length walks, SHORTESTPATH, lookups by `id()`, MERGE, SET, DELETE) read the whole buffer, as a transaction does in openCypher/Neo4j:
+- `CREATE (:Rocket)` then `MATCH (r:Rocket) RETURN count(r)` in the same change → 1, with no `COMMIT` between (TUR-373, `test/query/ir/write/EarlierStatementWriteReadTest.cpp`).
+- A statement does not read its own later writes: `MATCH (p:Person) CREATE (:Person)` copies each Person once. A scan reads the buffer up to the size it had when the scan started.
+- Before TUR-373 a statement cut the buffer at its own first write, so a node an earlier statement created was invisible until `COMMIT`, and a `SET` on it was lost with no error.
 
-**Consequence for `MATCH ... CREATE (edge)` that references nodes made in the same change:** it works only if those nodes were `COMMIT`ted first. Without an intermediate `COMMIT` the `MATCH` matches nothing, so the edge is silently not created — later surfacing as e.g. `ANALYZE_ERROR: Unknown edge type: <TYPE>` because the type never came into existence. Safe bulk-load pattern: create nodes → `COMMIT` → `MATCH` + create edges → `COMMIT`.
+**Not covered:** the `gnn.graphSAGE` sampler (`storage/samplers/GraphSAGESampler`) reads only the committed graph, so it samples no staged edge. A staged node is accepted as a seed.
 
 **After `CHANGE SUBMIT` the change is gone.** Querying with the old change context still selected errors `CHANGE_NOT_FOUND`. `checkout()` (return to head/main) and the committed data is visible there.
