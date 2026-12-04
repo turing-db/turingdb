@@ -11,15 +11,12 @@
 #include <string>
 #include <string_view>
 #include <functional>
-#include <unordered_map>
 #include <variant>
 #include <vector>
 
 #include "NLSerializedKey.h"
 #include "NLValueStore.h"
 #include "columns/ColumnVector.h"
-
-#include "StringHasher.h"
 
 namespace db {
 
@@ -210,6 +207,8 @@ private:
     struct Cell {
         Key _key;
         size_t _group {NLGroupAssignment::NO_GROUP};
+
+        bool isEmpty() const { return _group == NLGroupAssignment::NO_GROUP; }
     };
 
     NLPackedKeyBatch<Key, NullAside> _batch;
@@ -224,21 +223,28 @@ private:
     size_t findOrCreateGroup(const Key& key, uint64_t hash, size_t row, NLGroupAssignment& assignment);
 };
 
-// The cells of a table keying groups by bytes: each holds a group, a copy of its key's bytes and
-// their hash
+// The cells of a table keyed by bytes: each holds a value, a copy of its key's bytes and their
+// hash. A group table's value is a group, a numbered key's the number of a value.
 class NLByteKeyCells {
 public:
+    static constexpr size_t NO_VALUE = std::numeric_limits<size_t>::max();
+
     NLByteKeyCells();
     ~NLByteKeyCells();
 
-    size_t findOrCreateGroup(std::string_view key, size_t row, NLGroupAssignment& assignment);
+    // The value of @param key, or the one @param createValue returns for a key no cell holds
+    template <typename CreateValue>
+    size_t findOrCreate(std::string_view key, CreateValue&& createValue);
+
     void clear();
 
 private:
     struct Cell {
         uint64_t _hash {0};
-        size_t _group {NLGroupAssignment::NO_GROUP};
+        size_t _value {NO_VALUE};
         std::string_view _key;
+
+        bool isEmpty() const { return _value == NO_VALUE; }
     };
 
     std::vector<Cell> _cells;
@@ -278,7 +284,8 @@ public:
 
 private:
     NLKeyAppendFunction _keyAppend {nullptr};
-    std::unordered_map<std::string, uint64_t, StringHasher, std::equal_to<>> _numbers;
+    NLByteKeyCells _numbers;
+    size_t _numberCount {0};
     NLSerializedKey _valueBytes;
     std::vector<uint64_t> _rowNumbers;
 
