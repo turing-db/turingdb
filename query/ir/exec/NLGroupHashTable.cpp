@@ -404,9 +404,16 @@ void NLStringGroupHashTable<Element>::assign(std::span<const Column* const> keyC
     const ColumnVectorOf<Element>* input = static_cast<const ColumnVectorOf<Element>*>(keyColumns.front());
     const size_t rowCount = assignment.getRowCount();
 
+    // A row holding the very view the row before holds is in that row's group
+    size_t group = NLGroupAssignment::NO_GROUP;
+
     if constexpr (std::same_as<Element, std::string_view>) {
         for (size_t row = 0; row < rowCount; row++) {
-            assignment.setGroup(row, _cells.findOrCreate((*input)[row], [&] { return assignment.createGroup(row); }));
+            if (row == 0 || !repeatsRowBefore(*input, row)) {
+                group = _cells.findOrCreate((*input)[row], [&] { return assignment.createGroup(row); });
+            }
+
+            assignment.setGroup(row, group);
         }
     } else {
         const std::vector<std::string_view>& values = input->getValues();
@@ -418,7 +425,11 @@ void NLStringGroupHashTable<Element>::assign(std::span<const Column* const> keyC
             }
 
             for (size_t row = first; row < last; row++) {
-                assignment.setGroup(row, _cells.findOrCreate(values[row], [&] { return assignment.createGroup(row); }));
+                if (row == first || !repeatsRowBefore(*input, row)) {
+                    group = _cells.findOrCreate(values[row], [&] { return assignment.createGroup(row); });
+                }
+
+                assignment.setGroup(row, group);
             }
 
             nullFirst = last;
