@@ -78,6 +78,12 @@ template CellView ListWriteCursor::writeValue(CellTag, const PropertyNull&);
 template CellView ListWriteCursor::writeValue(CellTag, const types::DateTime::Primitive&);
 template CellView ListWriteCursor::writeValue(CellTag, const types::Duration::Primitive&);
 template CellView ListWriteCursor::writeValue(CellTag, const types::Point::Primitive&);
+template CellView ListWriteCursor::writeValue(CellTag, const NodeID&);
+template CellView ListWriteCursor::writeValue(CellTag, const EdgeID&);
+template CellView ListWriteCursor::writeValue(CellTag, const LabelID&);
+template CellView ListWriteCursor::writeValue(CellTag, const EdgeTypeID&);
+template CellView ListWriteCursor::writeValue(CellTag, const PropertyTypeID&);
+template CellView ListWriteCursor::writeValue(CellTag, const ValueType&);
 
 template CellView ListWriteCursor::writeValueAt(size_t, CellTag, const EdgeID&);
 template CellView ListWriteCursor::writeValueAt(size_t, CellTag, const NodeID&);
