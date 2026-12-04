@@ -130,9 +130,10 @@ TEST_F(CostModelSettingsTest, defaultsAreTheFormerConstants) {
     EXPECT_EQ(costModel._defaultDistinctValues, 200.0);
     EXPECT_EQ(costModel._booleanDistinctValues, 2.0);
     EXPECT_EQ(costModel._uncountableRows, 10.0);
+    EXPECT_EQ(costModel._defaultListLength, 10.0);
     EXPECT_EQ(costModel._storageReadRowCost, 10.0);
     EXPECT_EQ(costModel._stringTestRowCost, 3.0);
-    EXPECT_EQ(costModel._membershipTestRowCost, 5.0);
+    EXPECT_EQ(costModel._membershipElementRowCost, 5.0);
     EXPECT_EQ(costModel._containerBuildRowCost, 15.0);
     EXPECT_EQ(costModel._vectorFunctionRowCost, 40.0);
     EXPECT_EQ(costModel._filterRowCost, 1.0);
