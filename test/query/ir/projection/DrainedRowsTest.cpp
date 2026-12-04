@@ -139,3 +139,51 @@ TEST_F(DrainedRowsTest, truncatesToALimitBeforeAnotherMatch) {
                                 {"Remy", "32", "Computers"},
                                 {"Remy", "32", "Cooking"}});
 }
+
+TEST_F(DrainedRowsTest, clearsTheNullsOfAnEarlierStep) {
+    expectRowsAtEveryChunkSize("MATCH (n:Person) RETURN n.age, n.name ORDER BY n.age DESC, n.name",
+                               "nl.sort_collect",
+                               {{"null", "Cyrus"},
+                                {"null", "Doruk"},
+                                {"null", "Luc"},
+                                {"null", "Martina"},
+                                {"null", "Maxime"},
+                                {"null", "Suhas"},
+                                {"32", "Adam"},
+                                {"32", "Remy"}});
+}
+
+TEST_F(DrainedRowsTest, emitsTheAggregatesOfEachGroup) {
+    expectRowsAtEveryChunkSize("MATCH (n:Person) RETURN n.name AS name, max(n.age) AS age",
+                               "nl.group_aggregate",
+                               {{"Remy", "32"},
+                                {"Adam", "32"},
+                                {"Maxime", "null"},
+                                {"Luc", "null"},
+                                {"Martina", "null"},
+                                {"Suhas", "null"},
+                                {"Cyrus", "null"},
+                                {"Doruk", "null"}});
+}
+
+TEST_F(DrainedRowsTest, repeatsANullableColumnAcrossAProduct) {
+    expectRowsAtEveryChunkSize("MATCH (n:Person) WITH n.name AS name, n.age AS age "
+                               "MATCH (i:Interest) WHERE i.name STARTS WITH 'C' RETURN name, age, i.name ORDER BY i.name, name",
+                               "nl.cross_product",
+                               {{"Adam", "32", "Computers"},
+                                {"Cyrus", "null", "Computers"},
+                                {"Doruk", "null", "Computers"},
+                                {"Luc", "null", "Computers"},
+                                {"Martina", "null", "Computers"},
+                                {"Maxime", "null", "Computers"},
+                                {"Remy", "32", "Computers"},
+                                {"Suhas", "null", "Computers"},
+                                {"Adam", "32", "Cooking"},
+                                {"Cyrus", "null", "Cooking"},
+                                {"Doruk", "null", "Cooking"},
+                                {"Luc", "null", "Cooking"},
+                                {"Martina", "null", "Cooking"},
+                                {"Maxime", "null", "Cooking"},
+                                {"Remy", "32", "Cooking"},
+                                {"Suhas", "null", "Cooking"}});
+}
