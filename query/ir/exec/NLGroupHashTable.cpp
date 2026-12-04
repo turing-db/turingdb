@@ -505,6 +505,23 @@ void NLSerializedGroupHashTable::assign(std::span<const Column* const> keyColumn
         }
     }
 
+    // A single numbered key's values are numbered in the order they first come, as the groups
+    // are, so a value's number is its group
+    if (keyCount == 1 && _numberedKeys.front()) {
+        const NLNumberedKey& numberedKey = *_numberedKeys.front();
+
+        for (size_t row = 0; row < rowCount; row++) {
+            const size_t number = numberedKey.getNumber(row);
+            if (number == assignment.getGroupCount()) {
+                assignment.createGroup(row);
+            }
+
+            assignment.setGroup(row, number);
+        }
+
+        return;
+    }
+
     for (size_t row = 0; row < rowCount; row++) {
         _rowKey.clear();
         for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {

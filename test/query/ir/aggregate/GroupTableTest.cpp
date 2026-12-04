@@ -274,6 +274,18 @@ TEST_F(GroupTableTest, groupsListsAndMaps) {
                               {{"{a: 1}", "3"}, {"{a: 0}", "3"}});
 }
 
+TEST_F(GroupTableTest, numbersTheGroupsOfOneListMapOrCellKeyInOrder) {
+    expectRowsInOrderInEveryChunking("UNWIND [3, 1, 3, 2, 1, null] AS x RETURN [x] AS l, count(*)",
+                                     {{"[3]", "2"}, {"[1]", "2"}, {"[2]", "1"}, {"[null]", "1"}});
+    expectRowsInOrderInEveryChunking("UNWIND [3, 1, 3, 2, 1] AS x RETURN {a: x} AS m, count(*)",
+                                     {{"{a: 3}", "2"}, {"{a: 1}", "2"}, {"{a: 2}", "1"}});
+    expectRowsInOrderInEveryChunking("UNWIND [null, 'b', 2, null, 'b', 2.0] AS c RETURN c, count(*)",
+                                     {{"null", "2"}, {"b", "2"}, {"2", "2"}});
+    expectRowsInEveryChunking("UNWIND [1, 2, 3] AS k CALL { WITH k UNWIND range(1, k) AS x RETURN [x % 2] AS l, count(*) AS c } "
+                              "RETURN k, l, c",
+                              {{"1", "[1]", "1"}, {"2", "[1]", "1"}, {"2", "[0]", "1"}, {"3", "[1]", "2"}, {"3", "[0]", "1"}});
+}
+
 TEST_F(GroupTableTest, collectsPerGroupAndWithoutAKey) {
     expectRowsInEveryChunking("UNWIND range(1, 9) AS x RETURN toString(x % 3) AS g, collect(x)",
                               {{"0", "[3, 6, 9]"}, {"1", "[1, 4, 7]"}, {"2", "[2, 5, 8]"}});

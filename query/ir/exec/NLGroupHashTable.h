@@ -107,6 +107,7 @@ public:
     ~NLGroupAssignment();
 
     size_t getRowCount() const { return _groups.size(); }
+    size_t getGroupCount() const { return _groupCount; }
 
     void setGroup(size_t row, size_t group) { _groups[row] = group; }
     size_t createGroup(size_t row);
