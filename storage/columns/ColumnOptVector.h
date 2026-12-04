@@ -64,6 +64,12 @@ public:
 
     void reserve(size_t capacity) { _data.reserve(capacity); }
 
+    void swap(ColumnOptVector& other) noexcept {
+        _data.swap(other._data);
+        _mask.swap(other._mask);
+        std::swap(_nullCount, other._nullCount);
+    }
+
     bool isValid(size_t row) const { return _nullCount == 0 || _mask.test(row); }
 
     std::optional<T> get(size_t row) const {

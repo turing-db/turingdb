@@ -239,14 +239,19 @@ public:
     }
 
     // Record one column: its buffer, the scratch the trim gathers the survivors
-    // into (null when unbounded - no trimming happens), and the gather that fills
-    // one from the other. Kept parallel, one entry per collected column. A bounded
+    // into (null when unbounded - no trimming happens), the gather that fills one
+    // from the other and the swap that makes the scratch the buffer. Kept parallel, one entry per collected column. A bounded
     // column of views is appended as views and copied in only for the rows a trim
     // keeps, through reownRows.
-    void addColumnBuffer(Column* buffer, Column* temp, NLGatherFunction gather, NLReownRowsFunction reownRows) {
+    void addColumnBuffer(Column* buffer,
+                         Column* temp,
+                         NLGatherFunction gather,
+                         NLSwapFunction swap,
+                         NLReownRowsFunction reownRows) {
         _buffers.push_back(buffer);
         _tempBuffers.push_back(temp);
         _gathers.push_back(gather);
+        _swaps.push_back(swap);
         _reownRows.push_back(reownRows);
     }
 
@@ -297,6 +302,7 @@ private:
     // Per-buffer compaction scratch and gather, used only by a bounded trim.
     std::vector<Column*> _tempBuffers;
     std::vector<NLGatherFunction> _gathers;
+    std::vector<NLSwapFunction> _swaps;
     std::vector<NLReownRowsFunction> _reownRows;
     std::vector<size_t> _appendedRows;
 

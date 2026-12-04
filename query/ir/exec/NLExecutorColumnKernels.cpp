@@ -3,14 +3,19 @@
 #include <stdint.h>
 #include <algorithm>
 
+#include "columns/ColumnConst.h"
+#include "columns/ColumnOperatorDispatcher.h"
 #include "columns/ColumnOptVector.h"
+#include "columns/ColumnSet.h"
 #include "columns/ColumnVector.h"
+#include "columns/InternalKind.h"
 #include "CellOrder.h"
 
 #include "NLProgram.h"
 #include "NLRuntimeProperty.h"
 #include "NLColumnKernels.h"
 
+#include "BioAssert.h"
 #include "Overloaded.h"
 
 using namespace db;
@@ -259,6 +264,33 @@ void reownColumn(Column* column, NLValueStore& values) {
 }
 
 template <typename ColumnType>
+void swapColumns(Column* first, Column* second) {
+    static_cast<ColumnType*>(first)->swap(*static_cast<ColumnType*>(second));
+}
+
+struct SwapSelector {
+    NLSwapFunction _swap {nullptr};
+
+    template <typename ElementType>
+    void operator()(const ColumnVector<ElementType>* column) {
+        _swap = &swapColumns<ColumnVector<ElementType>>;
+    }
+
+    template <typename Element>
+    void operator()(const ColumnOptVector<Element>* column) {
+        _swap = &swapColumns<ColumnOptVector<Element>>;
+    }
+
+    template <typename ElementType>
+    void operator()(const ColumnConst<ElementType>* column) {
+    }
+
+    template <typename ElementType>
+    void operator()(const ColumnSet<ElementType>* column) {
+    }
+};
+
+template <typename ColumnType>
 void reownColumnRows(Column* column, const std::vector<size_t>& rows, NLValueStore& values) {
     ColumnType* typedColumn = static_cast<ColumnType*>(column);
 
@@ -366,6 +398,14 @@ NLReownRowsFunction NLExecutor::selectReownRowsFunction(const Column* column) {
     });
 
     return reown;
+}
+
+NLSwapFunction NLExecutor::selectSwapFunction(const Column* column) {
+    SwapSelector selector;
+    ColumnSingleDispatcher<InternalKind::Types::Tuple, SwapSelector>::dispatch(column, selector);
+
+    bioassert(selector._swap, "A column of this kind does not swap its rows");
+    return selector._swap;
 }
 
 NLGatherFunction NLExecutor::selectOptListGatherFunction() {
