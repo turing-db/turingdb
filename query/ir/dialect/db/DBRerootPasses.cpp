@@ -888,7 +888,7 @@ bool matchJunctionJoins(const CheapestRoot& match,
             return false;
         }
 
-        joins._crossedRows = estimateUnwoundRows(unwind, estimator.getCostModel());
+        joins._crossedRows = estimateListLength(unwind.getSource(), estimator.getCostModel());
     } else {
         return false;
     }

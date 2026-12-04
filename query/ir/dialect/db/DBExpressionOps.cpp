@@ -9,6 +9,7 @@
 #include "DBColumnElement.h"
 #include "DBColumnChecks.h"
 #include "DBRegionColumns.h"
+#include "DBRowEstimator.h"
 #include "DBSpeculation.h"
 #include "IRConstantColumn.h"
 #include "IRLiteralList.h"
@@ -259,20 +260,6 @@ struct SimplifyCoalesceArguments : public OpRewritePattern<Coalesce> {
         return success();
     }
 };
-
-double estimateListLength(Value list, const CostModelSettings& costModel) {
-    MakeList built = list.getDefiningOp<MakeList>();
-    ConstantOp constant = list.getDefiningOp<ConstantOp>();
-    const ArrayAttr literals = constant ? dyn_cast<ArrayAttr>(constant.getValue()) : ArrayAttr();
-
-    if (built) {
-        return static_cast<double>(built.getElements().size());
-    } else if (literals) {
-        return static_cast<double>(literals.size());
-    }
-
-    return costModel._defaultListLength;
-}
 
 }
 

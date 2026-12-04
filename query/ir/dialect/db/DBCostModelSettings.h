@@ -27,9 +27,6 @@ struct CostModelSettings {
     // yielded item at.
     double _uncountableRows {10};
 
-    // PostgreSQL's count of elements in an array it cannot see (estimate_array_length)
-    double _defaultListLength {10};
-
     // RowCostOpInterface's scale, on which a comparison of two scalar columns costs 1. A
     // membership test compares the value with each element of the list.
     double _storageReadRowCost {10.0};

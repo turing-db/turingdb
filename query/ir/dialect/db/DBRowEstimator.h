@@ -45,6 +45,14 @@ size_t estimateIndexedEdges(ArrayAttr labelNames,
                             const ::db::GraphMetadata& metadata,
                             const ::db::CardinalityEstimation& estimation);
 
+// The elements of a list the IR spells out: a literal list, a list built of its elements, or a
+// range between literal bounds
+bool countListElements(Value list, double& count);
+
+// The elements of a list, and as many as an uncountable source makes where the IR does not
+// spell them out: their count is a property of the rows, which no statistic of the graph measures
+double estimateListLength(Value list, const CostModelSettings& costModel);
+
 using KnownLabels = llvm::DenseMap<Value, ::db::LabelSet>;
 
 // The edges a hop walks as far as the estimate tells them apart: the labels known on the
@@ -256,7 +264,6 @@ private:
     double getLeafSelectivity(Value predicate, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
 };
 
-double estimateUnwoundRows(Unwind unwind, const CostModelSettings& costModel);
 
 // The rows an op seeds a factor with, and nothing at all when it seeds none - a fetch, a
 // filter or a hop reads a column rather than making one. A listed set of IDs is its own

@@ -75,8 +75,7 @@ bool mlir::db::computesFromTheRow(Operation* op) {
 
 bool mlir::db::repeatsABodyPerElement(Operation* op) {
     const WalkResult walked = op->walk([](Operation* nested) {
-        const bool perElement = isa<ListComprehension, ListPredicate, Reduce, AllReduce>(nested);
-        return perElement ? WalkResult::interrupt() : WalkResult::advance();
+        return isa<ElementBodyOpInterface>(nested) ? WalkResult::interrupt() : WalkResult::advance();
     });
 
     return walked.wasInterrupted();

@@ -98,6 +98,22 @@ def RowCostOpInterface : OpInterface<"RowCostOpInterface"> {
   ];
 }
 
+def ElementBodyOpInterface : OpInterface<"ElementBodyOpInterface"> {
+  let cppNamespace = "::mlir::db";
+
+  let description = [{
+    An op running its body once per element of the list each row holds.
+  }];
+
+  let methods = [
+    InterfaceMethod<
+      "The column of lists whose elements the body runs over",
+      "::mlir::Value", "getElementList",
+      (ins), [{}],
+      [{ return $_op.getSource(); }]>
+  ];
+}
+
 def EdgeTypesOutputOpInterface : OpInterface<"EdgeTypesOutputOpInterface"> {
   let cppNamespace = "::mlir::db";
 
