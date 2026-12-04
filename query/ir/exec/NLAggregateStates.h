@@ -280,8 +280,23 @@ public:
         }
     }
 
+    // Keep @param value where it is, a view into the chunk being folded, until ownViewed copies
+    // it into the store
+    void keepView(const Primitive& value) {
+        _value = value;
+        _viewed = true;
+    }
+
+    void ownViewed(NLValueStore& values) {
+        if (_viewed) {
+            keep(*_value, values);
+            _viewed = false;
+        }
+    }
+
 private:
     std::optional<Primitive> _value;
+    bool _viewed {false};
 };
 
 // A type-erased cell is kept inline, as a list holds it: its tag, then its value's bytes. A
@@ -317,11 +332,34 @@ public:
         }
     }
 
+    // Keep @param cell's bytes as they are, its value still viewing the chunk being folded,
+    // until ownViewed copies what it views into the store
+    void keepView(CellView cell) {
+        const CellTag tag = cell.getTag();
+
+        CellTagDispatcher {tag}.execute([&]<typename T>(CellView view) {
+            const T value = view.getAs<T>();
+
+            _bytes[0] = std::byte {static_cast<uint8_t>(tag)};
+            std::memcpy(_bytes + 1, &value, sizeof(T));
+        }, cell);
+
+        _viewed = true;
+    }
+
+    void ownViewed(NLValueStore& values) {
+        if (_viewed) {
+            keep(getValue(), values);
+            _viewed = false;
+        }
+    }
+
 private:
     static constexpr size_t VALUE_BYTES = sizeof(types::Point::Primitive);
     static constexpr std::byte NOTHING_KEPT {static_cast<uint8_t>(CellTag::INVALID)};
 
     std::byte _bytes[1 + VALUE_BYTES] {NOTHING_KEPT};
+    bool _viewed {false};
 };
 
 // The state of an average: the total of the values folded and how many there were. A group
