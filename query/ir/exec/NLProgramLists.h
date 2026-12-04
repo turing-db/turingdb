@@ -302,12 +302,16 @@ public:
     NLPercentileReadFunction getPercentileRead() const { return _percentileRead; }
     Column* getResult() const { return _result; }
 
+    // The scratch a row's numbers are sorted in, kept across calls
+    std::vector<CellView>& getNumbers() { return _numbers; }
+
 private:
     const Column* _list {nullptr};
     NLListReadFunction _listRead {nullptr};
     const Column* _percentile {nullptr};
     NLPercentileReadFunction _percentileRead {nullptr};
     Column* _result {nullptr};
+    std::vector<CellView> _numbers;
 };
 
 // Row-wise list build (nl.range): row r of the result counts from row r of the start to
