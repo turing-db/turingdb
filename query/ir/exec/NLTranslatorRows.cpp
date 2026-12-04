@@ -434,11 +434,16 @@ void NLTranslator::translateSortCollect(nl::SortCollect collect, NLStmtContainer
 
         Column* tempColumn = bounded ? allocColumnForChunkType(column.getType()) : nullptr;
         const NLGatherFunction gather = bounded ? selectGatherForChunkType(column.getType()) : nullptr;
-        state->addColumnBuffer(bufferColumn, tempColumn, gather);
 
         const mlir::Type columnType = column.getType();
-        const NLOwnedAppendFunction appendOwned = NLExecutor::selectOwnedAppendFunction(bufferColumn);
+        const NLOwnedAppendFunction ownedAppend = NLExecutor::selectOwnedAppendFunction(bufferColumn);
+
+        // A bounded sort keeps a step's views until its trim, then copies in those it kept
+        const NLOwnedAppendFunction appendOwned = bounded ? nullptr : ownedAppend;
         const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(columnType);
+        const NLReownRowsFunction reownRows = bounded && ownedAppend ? NLExecutor::selectReownRowsFunction(bufferColumn) : nullptr;
+
+        state->addColumnBuffer(bufferColumn, tempColumn, gather, reownRows);
 
         data->addAppend(NLSortCollectData::Append {getColumn(column),
                                                    bufferColumn,
