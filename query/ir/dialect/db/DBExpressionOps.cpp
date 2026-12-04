@@ -260,6 +260,20 @@ struct SimplifyCoalesceArguments : public OpRewritePattern<Coalesce> {
     }
 };
 
+double estimateListLength(Value list, const CostModelSettings& costModel) {
+    MakeList built = list.getDefiningOp<MakeList>();
+    ConstantOp constant = list.getDefiningOp<ConstantOp>();
+    const ArrayAttr literals = constant ? dyn_cast<ArrayAttr>(constant.getValue()) : ArrayAttr();
+
+    if (built) {
+        return static_cast<double>(built.getElements().size());
+    } else if (literals) {
+        return static_cast<double>(literals.size());
+    }
+
+    return costModel._defaultListLength;
+}
+
 }
 
 void Case::collectSelectedValues(llvm::SmallVectorImpl<Value>& values) {
@@ -575,5 +589,9 @@ double ContainsOp::getRowCost(const CostModelSettings& costModel) {
 }
 
 double InOp::getRowCost(const CostModelSettings& costModel) {
-    return costModel._membershipTestRowCost;
+    return costModel._membershipElementRowCost * estimateListLength(getRhs(), costModel);
+}
+
+double IndexOf::getRowCost(const CostModelSettings& costModel) {
+    return costModel._membershipElementRowCost * estimateListLength(getList(), costModel);
 }
