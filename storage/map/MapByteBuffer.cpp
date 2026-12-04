@@ -1,6 +1,5 @@
 #include "MapByteBuffer.h"
 
-#include <algorithm>
 #include <string_view>
 #include <type_traits>
 
@@ -16,52 +15,24 @@
 using namespace db;
 
 template <size_t N>
-MapByteBuffer<N>::MapByteBuffer()
-    : _first(new ByteChunk()),
-    _last(_first)
-{
+MapByteBuffer<N>::MapByteBuffer() {
 }
 
 template <size_t N>
 MapByteBuffer<N>::~MapByteBuffer() {
-    auto* cur = _first;
-    while (cur) {
-        auto* next = cur->_next;
-        delete cur;
-        cur = next;
-    }
-}
-
-template <size_t N>
-[[nodiscard]] bool MapByteBuffer<N>::ByteChunk::canFit(size_t numBytes) const {
-    return _capacity - _size >= numBytes;
-}
-
-template <size_t N>
-MapByteBuffer<N>::ByteChunk* MapByteBuffer<N>::allocateNextChunk(size_t capacity) {
-    auto* newChunk = new ByteChunk(capacity);
-    _last->_next = newChunk;
-    _last = newChunk;
-    return newChunk;
 }
 
 template <size_t N>
 void MapByteBuffer<N>::reserveContiguous(size_t numBytes) {
-    const bool lastFits = _last->canFit(numBytes);
-    if (lastFits) {
-        return;
-    }
-
-    const size_t newBufferSize = std::max(numBytes, N);
-    allocateNextChunk(newBufferSize);
+    _bytes.reserveContiguous(numBytes);
 }
 
 template <size_t N>
 std::byte* MapByteBuffer<N>::reserveAndCommit(size_t numBytes) {
-    reserveContiguous(numBytes);
+    _bytes.reserveContiguous(numBytes);
 
-    std::byte* startPtr = &_last->_buf[_last->_size];
-    _last->_size += numBytes;
+    std::byte* startPtr = _bytes.nextPtr();
+    _bytes.commit(numBytes);
 
     return startPtr;
 }
@@ -71,51 +42,23 @@ template <typename T>
 MapEntryView MapByteBuffer<N>::write(std::string_view key, CellTag tag, const T& val) {
     static_assert(std::is_trivially_copyable_v<T>);
     static_assert(std::is_trivially_copyable_v<std::string_view>);
+    static_assert(_tagSize == 1, "Tag size changed");
 
-    const size_t startingIndex = _last->_size;
-    std::byte* startPtr = &_last->_buf[startingIndex];
+    constexpr size_t keySize = sizeof(std::string_view);
 
-    std::byte* writePtr = startPtr;
+    std::byte* startPtr = _bytes.nextPtr();
 
-    { // Write the key
-        constexpr size_t keySize = sizeof(std::string_view);
-        const auto* keyAddr = &key;
-        std::memcpy(writePtr, keyAddr, keySize);
-        writePtr += keySize;
-        _last->_size += keySize;
-    }
-
-    { // Write the tag
-        static_assert(_tagSize == 1, "Tag size changed");
-        const auto* tagAddr = &tag;
-        std::memcpy(writePtr, tagAddr, _tagSize);
-        writePtr += _tagSize;
-        _last->_size += _tagSize;
-    }
-
-    { // Write the value bytes
-        const auto* valAddr = &val;
-        constexpr size_t valSize = sizeof(val);
-        std::memcpy(writePtr, valAddr, valSize);
-        writePtr += valSize;
-        _last->_size += valSize;
-    }
+    std::memcpy(startPtr, &key, keySize);
+    std::memcpy(startPtr + keySize, &tag, _tagSize);
+    std::memcpy(startPtr + keySize + _tagSize, &val, sizeof(val));
+    _bytes.commit(keySize + _tagSize + sizeof(val));
 
     return MapEntryView {startPtr};
 }
 
 template <size_t N>
 void MapByteBuffer<N>::clear() {
-    auto* cur = _first->_next;
-    while (cur) {
-        auto* next = cur->_next;
-        delete cur;
-        cur = next;
-    }
-
-    _first->_next = nullptr;
-    _first->_size = 0;
-    _last = _first;
+    _bytes.clear();
 }
 
 namespace db {
