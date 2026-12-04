@@ -5,6 +5,8 @@
 #include <limits>
 #include <vector>
 
+#include "DefaultInitAllocator.h"
+
 namespace db {
 
 // The index of a hash join's build side: the rows carrying one key form a group, and one
@@ -20,7 +22,9 @@ public:
 
     void clear();
 
-    // Extend the row set by count rows numbered from getRowCount(), none indexed yet.
+    // Extend the row set by count rows numbered from getRowCount(), none indexed yet. Nothing is
+    // written for them: a row's entries are written when it is indexed, and only a group's first
+    // row keeps a hash, a tail and a link to the next group.
     void addRows(size_t count);
 
     void openGroup(size_t row, uint64_t hash);
@@ -39,10 +43,13 @@ public:
     uint64_t getHash(size_t row) const { return _hashes[row]; }
 
 private:
-    std::vector<uint64_t> _hashes;
-    std::vector<size_t> _nextGroups;
-    std::vector<size_t> _nextInGroup;
-    std::vector<size_t> _groupTails;
+    template <typename T>
+    using RowEntries = std::vector<T, DefaultInitAllocator<T>>;
+
+    RowEntries<uint64_t> _hashes;
+    RowEntries<size_t> _nextGroups;
+    RowEntries<size_t> _nextInGroup;
+    RowEntries<size_t> _groupTails;
     std::vector<size_t> _buckets;
     size_t _groupCount {0};
 

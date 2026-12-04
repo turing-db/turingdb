@@ -189,3 +189,41 @@ TEST(NLHashJoinIndexTest, forgetsEveryRowOnClear) {
     collectMatches(index, keys, 1, rows);
     EXPECT_EQ(rows, (std::vector<size_t> {1}));
 }
+
+TEST(NLHashJoinIndexTest, rebuildsOverTheRowsOfAClearedIndex) {
+    constexpr size_t ROW_COUNT = 300;
+
+    KeyTable firstKeys;
+    KeyTable secondKeys;
+    for (size_t row = 0; row < ROW_COUNT; row++) {
+        firstKeys.add(static_cast<int>(row % 3));
+        secondKeys.add(static_cast<int>(row % 5));
+    }
+
+    NLHashJoinIndex index;
+    index.addRows(ROW_COUNT);
+    for (size_t row = 0; row < ROW_COUNT; row++) {
+        indexRow(index, firstKeys, row);
+    }
+
+    index.clear();
+
+    index.addRows(ROW_COUNT);
+    for (size_t row = 0; row < ROW_COUNT; row += 2) {
+        indexRow(index, secondKeys, row);
+    }
+
+    std::vector<size_t> rows;
+    for (int key = 0; key < 5; key++) {
+        collectMatches(index, secondKeys, key, rows);
+
+        std::vector<size_t> expected;
+        for (size_t row = 0; row < ROW_COUNT; row += 2) {
+            if (secondKeys.getKey(row) == key) {
+                expected.push_back(row);
+            }
+        }
+
+        EXPECT_EQ(rows, expected) << "at key " << key;
+    }
+}
