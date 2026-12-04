@@ -20,3 +20,6 @@ target_sources(test_query_ir_cell_copy_memory PRIVATE HeapSamplingSink.cpp)
 
 add_call_v3_test(test_query_ir_buffer_chunk_memory BufferChunkMemoryTest.cpp)
 target_sources(test_query_ir_buffer_chunk_memory PRIVATE HeapSamplingSink.cpp)
+
+add_call_v3_test(test_query_ir_collect_groups_memory CollectGroupsMemoryTest.cpp)
+target_sources(test_query_ir_collect_groups_memory PRIVATE HeapSamplingSink.cpp)

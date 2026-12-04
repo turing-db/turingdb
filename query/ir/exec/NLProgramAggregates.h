@@ -568,15 +568,57 @@ private:
     NLStmtContainer _stmts;
 };
 
+// The group of each value a collect buffers, and, once a drain asks for them, the values of
+// each group in the order they arrived: a stable counting sort of the groups into one run of
+// buffer positions per group. A collect with no grouping key has one group, the whole buffer,
+// and records neither.
+class NLCollectedGroups {
+public:
+    NLCollectedGroups();
+    ~NLCollectedGroups();
+
+    void setKeyless(bool keyless) { _keyless = keyless; }
+
+    // The value appended to the buffer next belongs to @param group
+    void addValue(size_t group) {
+        if (!_keyless) {
+            _valueGroups.push_back(group);
+        }
+        _sorted = false;
+    }
+
+    // Sort the @param valueCount values the buffer holds into their @param groupCount groups,
+    // unless no value was added since the last sort
+    void sort(size_t groupCount, size_t valueCount);
+
+    size_t getValueCount(size_t group) const {
+        return _keyless ? _valueCount : _groupStarts[group + 1] - _groupStarts[group];
+    }
+
+    // The buffer position of the value at @param index among @param group's values
+    size_t getPosition(size_t group, size_t index) const {
+        return _keyless ? index : _positions[_groupStarts[group] + index];
+    }
+
+    void clear();
+
+private:
+    std::vector<size_t> _valueGroups;
+    std::vector<size_t> _groupStarts;
+    std::vector<size_t> _positions;
+    size_t _valueCount {0};
+    bool _keyless {false};
+    bool _sorted {false};
+};
+
 // Append this step's present values to a collect accumulator's flat value buffer,
-// recording each element's position in its group's list. nl.collect_update calls this
-// after assigning rows to groups; a null value is skipped (Cypher collect ignores
-// nulls). One per value type, selected during translation the way the fold families
-// are.
+// recording the group of each. nl.collect_update calls this after assigning rows to
+// groups; a null value is skipped (Cypher collect ignores nulls). One per value type,
+// selected during translation the way the fold families are.
 using NLCollectFoldFunction = void (*)(Column* values,
                                        const Column* input,
                                        const std::vector<size_t>& groups,
-                                       std::vector<std::vector<size_t>>& groupPositions,
+                                       NLCollectedGroups& valueGroups,
                                        const NLGroupDistinctTally* distinct,
                                        NLValueStore& store);
 
@@ -588,27 +630,27 @@ using NLUnwindCollectValueEmitFunction = void (*)(const Column* values,
                                            Column* output);
 
 // Emit a chunk of per-group lists (the nl.collect drain): for each group in
-// [begin, begin + count), gather its elements from the flat buffer (by its position
-// list) into the list buffer as one contiguous run and store the resulting ListView in
-// the list output. One per value type, selected during translation.
+// [begin, begin + count), gather its elements from the flat buffer (by its positions)
+// into the list buffer as one contiguous run and store the resulting ListView in the
+// list output. One per value type, selected during translation.
 using NLCollectListEmitFunction = void (*)(const Column* values,
-                                           const std::vector<std::vector<size_t>>& groupPositions,
+                                           const NLCollectedGroups& valueGroups,
                                            size_t begin,
                                            size_t count,
                                            ListBuffer<>& listBuffer,
                                            Column* output);
 
 // Runtime state of one collect: the group table mapping each row's grouping keys to its
-// group, and - the accumulator - a single flat buffer of collected values plus, per group,
-// the positions of its elements in that buffer. nl.collect_buffer resets it, nl.collect_update assigns each
+// group, and - the accumulator - a single flat buffer of collected values plus the group
+// of each. nl.collect_buffer resets it, nl.collect_update assigns each
 // row to its group and appends its value, and the drain (nl.unwind_collect per element, or
 // nl.collect per group) reads it. The list-valued sibling of NLGroupAggregateState: it
 // keeps every value per group rather than reducing them to one.
 //
 // The flat buffer keeps values in global append order; a group's elements are the
-// buffer entries its position list names (not contiguous, since groups interleave). A
-// future drain that needs a contiguous per-group run gathers those positions into a
-// ListBuffer - the stage-then-insert path of docs/UNWIND.md.
+// buffer entries its positions name (not contiguous, since groups interleave). A drain
+// that needs a contiguous per-group run gathers those positions into a ListBuffer - the
+// stage-then-insert path of docs/UNWIND.md.
 class NLCollectState {
 public:
     // One collected column - Cypher's collect(x). _distinct holds the (group, value) pairs
@@ -623,7 +665,7 @@ public:
         NLCollectListEmitFunction _listEmit {nullptr};
         NLUnwindCollectValueEmitFunction _unwindCollectEmit {nullptr};
         NLGroupDistinctTally* _distinct {nullptr};
-        std::vector<std::vector<size_t>> _groupPositions;
+        NLCollectedGroups _groups;
     };
 
     NLGroupTable& groupTable() { return _groupTable; }
@@ -649,7 +691,7 @@ public:
     // The collected values the buffers hold, copied in as NLSortState::values' are
     NLValueStore& collectedValues() { return _collectedValues; }
 
-    // Empty the group table, value buffers and per-group positions, so the collect starts
+    // Empty the group table, value buffers and the groups of the values, so the collect starts
     // fresh. Runs each time nl.collect_buffer's block runs. An ungrouped collect comes back
     // with its single group, which the group table holds before any row arrives.
     void reset();

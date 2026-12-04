@@ -22,15 +22,14 @@ using namespace db;
 
 namespace {
 
-// Append a chunk's present values to the flat value buffer, recording each element's
-// position in its group's list. A null value is skipped (Cypher collect ignores
-// nulls). The flat buffer holds the collected type's primitive; the input is its
-// nullable value chunk.
+// Append a chunk's present values to the flat value buffer, recording the group of each.
+// A null value is skipped (Cypher collect ignores nulls). The flat buffer holds the
+// collected type's primitive; the input is its nullable value chunk.
 template <typename Primitive>
 void collectFold(Column* values,
                  const Column* input,
                  const std::vector<size_t>& groups,
-                 std::vector<std::vector<size_t>>& groupPositions,
+                 NLCollectedGroups& valueGroups,
                  const NLGroupDistinctTally* distinct,
                  NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Primitive>*>(values)->getRaw();
@@ -39,9 +38,8 @@ void collectFold(Column* values,
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
         for (size_t row = first; row < last; row++) {
-            const size_t position = valuesRaw.size();
             valuesRaw.push_back(store.ownElement(inputValues[row]));
-            groupPositions[groups[row]].push_back(position);
+            valueGroups.addValue(groups[row]);
         }
     });
 }
@@ -53,7 +51,7 @@ template <typename Primitive>
 void collectFoldDistinct(Column* values,
                          const Column* input,
                          const std::vector<size_t>& groups,
-                         std::vector<std::vector<size_t>>& groupPositions,
+                         NLCollectedGroups& valueGroups,
                          const NLGroupDistinctTally* distinct,
                          NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Primitive>*>(values)->getRaw();
@@ -65,10 +63,8 @@ void collectFoldDistinct(Column* values,
             if (!distinct->isNew(row)) {
                 continue;
             }
-
-            const size_t position = valuesRaw.size();
             valuesRaw.push_back(store.ownElement(inputValues[row]));
-            groupPositions[groups[row]].push_back(position);
+            valueGroups.addValue(groups[row]);
         }
     });
 }
@@ -79,15 +75,15 @@ template <typename Cell>
 void collectCellFold(Column* values,
                      const Column* input,
                      const std::vector<size_t>& groups,
-                     std::vector<std::vector<size_t>>& groupPositions,
+                     NLCollectedGroups& valueGroups,
                      const NLGroupDistinctTally* distinct,
                      NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Cell>*>(values)->getRaw();
     const auto& inputRaw = static_cast<const ColumnVector<Cell>*>(input)->getRaw();
 
     for (size_t row = 0; row < inputRaw.size(); row++) {
-        groupPositions[groups[row]].push_back(valuesRaw.size());
         valuesRaw.push_back(store.ownElement(inputRaw[row]));
+        valueGroups.addValue(groups[row]);
     }
 }
 
@@ -98,7 +94,7 @@ template <typename IDType>
 void collectValidIDFold(Column* values,
                         const Column* input,
                         const std::vector<size_t>& groups,
-                        std::vector<std::vector<size_t>>& groupPositions,
+                        NLCollectedGroups& valueGroups,
                         const NLGroupDistinctTally* distinct,
                         NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<IDType>*>(values)->getRaw();
@@ -111,7 +107,7 @@ void collectValidIDFold(Column* values,
         valuesRaw.insert(valuesRaw.end(), inputRaw.begin(), inputRaw.end());
 
         for (size_t row = 0; row < inputRaw.size(); row++) {
-            groupPositions[groups[row]].push_back(base + row);
+            valueGroups.addValue(groups[row]);
         }
 
         return;
@@ -123,10 +119,8 @@ void collectValidIDFold(Column* values,
         if (!inputRaw[row].isValid()) {
             continue;
         }
-
-        const size_t position = valuesRaw.size();
         valuesRaw.push_back(inputRaw[row]);
-        groupPositions[groups[row]].push_back(position);
+        valueGroups.addValue(groups[row]);
     }
 }
 
@@ -137,7 +131,7 @@ template <typename IDType>
 void collectValidIDFoldDistinct(Column* values,
                                 const Column* input,
                                 const std::vector<size_t>& groups,
-                                std::vector<std::vector<size_t>>& groupPositions,
+                                NLCollectedGroups& valueGroups,
                                 const NLGroupDistinctTally* distinct,
                                 NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<IDType>*>(values)->getRaw();
@@ -153,10 +147,8 @@ void collectValidIDFoldDistinct(Column* values,
         if (!distinct->isNew(row)) {
             continue;
         }
-
-        const size_t position = valuesRaw.size();
         valuesRaw.push_back(inputRaw[row]);
-        groupPositions[group].push_back(position);
+        valueGroups.addValue(group);
     }
 }
 
@@ -166,7 +158,7 @@ void collectValidIDFoldDistinct(Column* values,
 void collectPathFold(Column* values,
                      const Column* input,
                      const std::vector<size_t>& groups,
-                     std::vector<std::vector<size_t>>& groupPositions,
+                     NLCollectedGroups& valueGroups,
                      const NLGroupDistinctTally* distinct,
                      NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
@@ -179,17 +171,15 @@ void collectPathFold(Column* values,
         }
 
         ListBuffer<>::ListItemVariant item {PathView {path.getIDs()}};
-
-        const size_t position = valuesRaw.size();
         valuesRaw.push_back(store.ownCell(item));
-        groupPositions[groups[row]].push_back(position);
+        valueGroups.addValue(groups[row]);
     }
 }
 
 void collectPathFoldDistinct(Column* values,
                              const Column* input,
                              const std::vector<size_t>& groups,
-                             std::vector<std::vector<size_t>>& groupPositions,
+                             NLCollectedGroups& valueGroups,
                              const NLGroupDistinctTally* distinct,
                              NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
@@ -208,10 +198,8 @@ void collectPathFoldDistinct(Column* values,
         }
 
         ListBuffer<>::ListItemVariant item {PathView {path.getIDs()}};
-
-        const size_t position = valuesRaw.size();
         valuesRaw.push_back(store.ownCell(item));
-        groupPositions[group].push_back(position);
+        valueGroups.addValue(group);
     }
 }
 
@@ -220,7 +208,7 @@ void collectPathFoldDistinct(Column* values,
 void collectTaggedFold(Column* values,
                        const Column* input,
                        const std::vector<size_t>& groups,
-                       std::vector<std::vector<size_t>>& groupPositions,
+                       NLCollectedGroups& valueGroups,
                        const NLGroupDistinctTally* distinct,
                        NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
@@ -231,10 +219,8 @@ void collectTaggedFold(Column* values,
         if (!element) {
             continue;
         }
-
-        const size_t position = valuesRaw.size();
         valuesRaw.push_back(store.ownElement(*element));
-        groupPositions[groups[row]].push_back(position);
+        valueGroups.addValue(groups[row]);
     }
 }
 
@@ -243,7 +229,7 @@ void collectTaggedFold(Column* values,
 void collectTaggedFoldDistinct(Column* values,
                                const Column* input,
                                const std::vector<size_t>& groups,
-                               std::vector<std::vector<size_t>>& groupPositions,
+                               NLCollectedGroups& valueGroups,
                                const NLGroupDistinctTally* distinct,
                                NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
@@ -260,17 +246,15 @@ void collectTaggedFoldDistinct(Column* values,
         if (!distinct->isNew(row)) {
             continue;
         }
-
-        const size_t position = valuesRaw.size();
         valuesRaw.push_back(store.ownElement(*element));
-        groupPositions[group].push_back(position);
+        valueGroups.addValue(group);
     }
 }
 
 // The type-erased sibling of collectListEmit: each buffered cell goes into the list
 // buffer as the value its own tag names, so the list keeps the types it gathered.
 void collectTaggedListEmit(const Column* values,
-                           const std::vector<std::vector<size_t>>& groupPositions,
+                           const NLCollectedGroups& valueGroups,
                            size_t begin,
                            size_t count,
                            ListBuffer<>& listBuffer,
@@ -283,12 +267,13 @@ void collectTaggedListEmit(const Column* values,
 
     std::vector<ListBuffer<>::ListItemVariant> elements;
     for (size_t index = 0; index < count; index++) {
-        const std::vector<size_t>& positions = groupPositions[begin + index];
+        const size_t group = begin + index;
+        const size_t valueCount = valueGroups.getValueCount(group);
 
         elements.clear();
-        elements.reserve(positions.size());
-        for (const size_t position : positions) {
-            elements.push_back(taggedItem<ListBuffer<>::ListItemVariant>(valuesRaw[position]));
+        elements.reserve(valueCount);
+        for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
+            elements.push_back(taggedItem<ListBuffer<>::ListItemVariant>(valuesRaw[valueGroups.getPosition(group, valueIndex)]));
         }
 
         outputRaw.push_back(listBuffer.insert(elements));
@@ -302,7 +287,7 @@ template <typename Container>
 void collectContainerFoldDistinct(Column* values,
                                   const Column* input,
                                   const std::vector<size_t>& groups,
-                                  std::vector<std::vector<size_t>>& groupPositions,
+                                  NLCollectedGroups& valueGroups,
                                   const NLGroupDistinctTally* distinct,
                                   NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Container>*>(values)->getRaw();
@@ -314,10 +299,8 @@ void collectContainerFoldDistinct(Column* values,
         if (!distinct->isNew(row)) {
             continue;
         }
-
-        const size_t position = valuesRaw.size();
         valuesRaw.push_back(store.ownElement(inputRaw[row]));
-        groupPositions[group].push_back(position);
+        valueGroups.addValue(group);
     }
 }
 
@@ -328,7 +311,7 @@ template <typename Container>
 void collectOptContainerFold(Column* values,
                              const Column* input,
                              const std::vector<size_t>& groups,
-                             std::vector<std::vector<size_t>>& groupPositions,
+                             NLCollectedGroups& valueGroups,
                              const NLGroupDistinctTally* distinct,
                              NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Container>*>(values)->getRaw();
@@ -337,9 +320,8 @@ void collectOptContainerFold(Column* values,
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
         for (size_t row = first; row < last; row++) {
-            const size_t position = valuesRaw.size();
             valuesRaw.push_back(store.ownElement(inputValues[row]));
-            groupPositions[groups[row]].push_back(position);
+            valueGroups.addValue(groups[row]);
         }
     });
 }
@@ -348,7 +330,7 @@ template <typename Container>
 void collectOptContainerFoldDistinct(Column* values,
                                      const Column* input,
                                      const std::vector<size_t>& groups,
-                                     std::vector<std::vector<size_t>>& groupPositions,
+                                     NLCollectedGroups& valueGroups,
                                      const NLGroupDistinctTally* distinct,
                                      NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Container>*>(values)->getRaw();
@@ -360,10 +342,8 @@ void collectOptContainerFoldDistinct(Column* values,
             if (!distinct->isNew(row)) {
                 continue;
             }
-
-            const size_t position = valuesRaw.size();
             valuesRaw.push_back(store.ownElement(inputValues[row]));
-            groupPositions[groups[row]].push_back(position);
+            valueGroups.addValue(groups[row]);
         }
     });
 }
@@ -392,7 +372,7 @@ void unwindCollectValueEmit(const Column* values,
 // and store the resulting ListView in the list output.
 template <typename Primitive>
 void collectListEmit(const Column* values,
-                     const std::vector<std::vector<size_t>>& groupPositions,
+                     const NLCollectedGroups& valueGroups,
                      size_t begin,
                      size_t count,
                      ListBuffer<>& listBuffer,
@@ -405,12 +385,13 @@ void collectListEmit(const Column* values,
 
     std::vector<ListBuffer<>::ListItemVariant> elements;
     for (size_t index = 0; index < count; index++) {
-        const std::vector<size_t>& positions = groupPositions[begin + index];
+        const size_t group = begin + index;
+        const size_t valueCount = valueGroups.getValueCount(group);
 
         elements.clear();
-        elements.reserve(positions.size());
-        for (const size_t position : positions) {
-            elements.push_back(ListBuffer<>::ListItemVariant {valuesRaw[position]});
+        elements.reserve(valueCount);
+        for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
+            elements.push_back(ListBuffer<>::ListItemVariant {valuesRaw[valueGroups.getPosition(group, valueIndex)]});
         }
 
         outputRaw.push_back(listBuffer.insert(elements));
@@ -554,11 +535,8 @@ void NLExecutor::runCollectUpdate(NLExecutionContext* context, NLFunctionData* d
     const ColumnVector<size_t>* rowGroups = groupTable.getRowGroupColumn();
     const std::vector<size_t>& groupIndices = rowGroups->getRaw();
 
-    // Grow the per-group position lists to the new group count, then append this step's
-    // present values to their groups' lists.
+    // Append this step's present values, each with its group.
     for (NLCollectState::ValueColumn& valueColumn : valueColumns) {
-        valueColumn._groupPositions.resize(groupCount);
-
         if (valueColumn._distinct) {
             valueColumn._distinct->assign(rowGroups, valueColumn._input);
         }
@@ -566,7 +544,7 @@ void NLExecutor::runCollectUpdate(NLExecutionContext* context, NLFunctionData* d
         valueColumn._fold(valueColumn._buffer,
                           valueColumn._input,
                           groupIndices,
-                          valueColumn._groupPositions,
+                          valueColumn._groups,
                           valueColumn._distinct,
                           state->collectedValues());
     }
@@ -684,8 +662,10 @@ void NLExecutor::runUnwindCollectLoop(NLExecutionContext* context, NLFunctionDat
 
     NLGroupTable& groupTable = state->groupTable();
     NLCollectState::ValueColumn& unwound = state->unwoundColumn();
-    const std::vector<std::vector<size_t>>& groupPositions = unwound._groupPositions;
-    const size_t totalGroups = groupPositions.size();
+    const size_t totalGroups = groupTable.getGroupCount();
+
+    NLCollectedGroups& valueGroups = unwound._groups;
+    valueGroups.sort(totalGroups, unwound._buffer->size());
 
     ColumnVector<size_t>* groupIndices = loopData->getGroupIndices();
     ColumnVector<size_t>* positions = loopData->getPositions();
@@ -695,7 +675,7 @@ void NLExecutor::runUnwindCollectLoop(NLExecutionContext* context, NLFunctionDat
     // skipped, so they contribute no row - matching UNWIND of an empty list.
     size_t currentGroup = 0;
     size_t indexInGroup = 0;
-    while (currentGroup < totalGroups && groupPositions[currentGroup].empty()) {
+    while (currentGroup < totalGroups && valueGroups.getValueCount(currentGroup) == 0) {
         currentGroup++;
     }
 
@@ -707,16 +687,14 @@ void NLExecutor::runUnwindCollectLoop(NLExecutionContext* context, NLFunctionDat
 
         // Fill up to chunkSize rows, each the next (group, element) pair.
         while (groupIndicesRaw.size() < chunkSize && currentGroup < totalGroups) {
-            const std::vector<size_t>& groupPos = groupPositions[currentGroup];
-
             groupIndicesRaw.push_back(currentGroup);
-            positionsRaw.push_back(groupPos[indexInGroup]);
+            positionsRaw.push_back(valueGroups.getPosition(currentGroup, indexInGroup));
             indexInGroup++;
 
-            if (indexInGroup == groupPos.size()) {
+            if (indexInGroup == valueGroups.getValueCount(currentGroup)) {
                 indexInGroup = 0;
                 currentGroup++;
-                while (currentGroup < totalGroups && groupPositions[currentGroup].empty()) {
+                while (currentGroup < totalGroups && valueGroups.getValueCount(currentGroup) == 0) {
                     currentGroup++;
                 }
             }
@@ -744,6 +722,10 @@ void NLExecutor::runCollectLoop(NLExecutionContext* context, NLFunctionData* dat
     NLGroupAggregates& aggregates = state->aggregates();
     NLStepBuffers* const stepBuffers = loopData->getStepBuffers();
 
+    for (NLCollectState::ValueColumn& valueColumn : state->valueColumns()) {
+        valueColumn._groups.sort(totalGroups, valueColumn._buffer->size());
+    }
+
     // Re-chunk the groups: each step slices the next chunk of key values from the key
     // buffers and materializes one list cell per group (a ListView over that group's
     // run in the list buffer), then runs the body. A grouped collect over no row has no
@@ -757,7 +739,7 @@ void NLExecutor::runCollectLoop(NLExecutionContext* context, NLFunctionData* dat
 
         for (NLCollectState::ValueColumn& valueColumn : state->valueColumns()) {
             valueColumn._listEmit(valueColumn._buffer,
-                                  valueColumn._groupPositions,
+                                  valueColumn._groups,
                                   offset,
                                   stepGroups,
                                   state->listBuffer(),
