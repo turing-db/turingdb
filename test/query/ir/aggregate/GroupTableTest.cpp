@@ -274,6 +274,15 @@ TEST_F(GroupTableTest, groupsListsAndMaps) {
                               {{"{a: 1}", "3"}, {"{a: 0}", "3"}});
 }
 
+TEST_F(GroupTableTest, emitsTheStringKeysTheHashTableKeeps) {
+    expectRowsInOrderInEveryChunking("UNWIND range(1, 12) AS x WITH CASE WHEN x % 4 = 0 THEN null ELSE 's' + toString(x % 3) END AS s "
+                                     "RETURN s, count(*)",
+                                     {{"s1", "3"}, {"s2", "3"}, {"s0", "3"}, {"null", "3"}});
+    expectRowsInEveryChunking("UNWIND [1, 2, 3] AS k CALL { WITH k UNWIND range(1, k) AS x RETURN 's' + toString(x % 2) AS s, count(*) AS c } "
+                              "RETURN k, s, c",
+                              {{"1", "s1", "1"}, {"2", "s1", "1"}, {"2", "s0", "1"}, {"3", "s1", "2"}, {"3", "s0", "1"}});
+}
+
 TEST_F(GroupTableTest, appendsTheKeyValueAnEarlierGroupHolds) {
     expectRowsInEveryChunking("MATCH p = (n:Person)-[:INTERESTED_IN]->(i) UNWIND [1, 2] AS k "
                               "WITH p, k, count(*) AS c "

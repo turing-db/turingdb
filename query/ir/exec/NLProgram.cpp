@@ -668,8 +668,12 @@ void NLGroupTable::assign(size_t rowCount) {
     for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
         const KeyColumn& key = _keyColumns[keyIndex];
 
-        findHeldGroups(keyIndex);
-        key._gatherAppend(key._input, newGroupRows, _heldGroups, key._buffer, _keyValues);
+        if (_hashTable.keepsKeyValues()) {
+            _hashTable.appendCreatedKeyValues(key._buffer);
+        } else {
+            findHeldGroups(keyIndex);
+            key._gatherAppend(key._input, newGroupRows, _heldGroups, key._buffer, _keyValues);
+        }
     }
 }
 
