@@ -302,3 +302,4 @@ target_include_directories(test_query_ir_per_run_import_schema_id PRIVATE ${IR_T
 
 # A body run once per row returns its import beside a count the graph's node counts answer: TUR-444.
 add_turing_test(test_query_ir_per_run_import_beside_scan_count PerRunImportBesideScanCountTest.cpp)
+add_turing_test(test_query_ir_subquery_answer_column SubqueryAnswerColumnTest.cpp)

@@ -452,22 +452,25 @@ size_t NLSubqueryExpressionState::getRowCount() const {
 }
 
 void NLExistsState::reset() {
-    _matched.assign(getRowCount(), false);
+    _answers->getRaw().assign(getRowCount(), CustomBool {false});
 }
 
 void NLCountSubqueryState::reset() {
-    _counts.assign(getRowCount(), 0);
+    _counts->getRaw().assign(getRowCount(), 0);
 }
 
 void NLCountSubqueryState::addRows(uint64_t row, size_t rowCount) {
-    bioassert(row < _counts.size(), "Row {} is outside the {} rows of the step", row, _counts.size());
-    _counts[row] += rowCount;
+    std::vector<uint64_t>& counts = _counts->getRaw();
+    bioassert(row < counts.size(), "Row {} is outside the {} rows of the step", row, counts.size());
+    counts[row] += rowCount;
 }
 
 void NLCountSubqueryState::addTaggedRows(std::span<const uint64_t> tag) {
+    std::vector<uint64_t>& counts = _counts->getRaw();
+
     for (const uint64_t row : tag) {
-        bioassert(row < _counts.size(), "Row tag {} is outside the {} rows of the step", row, _counts.size());
-        _counts[row]++;
+        bioassert(row < counts.size(), "Row tag {} is outside the {} rows of the step", row, counts.size());
+        counts[row]++;
     }
 }
 
@@ -485,12 +488,6 @@ NLCountSubqueryTallyData::NLCountSubqueryTallyData(NLCountSubqueryState* state,
     _tag(tag),
     _row(row),
     _rows(rows)
-{
-}
-
-NLCountSubqueryResultData::NLCountSubqueryResultData(NLCountSubqueryState* state, ColumnVector<uint64_t>* result)
-    : _state(state),
-    _result(result)
 {
 }
 

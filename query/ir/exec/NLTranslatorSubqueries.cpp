@@ -120,6 +120,7 @@ void NLTranslator::translateOptionalDrainLoop(const IteratorConfig& config,
 void NLTranslator::translateExistsBuffer(nl::ExistsBuffer buffer, NLStmtContainer* body) {
     NLExistsState* state = _program->allocExistsState();
     _existsStates[buffer.getState()] = state;
+    state->setAnswers(static_cast<ColumnVector<CustomBool>*>(allocColumnForKind(NLChunkKind::Bool)));
 
     translateSubqueryExpressionReset(state, buffer.getInputColumns(), buffer.getTag(), body);
 }
@@ -144,13 +145,10 @@ void NLTranslator::translateExistsMark(nl::ExistsMark mark, NLStmtContainer* bod
     body->emplaceStmt(&NLExecutor::runExistsMark, data);
 }
 
+// The marks write the answers in the chunk the result stands for, so the result runs nothing
 void NLTranslator::translateExistsResult(nl::ExistsResult result, NLStmtContainer* body) {
-    NLExistsState* state = existsStateFor(result.getState());
-
-    ColumnVector<CustomBool>* answer = static_cast<ColumnVector<CustomBool>*>(allocColumn(result.getResult()));
-
-    NLExistsResultData* data = _program->allocFunctionData<NLExistsResultData>(state, answer);
-    body->emplaceStmt(&NLExecutor::runExistsResult, data);
+    const NLExistsState* state = existsStateFor(result.getState());
+    _valueSlots[result.getResult()] = state->getAnswers();
 }
 
 NLExistsState* NLTranslator::existsStateFor(mlir::Value handle) const {
@@ -165,6 +163,7 @@ NLExistsState* NLTranslator::existsStateFor(mlir::Value handle) const {
 void NLTranslator::translateCountSubqueryBuffer(nl::CountSubqueryBuffer buffer, NLStmtContainer* body) {
     NLCountSubqueryState* state = _program->allocCountSubqueryState();
     _countSubqueryStates[buffer.getState()] = state;
+    state->setCounts(static_cast<ColumnVector<uint64_t>*>(allocColumnForKind(NLChunkKind::UInt64)));
 
     translateSubqueryExpressionReset(state, buffer.getInputColumns(), buffer.getTag(), body);
 }
@@ -208,12 +207,8 @@ void NLTranslator::translateCountSubqueryTally(nl::CountSubqueryTally tally, NLS
 }
 
 void NLTranslator::translateCountSubqueryResult(nl::CountSubqueryResult result, NLStmtContainer* body) {
-    NLCountSubqueryState* state = countSubqueryStateFor(result.getState());
-
-    ColumnVector<uint64_t>* counts = static_cast<ColumnVector<uint64_t>*>(allocColumn(result.getResult()));
-
-    NLCountSubqueryResultData* data = _program->allocFunctionData<NLCountSubqueryResultData>(state, counts);
-    body->emplaceStmt(&NLExecutor::runCountSubqueryResult, data);
+    const NLCountSubqueryState* state = countSubqueryStateFor(result.getState());
+    _valueSlots[result.getResult()] = state->getCounts();
 }
 
 NLCountSubqueryState* NLTranslator::countSubqueryStateFor(mlir::Value handle) const {

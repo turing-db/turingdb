@@ -307,16 +307,18 @@ public:
     void reset() override;
 
     void markMatched(size_t row) {
-        bioassert(row < _matched.size(), "Row tag {} is outside the {} rows of the step", row, _matched.size());
-        _matched[row] = true;
+        std::vector<CustomBool>& answers = _answers->getRaw();
+        bioassert(row < answers.size(), "Row tag {} is outside the {} rows of the step", row, answers.size());
+        answers[row] = CustomBool {true};
     }
 
-    const std::vector<bool>& matched() const { return _matched; }
+    // The chunk nl.exists_result stands for, written in place: one flag per row of this
+    // step's input chunks, cleared by the reset and set by the mark through the row tag
+    ColumnVector<CustomBool>* getAnswers() const { return _answers; }
+    void setAnswers(ColumnVector<CustomBool>* answers) { _answers = answers; }
 
 private:
-    // One flag per row of this step's input chunks, cleared by the reset and set by the
-    // mark through the row tag.
-    std::vector<bool> _matched;
+    ColumnVector<CustomBool>* _answers {nullptr};
 };
 
 // nl.exists_buffer and nl.count_subquery_buffer data: empties an accumulator and lays the
@@ -362,24 +364,6 @@ private:
     std::vector<const Column*> _columns;
 };
 
-// nl.exists_result data: lays the accumulator's flags out as the boolean chunk the EXISTS
-// stands for, row-aligned with the chunks the accumulator was opened over.
-class NLExistsResultData : public NLFunctionData {
-public:
-    NLExistsResultData(NLExistsState* state, ColumnVector<CustomBool>* result)
-        : _state(state),
-        _result(result)
-    {
-    }
-
-    NLExistsState* getState() const { return _state; }
-    ColumnVector<CustomBool>* getResult() const { return _result; }
-
-private:
-    NLExistsState* _state {nullptr};
-    ColumnVector<CustomBool>* _result {nullptr};
-};
-
 // A count per row of the step
 class NLCountSubqueryState : public NLSubqueryExpressionState {
 public:
@@ -388,10 +372,11 @@ public:
     void addRows(uint64_t row, size_t rowCount);
     void addTaggedRows(std::span<const uint64_t> tag);
 
-    const std::vector<uint64_t>& getCounts() const { return _counts; }
+    ColumnVector<uint64_t>* getCounts() const { return _counts; }
+    void setCounts(ColumnVector<uint64_t>* counts) { _counts = counts; }
 
 private:
-    std::vector<uint64_t> _counts;
+    ColumnVector<uint64_t>* _counts {nullptr};
 };
 
 // nl.count_subquery_tally data: counts the entries of the tag toward the rows they name,
@@ -414,18 +399,6 @@ private:
     const ColumnVector<uint64_t>* _tag {nullptr};
     const ColumnVector<uint64_t>* _row {nullptr};
     const Column* _rows {nullptr};
-};
-
-class NLCountSubqueryResultData : public NLFunctionData {
-public:
-    NLCountSubqueryResultData(NLCountSubqueryState* state, ColumnVector<uint64_t>* result);
-
-    NLCountSubqueryState* getState() const { return _state; }
-    ColumnVector<uint64_t>* getResult() const { return _result; }
-
-private:
-    NLCountSubqueryState* _state {nullptr};
-    ColumnVector<uint64_t>* _result {nullptr};
 };
 
 }
