@@ -79,6 +79,10 @@ mlir::db::ColumnType DBProgramGenerator::allocColumnType(mlir::Type type) {
     return mlir::db::ColumnType::get(_mlirCtxt, type);
 }
 
+mlir::Type DBProgramGenerator::unresolvedListType() {
+    return mlir::storage::ListType::get(_mlirCtxt, mlir::NoneType::get(_mlirCtxt));
+}
+
 void DBProgramGenerator::registerValue(const VariableDependency* var, mlir::TypedValue<mlir::Type> val) {
     _part._varMap[var].emplace_back(val);
 }

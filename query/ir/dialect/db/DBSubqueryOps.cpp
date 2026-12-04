@@ -4,6 +4,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "DBColumnChecks.h"
 #include "DBRegionColumns.h"
 
 using namespace mlir;
@@ -85,6 +86,10 @@ LogicalResult verifySubqueryExpression(SubqueryOp subquery) {
 // The pattern takes one argument per input column and the row tag, and ends naming what
 // each match contributes to the list of the row it came from.
 LogicalResult PatternComprehension::verify() {
+    if (failed(verifyListResult(getOperation(), getResult()))) {
+        return failure();
+    }
+
     Block& patternBlock = getPattern().front();
 
     auto yield = dyn_cast_or_null<ComprehensionYield>(patternBlock.empty() ? nullptr : &patternBlock.back());
@@ -242,6 +247,10 @@ LogicalResult CountSubquery::verify() {
 }
 
 LogicalResult CollectSubquery::verify() {
+    if (failed(verifyListResult(getOperation(), getResult()))) {
+        return failure();
+    }
+
     return verifySubqueryExpression<CollectSubqueryYield>(*this);
 }
 

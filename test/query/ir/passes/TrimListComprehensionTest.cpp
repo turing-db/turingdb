@@ -54,8 +54,8 @@ func.func @main() {
     %keep = db.gt %x, %ageIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
     %kept:2 = db.filter(%keep, {%x, %tag}) : (!db.column<!storage.bool>, !db.column<none>, !db.column<ui64>) -> (!db.column<none>, !db.column<ui64>)
     db.comprehension_yield %kept#1, %kept#0 : !db.column<none>
-  } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<i64>>) -> !db.column<none>
-  db.output(%name, %r) : !db.column<!storage.nullable<!storage.string>>, !db.column<none>
+  } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<none>>>
+  db.output(%name, %r) : !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.list<none>>>
   return
 }
 )mlir";
@@ -194,8 +194,8 @@ func.func @main() {
   %r = db.list_comprehension(%xs, {%n}) {
   ^bb0(%element: !db.column<none>, %tag: !db.column<ui64>, %nIn: !db.column<!storage.node_id>):
     db.comprehension_yield %tag, %element : !db.column<none>
-  } : (!db.column<!storage.list<none>>, !db.column<!storage.node_id>) -> !db.column<none>
-  db.output(%name, %r) : !db.column<!storage.nullable<!storage.string>>, !db.column<none>
+  } : (!db.column<!storage.list<none>>, !db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.list<none>>>
+  db.output(%name, %r) : !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.list<none>>>
   return
 }
 )mlir";
@@ -226,8 +226,8 @@ func.func @main() {
     %ten = db.constant(10 : i64)
     %times = db.mul %x, %ten : (!db.column<none>, !db.column<i64>) -> !db.column<none>
     db.comprehension_yield %tag, %times : !db.column<none>
-  } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.node_id>) -> !db.column<none>
-  db.output(%name, %r) : !db.column<!storage.nullable<!storage.string>>, !db.column<none>
+  } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.list<none>>>
+  db.output(%name, %r) : !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.list<none>>>
   return
 }
 )mlir";
@@ -266,10 +266,10 @@ func.func @main() {
       %17:2 = db.filter(%16, {%arg7, %arg10}) : (!db.column<!storage.bool>, !db.column<ui64>, !db.column<!storage.node_id>) -> (!db.column<ui64>, !db.column<!storage.node_id>)
       %18 = db.get_node_properties(%17#1, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
       db.comprehension_yield %17#0, %18 : !db.column<!storage.nullable<!storage.string>>
-    } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.edge_type_id>, !db.column<none>) -> !db.column<none>
-    db.comprehension_yield %13#1, %15 : !db.column<none>
-  } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.edge_type_id>) -> !db.column<none>
-  db.output(%10) : !db.column<none>
+    } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.edge_type_id>, !db.column<none>) -> !db.column<!storage.nullable<!storage.list<none>>>
+    db.comprehension_yield %13#1, %15 : !db.column<!storage.nullable<!storage.list<none>>>
+  } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.edge_type_id>) -> !db.column<!storage.nullable<!storage.list<none>>>
+  db.output(%10) : !db.column<!storage.nullable<!storage.list<none>>>
   return
 }
 )mlir";

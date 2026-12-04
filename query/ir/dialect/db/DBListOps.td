@@ -186,7 +186,7 @@ def ListSlice : TuringOp<"list_slice", [MayRaise, ConstantThroughOperands, AttrS
 
       %run = db.list_slice(%xs, from %a, to %b) : (!db.column<!storage.list<i64>>,
                                                    !db.column<i64>,
-                                                   !db.column<i64>) -> !db.column<none>
+                                                   !db.column<i64>) -> !db.column<!storage.nullable<!storage.list<none>>>
 
     A bound is absent where the query left it out, which runs from the start or to the
     end. A negative bound counts from the end, and one running past the list is clamped to
@@ -200,6 +200,8 @@ def ListSlice : TuringOp<"list_slice", [MayRaise, ConstantThroughOperands, AttrS
 
   let arguments = (ins Column:$list, Optional<Column>:$from, Optional<Column>:$to);
   let results   = (outs Column:$result);
+
+  let hasVerifier = 1;
 
   let assemblyFormat = [{
     `(` $list (`,` `from` $from^)? (`,` `to` $to^)? `)` attr-dict `:`
@@ -287,7 +289,7 @@ def ListComprehension : TuringOp<"list_comprehension", [Pure, ConstantThroughOpe
           %xk, %tagk, %nk = db.filter(%keep, {%x, %tag, %nIn}) : ...
           %up = db.concat %xk, %suffix : (!db.column<none>, !db.column<none>) -> !db.column<none>
           db.comprehension_yield %tagk, %up : !db.column<none>
-      }) : (!db.column<none>, !db.column<!storage.node_id>) -> !db.column<none>
+      }) : (!db.column<none>, !db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.list<none>>>
 
     The region's entry block takes the element the variable is bound to, the row tag - the
     position of the row whose list that element came from - and then one argument per
@@ -304,9 +306,10 @@ def ListComprehension : TuringOp<"list_comprehension", [Pure, ConstantThroughOpe
 
     The element column's type is the source's to decide and is resolved during lowering,
     as db.unwind's element is - a list of tagged scalars hands out tagged scalars, a list
-    of one type hands out that type. So is the result's: the list is of whatever the body
-    yields, and a row whose source cell is null gets a null list rather than an empty one,
-    which is what Cypher reads `[x IN null | x]` as.
+    of one type hands out that type. So is the element type of the lists the op builds,
+    which hold whatever the body yields, so the result is a column of nullable
+    `!storage.list<none>`. A row whose source cell is null gets a null list rather than an
+    empty one, which is what Cypher reads `[x IN null | x]` as.
   }];
 
   let arguments = (ins Column:$source, Variadic<Column>:$columns_to_filter);
