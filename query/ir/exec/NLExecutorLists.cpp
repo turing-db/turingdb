@@ -295,7 +295,7 @@ Result percentileElement(const CellView element) {
 // r's list, or no value where the list holds none. The percentile is checked only beside
 // numbers, as Neo4j reads it only off a row holding one.
 template <typename Result, typename PercentileOf>
-void runPercentileRows(const NLPercentileData* data, std::string_view functionName, PercentileOf percentileOf) {
+void runPercentileRows(NLPercentileData* data, std::string_view functionName, PercentileOf percentileOf) {
     const Column* const list = data->getList();
     const NLListReadFunction listRead = data->getListRead();
     const Column* const percentile = data->getPercentile();
@@ -308,7 +308,7 @@ void runPercentileRows(const NLPercentileData* data, std::string_view functionNa
     OutputColumn* output = static_cast<OutputColumn*>(data->getResult());
     resetForRowWrites(output, rowCount);
 
-    std::vector<CellView> numbers;
+    std::vector<CellView>& numbers = data->getNumbers();
 
     for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
         const std::optional<ListView> values = listRead(list, rowIndex);
