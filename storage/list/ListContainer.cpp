@@ -10,6 +10,28 @@
 
 using namespace db;
 
+namespace {
+
+void writeElement(ListWriteCursor& cursor, const ListBuffer<>::ListItemVariant& element) {
+    const auto write = [&cursor](const auto& value) {
+        using T = std::decay_t<decltype(value)>;
+
+        cursor.writeValue(TypeToCellTag<T>::Tag, value);
+    };
+
+    std::visit(write, element);
+}
+
+// Whether a copy takes a cell as the bytes it holds. A null is written afresh instead: the
+// byte behind its tag may come raw from a decoded value, and a copy would carry it on.
+bool copiesAsItsBytes(CellView element) {
+    const CellTag tag = element.getTag();
+
+    return tag != CellTag::Null && holdsItsValue(tag);
+}
+
+}
+
 ListContainer::ListContainer()
     : _lists(std::make_unique<ListBuffer<>>()),
     _strings(std::make_unique<StringBuffer>()),
@@ -45,14 +67,19 @@ void ListContainer::alloc(ListView list) {
 }
 
 ListView ListContainer::insert(std::span<const ListItemVariant> elements) {
-    std::vector<ListItemVariant> owned;
-    owned.reserve(elements.size());
+    const auto sizeOf = [](const auto& value) -> size_t { return sizeof(value); };
 
+    size_t valueBytes = 0;
     for (const ListItemVariant& element : elements) {
-        owned.push_back(own(element));
+        valueBytes += std::visit(sizeOf, element);
     }
 
-    return insertOwned(owned);
+    ListWriteCursor cursor = _lists->reserveList(elements.size(), valueBytes);
+    for (const ListItemVariant& element : elements) {
+        writeElement(cursor, own(element));
+    }
+
+    return cursor.getView();
 }
 
 ListView ListContainer::insertOwned(std::span<const ListItemVariant> elements) {
@@ -98,14 +125,17 @@ ListView ListContainer::copy(ListView list) {
         return _lists->gather(list.elements());
     }
 
-    std::vector<ListItemVariant> elements;
-    elements.reserve(list.size());
-
+    size_t valueBytes = 0;
     for (const CellView element : list) {
-        elements.push_back(ownedItem(element));
+        valueBytes += elementValueSize(element);
     }
 
-    return insert(elements);
+    ListWriteCursor cursor = _lists->reserveList(list.size(), valueBytes);
+    for (const CellView element : list) {
+        writeElement(cursor, own(ownedItem(element)));
+    }
+
+    return cursor.getView();
 }
 
 CellView ListContainer::copy(CellView element) {
