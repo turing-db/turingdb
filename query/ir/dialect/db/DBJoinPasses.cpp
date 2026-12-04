@@ -22,7 +22,6 @@
 #include "CardinalityEstimation.h"
 #include "metadata/GraphMetadata.h"
 #include "metadata/LabelSet.h"
-#include "views/GraphView.h"
 
 #include "IRConstantColumn.h"
 #include "DBOps.h"
@@ -239,12 +238,12 @@ bool prefersTheProduct(const EqualityCross& match, const DBPassContext& context)
         return false;
     } else if (!context._usesHashJoin) {
         return true;
-    } else if (!context._view) {
+    } else if (!context._estimation) {
         return false;
     }
 
-    const ::db::GraphView& view = *context._view;
-    const ::db::GraphMetadata& metadata = view.metadata();
+    const ::db::CardinalityEstimation& estimation = *context._estimation;
+    const ::db::GraphMetadata& metadata = estimation.getMetadata();
 
     CrossProduct product = match._product;
     const size_t leftFactorColumns = factorYieldColumns(product.getLeftFactor()).size();
@@ -253,8 +252,6 @@ bool prefersTheProduct(const EqualityCross& match, const DBPassContext& context)
     ::db::LabelSet rightLabels;
     keySideLabels(match._left, 0, metadata, leftLabels);
     keySideLabels(match._right, leftFactorColumns, metadata, rightLabels);
-
-    const ::db::CardinalityEstimation estimation(view);
 
     return estimation.shouldPreferCartesian(leftLabels, rightLabels, limitOverTheCut(match));
 }
@@ -271,14 +268,14 @@ bool buildsTheLeftFactor(const EqualityCross& match, const DBPassContext& contex
     // the one to probe - its rows multiply where a scan's are linear - and with neither or
     // both holding one the right factor is built, the way db.hash_join reads its regions.
     // The estimate needs no such proxy: it multiplies through the product itself.
-    if (!context._view) {
+    if (!context._estimation) {
         const bool leftHoldsAProduct = factorHoldsAProduct(leftFactor);
         const bool rightHoldsAProduct = factorHoldsAProduct(rightFactor);
 
         return rightHoldsAProduct && !leftHoldsAProduct;
     }
 
-    const RowEstimator estimator(*context._view);
+    const RowEstimator estimator(*context._estimation);
 
     return estimateFactorRows(leftFactor, estimator) < estimateFactorRows(rightFactor, estimator);
 }
