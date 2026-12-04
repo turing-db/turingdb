@@ -193,7 +193,7 @@ TEST(CollectFoldRunsTest, collectsEveryListOfAChunkIntoTheStore) {
 TEST(CollectFoldRunsTest, collectsTheValidIDsOfAChunk) {
     NLCollectFoldFunction fold = nullptr;
     NLCollectListEmitFunction listEmit = nullptr;
-    NLExecutor::selectCollectEntityHandlers(NLChunkKind::NodeID, false, fold, listEmit);
+    NLExecutor::selectCollectPlainHandlers(NLChunkKind::NodeID, false, fold, listEmit);
 
     std::vector<size_t> groups;
     groupsOfRows(groups);
@@ -232,7 +232,7 @@ TEST(CollectFoldRunsTest, collectsTheValidIDsOfAChunk) {
 TEST(CollectFoldRunsTest, growsTheIDBufferGeometricallyOverChunksWithANullEntity) {
     NLCollectFoldFunction fold = nullptr;
     NLCollectListEmitFunction listEmit = nullptr;
-    NLExecutor::selectCollectEntityHandlers(NLChunkKind::NodeID, false, fold, listEmit);
+    NLExecutor::selectCollectPlainHandlers(NLChunkKind::NodeID, false, fold, listEmit);
 
     std::vector<size_t> groups;
     groupsOfRows(groups);

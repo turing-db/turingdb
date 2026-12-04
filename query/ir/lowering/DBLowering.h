@@ -1028,6 +1028,10 @@ private:
     // chunk as it stands
     mlir::Value listItemChunk(mlir::Value chunk);
 
+    // @param chunk as a collect folds it: a scalar column holding a value in every row as it
+    // stands, any other chunk as a list-item read takes it
+    mlir::Value collectedValueChunk(mlir::Value chunk);
+
     mlir::Value unionColumnChunk(mlir::Value chunk);
 
     // The shape @param chunk must take for a drain to pad a missed row of it with null,

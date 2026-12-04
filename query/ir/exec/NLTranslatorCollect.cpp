@@ -102,8 +102,8 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
 
     // Each collected column is either a nullable value chunk (a property fetch), whose
     // present values accumulate in a flat buffer of the same primitive with nulls
-    // dropped to match Cypher collect, or an entity chunk, whose every row carries an
-    // ID. The fold (append) and the drain emit handlers are baked from that type here,
+    // dropped to match Cypher collect, or a plain chunk - an entity or a scalar - whose
+    // every row carries a value. The fold (append) and the drain emit handlers are baked from that type here,
     // so whichever drain the query uses reads a ready handler off the state.
     for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
         const mlir::Value column = columns[keyCount + valueIndex];
@@ -180,7 +180,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
 
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectEntityHandlers(kind, isDistinct, fold, listEmit);
+            NLExecutor::selectCollectPlainHandlers(kind, isDistinct, fold, listEmit);
 
             value._buffer = allocColumnForKind(kind);
             value._fold = fold;
