@@ -26,3 +26,6 @@ target_sources(test_query_ir_collect_groups_memory PRIVATE HeapSamplingSink.cpp)
 
 add_call_v3_test(test_query_ir_collect_repeated_view_memory CollectRepeatedViewMemoryTest.cpp)
 target_sources(test_query_ir_collect_repeated_view_memory PRIVATE HeapSamplingSink.cpp)
+
+add_call_v3_test(test_query_ir_collected_cell_list_memory CollectedCellListMemoryTest.cpp)
+target_sources(test_query_ir_collected_cell_list_memory PRIVATE HeapSamplingSink.cpp)

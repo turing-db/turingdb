@@ -38,6 +38,40 @@ void appendOwnedRun(std::vector<Element>& valuesRaw,
                    [&](const Element& element) { return ownedRun.own(store, element); });
 }
 
+size_t collectedValueCount(const NLCollectedGroups& valueGroups, size_t begin, size_t count) {
+    size_t valueCount = 0;
+    for (size_t group = begin; group < begin + count; group++) {
+        valueCount += valueGroups.getValueCount(group);
+    }
+
+    return valueCount;
+}
+
+// The lists of the groups in [begin, begin + count) are written one after another into
+// @param region, each a run of it; writeValue writes the value at a buffer position
+template <typename WriteValue>
+void writeGroupLists(const NLCollectedGroups& valueGroups,
+                     size_t begin,
+                     size_t count,
+                     ListView region,
+                     std::vector<ListView>& outputRaw,
+                     WriteValue&& writeValue) {
+    outputRaw.resize(count);
+
+    size_t firstElement = 0;
+    for (size_t index = 0; index < count; index++) {
+        const size_t group = begin + index;
+        const size_t valueCount = valueGroups.getValueCount(group);
+
+        for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
+            writeValue(valueGroups.getPosition(group, valueIndex));
+        }
+
+        outputRaw[index] = region.slice(firstElement, valueCount);
+        firstElement += valueCount;
+    }
+}
+
 // Append a chunk's present values to the flat value buffer, recording the group of each.
 // A null value is skipped (Cypher collect ignores nulls). The flat buffer holds the
 // collected type's primitive; the input is its nullable value chunk.
@@ -263,8 +297,8 @@ void collectTaggedFoldDistinct(Column* values,
     }
 }
 
-// The type-erased sibling of collectListEmit: each buffered cell goes into the list
-// buffer as the value its own tag names, so the list keeps the types it gathered.
+// The type-erased sibling of collectListEmit: the fold copied each cell into the store, so
+// a list is the views of its cells where the store holds them.
 void collectTaggedListEmit(const Column* values,
                            const NLCollectedGroups& valueGroups,
                            size_t begin,
@@ -274,22 +308,12 @@ void collectTaggedListEmit(const Column* values,
     const auto& valuesRaw = static_cast<const ColumnVector<CellView>*>(values)->getRaw();
     auto& outputRaw = static_cast<ColumnVector<ListView>*>(output)->getRaw();
 
-    outputRaw.clear();
-    outputRaw.reserve(count);
+    const size_t elementCount = collectedValueCount(valueGroups, begin, count);
+    ListWriteCursor cursor = listBuffer.reserveViews(elementCount);
 
-    std::vector<ListBuffer<>::ListItemVariant> elements;
-    for (size_t index = 0; index < count; index++) {
-        const size_t group = begin + index;
-        const size_t valueCount = valueGroups.getValueCount(group);
-
-        elements.clear();
-        elements.reserve(valueCount);
-        for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
-            elements.push_back(taggedItem<ListBuffer<>::ListItemVariant>(valuesRaw[valueGroups.getPosition(group, valueIndex)]));
-        }
-
-        outputRaw.push_back(listBuffer.insert(elements));
-    }
+    writeGroupLists(valueGroups, begin, count, cursor.getView(), outputRaw, [&](size_t position) {
+        cursor.writeView(valuesRaw[position]);
+    });
 }
 
 // The list and map sibling of collectValidIDFoldDistinct: two cells are the same value
@@ -383,9 +407,8 @@ void unwindCollectValueEmit(const Column* values,
     }
 }
 
-// Emit a chunk of per-group lists (nl.collect): the lists of the groups in [begin, begin+count)
-// are written one after another into one region of the list buffer, each group's elements a
-// contiguous run of it, and each group's ListView is stored in the list output.
+// Emit a chunk of per-group lists (nl.collect): the values of each group in [begin, begin+count)
+// are written into the list buffer, and the group's ListView is stored in the list output.
 template <typename Primitive>
 void collectListEmit(const Column* values,
                      const NLCollectedGroups& valueGroups,
@@ -396,28 +419,12 @@ void collectListEmit(const Column* values,
     const auto& valuesRaw = static_cast<const ColumnVector<Primitive>*>(values)->getRaw();
     auto& outputRaw = static_cast<ColumnVector<ListView>*>(output)->getRaw();
 
-    size_t elementCount = 0;
-    for (size_t group = begin; group < begin + count; group++) {
-        elementCount += valueGroups.getValueCount(group);
-    }
-
+    const size_t elementCount = collectedValueCount(valueGroups, begin, count);
     ListWriteCursor cursor = listBuffer.reserveList(elementCount, elementCount * sizeof(Primitive));
-    const ListView region = cursor.getView();
 
-    outputRaw.resize(count);
-
-    size_t firstElement = 0;
-    for (size_t index = 0; index < count; index++) {
-        const size_t group = begin + index;
-        const size_t valueCount = valueGroups.getValueCount(group);
-
-        for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
-            cursor.writeValue(TypeToCellTag<Primitive>::Tag, valuesRaw[valueGroups.getPosition(group, valueIndex)]);
-        }
-
-        outputRaw[index] = region.slice(firstElement, valueCount);
-        firstElement += valueCount;
-    }
+    writeGroupLists(valueGroups, begin, count, cursor.getView(), outputRaw, [&](size_t position) {
+        cursor.writeValue(TypeToCellTag<Primitive>::Tag, valuesRaw[position]);
+    });
 }
 
 // Invoke handler with the element a collect of a nullable chunk of @param kind buffers: a
