@@ -25,6 +25,17 @@ uint64_t untaggedRow(const ColumnVector<uint64_t>* row) {
     return row ? row->getRaw().front() : 0;
 }
 
+// The tag holds each row's position, so the body carries it the way it carries any other
+// column and reads the row each of its rows belongs to off it. Nothing else writes the tag,
+// so its rows already hold their positions and a step writes only the rows it adds.
+void extendRowTag(ColumnVector<uint64_t>* tag, size_t rowCount) {
+    std::vector<uint64_t>& tagRaw = tag->getRaw();
+    const size_t taggedRows = std::min(tagRaw.size(), rowCount);
+
+    tagRaw.resize(rowCount);
+    std::iota(tagRaw.begin() + taggedRows, tagRaw.end(), uint64_t {taggedRows});
+}
+
 }
 
 void NLExecutor::runRowListsReset(NLExecutionContext* context, NLFunctionData* data) {
@@ -36,12 +47,7 @@ void NLExecutor::runRowListsReset(NLExecutionContext* context, NLFunctionData* d
     const size_t rowCount = cardinality ? cardinality->size() : 1;
 
     reset->getState()->reset(rowCount);
-
-    // The tag holds each row's position, so the body carries it the way it carries any
-    // other column and the collect reads the row each value belongs to off it.
-    std::vector<uint64_t>& tagRaw = reset->getTag()->getRaw();
-    tagRaw.resize(rowCount);
-    std::iota(tagRaw.begin(), tagRaw.end(), uint64_t {0});
+    extendRowTag(reset->getTag(), rowCount);
 }
 
 void NLExecutor::runRowListsCollect(NLExecutionContext* context, NLFunctionData* data) {
@@ -91,12 +97,7 @@ void NLExecutor::runOptionalReset(NLExecutionContext* context, NLFunctionData* d
     NLOptionalState* state = reset->getState();
 
     state->reset();
-
-    // The tag holds each input row's position, so the pattern carries it the way it
-    // carries any other column and the collect reads the rows it matched off it.
-    std::vector<uint64_t>& tagRaw = reset->getTag()->getRaw();
-    tagRaw.resize(state->getRowCount());
-    std::iota(tagRaw.begin(), tagRaw.end(), uint64_t {0});
+    extendRowTag(reset->getTag(), state->getRowCount());
 }
 
 void NLExecutor::runOptionalCollect(NLExecutionContext* context, NLFunctionData* data) {
@@ -175,12 +176,7 @@ void NLExecutor::runSubqueryExpressionReset(NLExecutionContext* context, NLFunct
     NLSubqueryExpressionState* state = reset->getState();
 
     state->reset();
-
-    // The tag holds each input row's position, so the body carries it the way it carries
-    // any other column and the mark reads the rows it reached off it.
-    std::vector<uint64_t>& tagRaw = reset->getTag()->getRaw();
-    tagRaw.resize(state->getRowCount());
-    std::iota(tagRaw.begin(), tagRaw.end(), uint64_t {0});
+    extendRowTag(reset->getTag(), state->getRowCount());
 }
 
 void NLExecutor::runExistsMark(NLExecutionContext* context, NLFunctionData* data) {
