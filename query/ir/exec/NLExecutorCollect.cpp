@@ -22,6 +22,17 @@ using namespace db;
 
 namespace {
 
+template <typename Element>
+void appendOwnedRun(std::vector<Element>& valuesRaw, std::span<const Element> run, NLValueStore& store) {
+    const size_t base = valuesRaw.size();
+    valuesRaw.resize(base + run.size());
+
+    std::transform(run.begin(),
+                   run.end(),
+                   valuesRaw.begin() + base,
+                   [&store](const Element& element) { return store.ownElement(element); });
+}
+
 // Append a chunk's present values to the flat value buffer, recording the group of each.
 // A null value is skipped (Cypher collect ignores nulls). The flat buffer holds the
 // collected type's primitive; the input is its nullable value chunk.
@@ -35,12 +46,13 @@ void collectFold(Column* values,
     auto& valuesRaw = static_cast<ColumnVector<Primitive>*>(values)->getRaw();
     const ColumnOptVector<Primitive>* typedInput = static_cast<const ColumnOptVector<Primitive>*>(input);
     const std::vector<Primitive>& inputValues = typedInput->getValues();
+    const std::span<const size_t> rowGroups {groups};
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
-        for (size_t row = first; row < last; row++) {
-            valuesRaw.push_back(store.ownElement(inputValues[row]));
-            valueGroups.addValue(groups[row]);
-        }
+        const size_t rowCount = last - first;
+
+        appendOwnedRun<Primitive>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), store);
+        valueGroups.addValues(rowGroups.subspan(first, rowCount));
     });
 }
 
@@ -81,10 +93,8 @@ void collectCellFold(Column* values,
     auto& valuesRaw = static_cast<ColumnVector<Cell>*>(values)->getRaw();
     const auto& inputRaw = static_cast<const ColumnVector<Cell>*>(input)->getRaw();
 
-    for (size_t row = 0; row < inputRaw.size(); row++) {
-        valuesRaw.push_back(store.ownElement(inputRaw[row]));
-        valueGroups.addValue(groups[row]);
-    }
+    appendOwnedRun<Cell>(valuesRaw, inputRaw, store);
+    valueGroups.addValues(std::span {groups}.first(inputRaw.size()));
 }
 
 // The ID sibling of collectFold: an entity an OPTIONAL MATCH did not match is an invalid
@@ -100,27 +110,19 @@ void collectValidIDFold(Column* values,
     auto& valuesRaw = static_cast<ColumnVector<IDType>*>(values)->getRaw();
     const auto& inputRaw = static_cast<const ColumnVector<IDType>*>(input)->getRaw();
 
-    const size_t base = valuesRaw.size();
     const auto isValid = [](const IDType id) { return id.isValid(); };
+    const std::span<const size_t> rowGroups {groups};
 
-    if (std::ranges::all_of(inputRaw, isValid)) {
-        valuesRaw.insert(valuesRaw.end(), inputRaw.begin(), inputRaw.end());
+    auto runEnd = inputRaw.begin();
+    while (runEnd != inputRaw.end()) {
+        const auto runBegin = std::find_if(runEnd, inputRaw.end(), isValid);
+        runEnd = std::find_if_not(runBegin, inputRaw.end(), isValid);
 
-        for (size_t row = 0; row < inputRaw.size(); row++) {
-            valueGroups.addValue(groups[row]);
-        }
+        const size_t firstRow = static_cast<size_t>(runBegin - inputRaw.begin());
+        const size_t rowCount = static_cast<size_t>(runEnd - runBegin);
 
-        return;
-    }
-
-    valuesRaw.reserve(base + inputRaw.size());
-
-    for (size_t row = 0; row < inputRaw.size(); row++) {
-        if (!inputRaw[row].isValid()) {
-            continue;
-        }
-        valuesRaw.push_back(inputRaw[row]);
-        valueGroups.addValue(groups[row]);
+        valuesRaw.insert(valuesRaw.end(), runBegin, runEnd);
+        valueGroups.addValues(rowGroups.subspan(firstRow, rowCount));
     }
 }
 
@@ -317,12 +319,13 @@ void collectOptContainerFold(Column* values,
     auto& valuesRaw = static_cast<ColumnVector<Container>*>(values)->getRaw();
     const ColumnOptVector<Container>* typedInput = static_cast<const ColumnOptVector<Container>*>(input);
     const std::vector<Container>& inputValues = typedInput->getValues();
+    const std::span<const size_t> rowGroups {groups};
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
-        for (size_t row = first; row < last; row++) {
-            valuesRaw.push_back(store.ownElement(inputValues[row]));
-            valueGroups.addValue(groups[row]);
-        }
+        const size_t rowCount = last - first;
+
+        appendOwnedRun<Container>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), store);
+        valueGroups.addValues(rowGroups.subspan(first, rowCount));
     });
 }
 
