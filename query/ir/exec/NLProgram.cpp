@@ -429,11 +429,10 @@ const ColumnVector<size_t>& NLOptionalState::missedRows() {
     }
 
     std::vector<size_t>& missedRaw = _missedRows.getRaw();
-    for (size_t row = 0; row < _matched.size(); row++) {
-        if (!_matched[row]) {
-            missedRaw.push_back(row);
-        }
-    }
+    missedRaw.resize(std::ranges::count(_matched, false));
+
+    const auto isMissed = [this](size_t row) { return !_matched[row]; };
+    std::ranges::copy_if(std::views::iota(size_t {0}, _matched.size()), missedRaw.begin(), isMissed);
 
     _swept = true;
 
