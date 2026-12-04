@@ -22,6 +22,19 @@ void resetForRowWrites(ColumnOptVector<T>* column, size_t size) {
     resizeForRowWrites(column, size);
 }
 
+// As resetForRowWrites, for a caller that writes every row: the values are left as they were,
+// not cleared to T {}, until the caller overwrites them
+template <typename T>
+void resetValidityForRowWrites(ColumnVector<T>* column, size_t size) {
+    column->resize(size);
+}
+
+template <typename T>
+void resetValidityForRowWrites(ColumnOptVector<T>* column, size_t size) {
+    column->getValues().resize(size);
+    column->assignValidityOverZeroedNulls(nullptr, nullptr);
+}
+
 // Gather rows of a carried column by applying indices
 template <typename ElementType>
 void gatherColumn(const Column* input,

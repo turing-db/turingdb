@@ -107,7 +107,7 @@ void describeGroupKeptValueState(NLGroupAggregateStateType& stateType) {
 template <typename State, typename OutputColumn, typename Finalize>
 void finalizeGroupStates(NLGroupStatePlaces places, size_t begin, size_t count, Column* output, Finalize finalize) {
     OutputColumn* typedOutput = static_cast<OutputColumn*>(output);
-    resetForRowWrites(typedOutput, count);
+    resetValidityForRowWrites(typedOutput, count);
 
     for (size_t index = 0; index < count; index++) {
         const typename OutputColumn::ValueType value = finalize(places.getState<State>(begin + index));
