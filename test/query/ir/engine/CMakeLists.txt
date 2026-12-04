@@ -20,6 +20,10 @@ add_ir_tests(test_query_ir_all_rows_loop AllRowsLoopTest.cpp)
 
 add_ir_tests(test_query_ir_tagged_row_drain TaggedRowDrainTest.cpp)
 
+add_ir_tests(test_query_ir_collect_drain_after_null_group CollectDrainAfterNullGroupTest.cpp)
+
+add_ir_tests(test_query_ir_case_merge_branch_rows CaseMergeBranchRowsTest.cpp)
+
 add_ir_tests(test_query_ir_boolean_column_class BooleanColumnClassTest.cpp)
 
 add_ir_tests(test_query_ir_mask_meets_bool_property MaskMeetsBoolPropertyTest.cpp)

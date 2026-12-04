@@ -113,6 +113,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
 
         NLCollectState::ValueColumn value;
         value._input = getColumn(column);
+        value._groups.setKeyless(keyCount == 0);
 
         if (isDistinct) {
             value._distinct = allocGroupDistinctTally(column.getType());

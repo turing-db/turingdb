@@ -1,0 +1,85 @@
+#include <gtest/gtest.h>
+
+#include <stddef.h>
+
+#include <string_view>
+
+#include "QueryInterpreterV3.h"
+
+#include "iterators/ChunkConfig.h"
+
+#include "IRTestRows.h"
+#include "WriteQueryTest.h"
+
+using namespace db;
+using namespace turing::test;
+
+// A group's list holds its values in the order they reached the collect, however the groups
+// interleave and however many rows a step holds
+class CollectedGroupsTest : public WriteQueryTest {
+protected:
+    void expectRowsAtEveryChunkSize(std::string_view query, const Rows& expected) {
+        for (const size_t chunkSize : {size_t {1}, size_t {2}, size_t {3}, ChunkConfig::CHUNK_SIZE}) {
+            SCOPED_TRACE(chunkSize);
+            _interpreter->setChunkSize(chunkSize);
+
+            expectRowsInOrder(query, expected);
+        }
+
+        _interpreter->setChunkSize(ChunkConfig::CHUNK_SIZE);
+    }
+};
+
+TEST_F(CollectedGroupsTest, keepsTheOrderOfInterleavedGroups) {
+    expectRowsAtEveryChunkSize("UNWIND range(1, 12) AS i RETURN i % 3 AS g, collect(i) AS l ORDER BY g",
+                               {{"0", "[3, 6, 9, 12]"},
+                                {"1", "[1, 4, 7, 10]"},
+                                {"2", "[2, 5, 8, 11]"}});
+}
+
+TEST_F(CollectedGroupsTest, givesAGroupOfNullsAnEmptyList) {
+    expectRowsAtEveryChunkSize("UNWIND range(1, 9) AS i WITH i % 3 AS g, CASE WHEN i % 3 = 0 THEN null ELSE i END AS v "
+                               "RETURN g, collect(v) AS l ORDER BY g",
+                               {{"0", "[]"},
+                                {"1", "[1, 4, 7]"},
+                                {"2", "[2, 5, 8]"}});
+}
+
+TEST_F(CollectedGroupsTest, collectsEveryValueWithNoKey) {
+    expectRowsAtEveryChunkSize("UNWIND range(1, 7) AS i RETURN collect(i) AS l",
+                               {{"[1, 2, 3, 4, 5, 6, 7]"}});
+}
+
+TEST_F(CollectedGroupsTest, collectsNothingWithNoKeyOverNoRow) {
+    expectRowsAtEveryChunkSize("MATCH (n:Person) WHERE n.age > 100 RETURN collect(n.name) AS l",
+                               {{"[]"}});
+}
+
+TEST_F(CollectedGroupsTest, keepsTheFirstOfEachDistinctValue) {
+    expectRowsAtEveryChunkSize("UNWIND [1, 2, 1, 3, 2, 1, 4] AS i RETURN i % 2 AS g, collect(DISTINCT i) AS l ORDER BY g",
+                               {{"0", "[2, 4]"},
+                                {"1", "[1, 3]"}});
+}
+
+TEST_F(CollectedGroupsTest, collectsValuesOfEveryType) {
+    expectRowsAtEveryChunkSize("UNWIND range(1, 6) AS i WITH i % 2 AS g, i "
+                               "RETURN g, collect(CASE WHEN i % 3 = 0 THEN 'x' + toString(i) ELSE i END) AS cells, "
+                               "collect([i, toString(i)]) AS lists, collect({i: i}) AS maps, collect(toString(i)) AS strings "
+                               "ORDER BY g",
+                               {{"0", "[2, 4, x6]", "[[2, 2], [4, 4], [6, 6]]", "[{i: 2}, {i: 4}, {i: 6}]", "[2, 4, 6]"},
+                                {"1", "[1, x3, 5]", "[[1, 1], [3, 3], [5, 5]]", "[{i: 1}, {i: 3}, {i: 5}]", "[1, 3, 5]"}});
+}
+
+TEST_F(CollectedGroupsTest, collectsTheNodesAndPathsOfEachGroup) {
+    expectRowsAtEveryChunkSize("MATCH p = (n:Person)-[:INTERESTED_IN]->(m) "
+                               "RETURN n.name AS name, collect(m.name) AS interests, size(collect(p)) AS paths, "
+                               "[x IN collect(m) | x.name] AS nodes ORDER BY name",
+                               {{"Adam", "[Bio, Cooking]", "2", "[Bio, Cooking]"},
+                                {"Cyrus", "[Gym, Travel]", "2", "[Gym, Travel]"},
+                                {"Doruk", "[Gym]", "1", "[Gym]"},
+                                {"Luc", "[Animals, Computers]", "2", "[Animals, Computers]"},
+                                {"Martina", "[Cooking]", "1", "[Cooking]"},
+                                {"Maxime", "[Bio, Padel]", "2", "[Bio, Padel]"},
+                                {"Remy", "[Ghosts, Computers, Eighties]", "3", "[Ghosts, Computers, Eighties]"},
+                                {"Suhas", "[Gym, JiuJitsu]", "2", "[Gym, JiuJitsu]"}});
+}

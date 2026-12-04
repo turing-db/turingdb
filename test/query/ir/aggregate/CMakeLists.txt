@@ -226,3 +226,7 @@ add_ir_tests(test_query_ir_nullable_string_group_table NullableStringGroupTableT
 add_turing_test(test_query_ir_group_by_numbered_key GroupByNumberedKeyTest.cpp)
 
 add_turing_test(test_query_ir_group_key_shared_copy GroupKeySharedCopyTest.cpp)
+
+add_turing_test(test_query_ir_group_key_equal_values GroupKeyEqualValuesTest.cpp)
+
+add_turing_test(test_query_ir_collected_groups CollectedGroupsTest.cpp)
