@@ -116,6 +116,29 @@ using NLCopyFunction = void (*)(const Column* input,
                                 size_t rowCount,
                                 Column* output);
 
+// One column a range copy fills: its input chunk, the fresh output chunk, and the copy of a
+// run of rows of the one to the front of the other
+class NLCopiedColumn {
+public:
+    NLCopiedColumn(const Column* input,
+                   Column* output,
+                   NLCopyFunction copy)
+        : _input(input),
+        _output(output),
+        _copy(copy)
+    {
+    }
+
+    const Column* getInput() const { return _input; }
+    Column* getOutput() const { return _output; }
+    NLCopyFunction getCopy() const { return _copy; }
+
+private:
+    const Column* _input {nullptr};
+    Column* _output {nullptr};
+    NLCopyFunction _copy {nullptr};
+};
+
 // Read the cell one element column holds at @param row as the value the list buffer
 // stores for it, tagged with the type it is. One per column kind, selected during
 // translation the way the case write families are. The memory is what a column owning its

@@ -1247,17 +1247,9 @@ private:
                         bool isOuter,
                         NLCrossProductLoopData* data);
 
-    // Allocate the fresh output column for one truncated column, map the op
-    // result to it, and append it (with its block-repeat prefix-copy) to data
-    void addTruncateColumn(mlir::Value inputValue,
-                           mlir::Value resultValue,
-                           NLLimitTruncateData* data);
-
-    // Allocate the fresh output column for one skipped column, map the op result
-    // to it, and append it (with its range suffix-copy) to data
-    void addSkipColumn(mlir::Value inputValue,
-                       mlir::Value resultValue,
-                       NLSkipTruncateData* data);
+    // Allocate the fresh output column for one column a LIMIT or a SKIP cuts, map the op
+    // result to it, and pair the two with the range copy of the rows kept
+    NLCopiedColumn buildTruncatedColumn(mlir::Value inputValue, mlir::Value resultValue);
 
     Column* allocColumn(mlir::Value chunkValue);
     Column* allocColumnIfUsed(mlir::Value chunkValue);
