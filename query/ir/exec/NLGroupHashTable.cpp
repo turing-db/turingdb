@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <bit>
 #include <concepts>
 #include <functional>
 
@@ -25,6 +26,9 @@ constexpr size_t ASSIGN_BATCH_ROWS = 256;
 constexpr size_t PREFETCH_TABLE_BYTES = 1 << 20;
 constexpr size_t PREFETCH_DISTANCE = 16;
 
+constexpr size_t NARROW_GROUP_INDEX_BYTES = 6;
+static_assert(std::endian::native == std::endian::little, "A narrow group index is the low bytes of its size_t");
+
 template <size_t Words>
 uint64_t hashPackedKey(const NLPackedKey<Words>& key) {
     uint64_t hash = mixKeyBits(key._words[0]);
@@ -36,12 +40,13 @@ uint64_t hashPackedKey(const NLPackedKey<Words>& key) {
     return hash;
 }
 
+template <size_t Width>
 void packRowGroupColumn(const Column* column, size_t beginRow, size_t endRow, const NLKeyPackTarget& target) {
     const std::vector<size_t>& raw = static_cast<const ColumnVector<size_t>*>(column)->getRaw();
     std::byte* value = target._values;
 
     for (size_t row = beginRow; row < endRow; row++) {
-        memcpy(value, &raw[row], sizeof(size_t));
+        memcpy(value, &raw[row], Width);
         value += target._valueStride;
     }
 }
@@ -629,8 +634,13 @@ void NLGroupHashTable::assign(std::span<const Column* const> keyColumns, size_t 
 void NLGroupHashTable::buildRowGroupKey(NLGroupHashKey& key) {
     key._shape = NLGroupKeyShape::Fixed;
     key._nullable = false;
-    key._packing = NLKeyPacking {&packRowGroupColumn, sizeof(size_t)};
+    key._packing = NLKeyPacking {&packRowGroupColumn<sizeof(size_t)>, sizeof(size_t)};
     key._keyAppend = &appendRowGroupKey;
+}
+
+void NLGroupHashTable::buildNarrowRowGroupKey(NLGroupHashKey& key) {
+    buildRowGroupKey(key);
+    key._packing = NLKeyPacking {&packRowGroupColumn<NARROW_GROUP_INDEX_BYTES>, NARROW_GROUP_INDEX_BYTES};
 }
 
 // Without a key every row has the empty key, so its one group is there whether or not a row
