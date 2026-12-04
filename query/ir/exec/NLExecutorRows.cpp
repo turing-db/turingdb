@@ -81,7 +81,7 @@ void NLExecutor::runEachRowLoop(NLExecutionContext* context, NLFunctionData* dat
         indicesRaw[0] = row;
 
         for (const NLCarriedColumn& column : columns) {
-            column.getGatherFunc()(column.getInput(), indices, column.getOutput());
+            column.getGatherFunc()(column.getInput(), indices->getRaw(), column.getOutput());
         }
 
         runBody(context, loopBody);
@@ -254,7 +254,6 @@ void NLExecutor::runSortLoop(NLExecutionContext* context, NLFunctionData* data) 
 
     const NLStmtContainer* loopBody = loopData->getStmts();
     const size_t chunkSize = context->getChunkSize();
-    ColumnVector<size_t>* indices = loopData->getIndices();
 
     const NLLimitState* limit = loopData->getLimit();
 
@@ -263,9 +262,7 @@ void NLExecutor::runSortLoop(NLExecutionContext* context, NLFunctionData* data) 
     // The last chunk may be partial; an empty result runs the body zero times.
     const auto runIteration = [&](size_t offset) {
         const size_t stepRows = std::min(chunkSize, totalRows - offset);
-
-        std::vector<size_t>& indicesRaw = indices->getRaw();
-        indicesRaw.assign(permutation.begin() + offset, permutation.begin() + offset + stepRows);
+        const std::span<const size_t> indices = std::span<const size_t> {permutation}.subspan(offset, stepRows);
 
         for (const NLCarriedColumn& column : loopData->columns()) {
             const NLGatherFunction gather = column.getGatherFunc();
@@ -329,7 +326,7 @@ void NLExecutor::runRowLoop(NLExecutionContext* context, NLFunctionData* data) {
 
         for (const NLCarriedColumn& column : loopData->columns()) {
             const NLGatherFunction gather = column.getGatherFunc();
-            gather(column.getInput(), indices, column.getOutput());
+            gather(column.getInput(), indicesRaw, column.getOutput());
         }
 
         runBody(context, loopBody);
@@ -369,14 +366,10 @@ void NLExecutor::runDistinctFilter(NLExecutionContext* context, NLFunctionData* 
 
     const std::vector<size_t>& newGroupRows = hashTable.getNewGroupRows();
 
-    ColumnVector<size_t>* indices = filter->getIndices();
-    std::vector<size_t>& survivingRaw = indices->getRaw();
-    survivingRaw.assign(newGroupRows.begin(), newGroupRows.end());
-
     // Gather the survivors into the fresh output chunks, in first-seen order, so a
     // downstream consumer reads a genuinely deduped chunk.
     for (const NLDistinctFilterData::FilterColumn& column : columns) {
-        column._gather(column._input, indices, column._output);
+        column._gather(column._input, newGroupRows, column._output);
     }
 }
 
@@ -410,6 +403,6 @@ void NLExecutor::runFilter(NLExecutionContext* context, NLFunctionData* data) {
     filter->getSurvivors()(mask, indices);
 
     for (const NLFilterData::FilterColumn& column : columns) {
-        column._gather(column._input, indices, column._output);
+        column._gather(column._input, indices->getRaw(), column._output);
     }
 }

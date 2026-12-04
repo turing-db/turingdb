@@ -519,12 +519,12 @@ void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionDat
 
         for (const NLCarriedColumn& column : probe->probeColumns()) {
             const NLGatherFunction gather = column.getGatherFunc();
-            gather(column.getInput(), probeIndices, column.getOutput());
+            gather(column.getInput(), probeIndices->getRaw(), column.getOutput());
         }
 
         for (const NLCarriedColumn& column : probe->buildColumns()) {
             const NLGatherFunction gather = column.getGatherFunc();
-            gather(column.getInput(), buildIndices, column.getOutput());
+            gather(column.getInput(), buildIndices->getRaw(), column.getOutput());
         }
 
         runBody(context, loopBody);

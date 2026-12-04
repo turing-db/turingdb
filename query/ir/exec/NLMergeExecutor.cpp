@@ -990,6 +990,6 @@ void NLMergeExecutor::gatherCarriedColumns() {
 
     for (const NLCarriedColumn& carried : _data->carriedColumns()) {
         const NLGatherFunction gather = carried.getGatherFunc();
-        gather(carried.getInput(), indices, carried.getOutput());
+        gather(carried.getInput(), indices->getRaw(), carried.getOutput());
     }
 }
