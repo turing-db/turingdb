@@ -70,8 +70,8 @@ public:
     /// The store the list values of this container's maps live in
     ListContainer& getLists() { return _lists; }
 
-    StringBuffer& getStrings() { return *_strings; }
-    EmbeddingBuffer& getEmbeddings() { return *_embeddings; }
+    StringBuffer& getStrings();
+    EmbeddingBuffer& getEmbeddings();
     PathBuffer& getPaths();
 
     const MapView& getView(size_t index) const { return _views[index]; }
@@ -92,6 +92,8 @@ private:
     std::unique_ptr<PathBuffer> _paths;
     ListContainer _lists;
     ViewVector _views;
+
+    MapBuffer<>& getMapBuffer();
 
     MapKeyValuePair own(const MapKeyValuePair& entry);
     MapKeyValuePair ownedEntry(MapEntryView entry);

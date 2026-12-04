@@ -83,8 +83,8 @@ public:
     /// The store the map elements of this container's lists live in, created on first use
     MapContainer& getMaps();
 
-    StringBuffer& getStrings() { return *_strings; }
-    EmbeddingBuffer& getEmbeddings() { return *_embeddings; }
+    StringBuffer& getStrings();
+    EmbeddingBuffer& getEmbeddings();
     PathBuffer& getPaths();
 
     const ListView& getView(size_t index) const { return _views[index]; }
@@ -105,6 +105,8 @@ private:
     std::unique_ptr<PathBuffer> _paths;
     std::unique_ptr<MapContainer> _maps;
     ViewVector _views;
+
+    ListBuffer<>& getListBuffer();
 
     ListItemVariant own(const ListItemVariant& element);
     ListItemVariant ownedItem(CellView element);
