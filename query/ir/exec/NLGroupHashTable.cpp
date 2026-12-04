@@ -58,12 +58,12 @@ void growCells(std::vector<Cell>& cells, CellHash cellHash) {
     const size_t mask = grown.size() - 1;
 
     for (const Cell& cell : cells) {
-        if (cell._group == NLGroupAssignment::NO_GROUP) {
+        if (cell.isEmpty()) {
             continue;
         }
 
         size_t slot = cellHash(cell) & mask;
-        while (grown[slot]._group != NLGroupAssignment::NO_GROUP) {
+        while (!grown[slot].isEmpty()) {
             slot = (slot + 1) & mask;
         }
 
@@ -337,7 +337,8 @@ NLByteKeyCells::NLByteKeyCells()
 NLByteKeyCells::~NLByteKeyCells() {
 }
 
-size_t NLByteKeyCells::findOrCreateGroup(std::string_view key, size_t row, NLGroupAssignment& assignment) {
+template <typename CreateValue>
+size_t NLByteKeyCells::findOrCreate(std::string_view key, CreateValue&& createValue) {
     const uint64_t hash = std::hash<std::string_view> {}(key);
     const size_t mask = _cells.size() - 1;
 
@@ -346,20 +347,20 @@ size_t NLByteKeyCells::findOrCreateGroup(std::string_view key, size_t row, NLGro
     while (true) {
         const Cell& cell = _cells[slot];
 
-        if (cell._group == NLGroupAssignment::NO_GROUP) {
+        if (cell.isEmpty()) {
             break;
         } else if (cell._hash == hash && cell._key == key) {
-            return cell._group;
+            return cell._value;
         }
 
         slot = (slot + 1) & mask;
     }
 
-    const size_t group = assignment.createGroup(row);
+    const size_t value = createValue();
 
     Cell& created = _cells[slot];
     created._hash = hash;
-    created._group = group;
+    created._value = value;
     created._key = _keys.own(key);
     _filledCells++;
 
@@ -367,7 +368,7 @@ size_t NLByteKeyCells::findOrCreateGroup(std::string_view key, size_t row, NLGro
         growCells(_cells, [](const Cell& cell) { return cell._hash; });
     }
 
-    return group;
+    return value;
 }
 
 void NLByteKeyCells::clear() {
@@ -400,7 +401,7 @@ void NLStringGroupHashTable<Element>::assign(std::span<const Column* const> keyC
 
     if constexpr (std::same_as<Element, std::string_view>) {
         for (size_t row = 0; row < rowCount; row++) {
-            assignment.setGroup(row, _cells.findOrCreateGroup((*input)[row], row, assignment));
+            assignment.setGroup(row, _cells.findOrCreate((*input)[row], [&] { return assignment.createGroup(row); }));
         }
     } else {
         const std::vector<std::string_view>& values = input->getValues();
@@ -412,7 +413,7 @@ void NLStringGroupHashTable<Element>::assign(std::span<const Column* const> keyC
             }
 
             for (size_t row = first; row < last; row++) {
-                assignment.setGroup(row, _cells.findOrCreateGroup(values[row], row, assignment));
+                assignment.setGroup(row, _cells.findOrCreate(values[row], [&] { return assignment.createGroup(row); }));
             }
 
             nullFirst = last;
@@ -476,20 +477,12 @@ uint64_t NLNumberedKey::numberOf(const Column* column, size_t row) {
     _valueBytes.clear();
     _keyAppend(column, row, _valueBytes);
 
-    const std::string_view bytes = _valueBytes.getBytes();
-    const auto numberIt = _numbers.find(bytes);
-    if (numberIt != _numbers.end()) {
-        return numberIt->second;
-    }
-
-    const uint64_t number = _numbers.size();
-    _numbers.emplace(bytes, number);
-
-    return number;
+    return _numbers.findOrCreate(_valueBytes.getBytes(), [this] { return _numberCount++; });
 }
 
 void NLNumberedKey::clear() {
     _numbers.clear();
+    _numberCount = 0;
 }
 
 void NLSerializedGroupHashTable::addKey(const NLGroupHashKey& key) {
@@ -523,7 +516,7 @@ void NLSerializedGroupHashTable::assign(std::span<const Column* const> keyColumn
             }
         }
 
-        assignment.setGroup(row, _cells.findOrCreateGroup(_rowKey.getBytes(), row, assignment));
+        assignment.setGroup(row, _cells.findOrCreate(_rowKey.getBytes(), [&] { return assignment.createGroup(row); }));
     }
 }
 
