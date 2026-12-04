@@ -685,11 +685,6 @@ public:
     // accumulator holds the groups both read.
     NLGroupAggregates& aggregates() { return _aggregates; }
 
-    // The query-scoped list buffer the nl.collect drain materializes per-group runs
-    // into; the ListViews it hands out span it and stay valid for the whole run. Every
-    // collected column shares it, since each run is contiguous per insert.
-    ListBuffer<>& listBuffer() { return _listBuffer; }
-
     // The collected values the buffers hold, copied in as NLSortState::values' are
     NLValueStore& collectedValues() { return _collectedValues; }
 
@@ -703,7 +698,6 @@ private:
 
     std::vector<ValueColumn> _valueColumns;
 
-    ListBuffer<> _listBuffer;
     NLValueStore _collectedValues;
 
     NLGroupAggregates _aggregates;
