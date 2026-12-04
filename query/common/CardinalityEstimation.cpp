@@ -83,6 +83,11 @@ size_t CardinalityEstimation::estimateEdgeCount(const LabelSet& source, EdgeType
 size_t CardinalityEstimation::estimateDegreeProducts(const LabelSet& labels,
                                                      const DegreeSelection& first,
                                                      const DegreeSelection& second) const {
+    size_t sum = 0;
+    if (_overrides && _overrides->findDegreeProducts(labels, first, second, sum)) {
+        return sum;
+    }
+
     GraphReader reader(_graphView);
 
     return reader.sumDegreeProducts(labels.handle(), first, second);
@@ -90,7 +95,7 @@ size_t CardinalityEstimation::estimateDegreeProducts(const LabelSet& labels,
 
 size_t CardinalityEstimation::estimateOutEdgeCount(const LabelSet& labelset) const {
     size_t count = 0;
-    if (findEdgeOverride(labelset, std::nullopt, LabelSet {}, count)) {
+    if (_overrides && _overrides->findOutEdgeCount(labelset, count)) {
         return count;
     }
 
@@ -101,7 +106,7 @@ size_t CardinalityEstimation::estimateOutEdgeCount(const LabelSet& labelset) con
 
 size_t CardinalityEstimation::estimateInEdgeCount(const LabelSet& labelset) const {
     size_t count = 0;
-    if (findEdgeOverride(LabelSet {}, std::nullopt, labelset, count)) {
+    if (_overrides && _overrides->findInEdgeCount(labelset, count)) {
         return count;
     }
 
