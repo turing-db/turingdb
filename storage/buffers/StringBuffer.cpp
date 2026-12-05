@@ -27,3 +27,15 @@ std::string_view StringBuffer::insert(std::string_view str) {
 std::span<char> StringBuffer::allocate(size_t size) {
     return {allocUninit(size), size};
 }
+
+std::span<char> StringBuffer::reserve(size_t size) {
+    _buf.reserveContiguous(size);
+    return {_buf.nextPtr(), size};
+}
+
+std::string_view StringBuffer::commit(size_t size) {
+    const char* start = _buf.nextPtr();
+    _buf.commit(size);
+
+    return {start, size};
+}
