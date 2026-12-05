@@ -10,6 +10,7 @@
 #include "columns/ColumnOptVector.h"
 
 #include "NLKeyHash.h"
+#include "NLValueStore.h"
 
 #include "BioAssert.h"
 #include "Overloaded.h"
@@ -345,6 +346,27 @@ NLByteKeyCells::~NLByteKeyCells() {
 
 template <typename CreateValue>
 size_t NLByteKeyCells::findOrCreate(std::string_view key, CreateValue&& createValue) {
+    const auto keepKey = [this, key]() {
+        _key.clear();
+        _key.append(key);
+        return _key.keep();
+    };
+
+    return findOrCreateKept(key, keepKey, createValue);
+}
+
+NLSerializedKey& NLByteKeyCells::startKey() {
+    _key.clear();
+    return _key;
+}
+
+template <typename CreateValue>
+size_t NLByteKeyCells::findOrCreateWrittenKey(CreateValue&& createValue) {
+    return findOrCreateKept(_key.getBytes(), [this]() { return _key.keep(); }, createValue);
+}
+
+template <typename KeepKey, typename CreateValue>
+size_t NLByteKeyCells::findOrCreateKept(std::string_view key, KeepKey&& keepKey, CreateValue&& createValue) {
     const uint64_t hash = std::hash<std::string_view> {}(key);
     const size_t mask = _cells.size() - 1;
 
@@ -362,7 +384,7 @@ size_t NLByteKeyCells::findOrCreate(std::string_view key, CreateValue&& createVa
         slot = (slot + 1) & mask;
     }
 
-    const std::string_view ownedKey = _keys.own(key);
+    const std::string_view ownedKey = keepKey();
     const size_t value = createValue(ownedKey);
 
     Cell& created = _cells[slot];
@@ -382,6 +404,7 @@ void NLByteKeyCells::clear() {
     _cells.assign(INITIAL_CELL_COUNT, Cell {});
     _filledCells = 0;
     _keys.clear();
+    _key.abandon();
 }
 
 template <typename Element>
@@ -532,10 +555,10 @@ void NLNumberedKey::number(const Column* column, size_t rowCount) {
 }
 
 uint64_t NLNumberedKey::numberOf(const Column* column, size_t row) {
-    _valueBytes.clear();
-    _keyAppend(column, row, _valueBytes);
+    NLSerializedKey& valueBytes = _numbers.startKey();
+    _keyAppend(column, row, valueBytes);
 
-    return _numbers.findOrCreate(_valueBytes.getBytes(), [this](std::string_view) { return _numberCount++; });
+    return _numbers.findOrCreateWrittenKey([this](std::string_view) { return _numberCount++; });
 }
 
 void NLNumberedKey::clear() {
@@ -581,17 +604,17 @@ void NLSerializedGroupHashTable::assign(std::span<const Column* const> keyColumn
     }
 
     for (size_t row = 0; row < rowCount; row++) {
-        _rowKey.clear();
+        NLSerializedKey& rowKey = _cells.startKey();
         for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
             if (const NLNumberedKey* numberedKey = _numberedKeys[keyIndex].get()) {
                 const uint64_t number = numberedKey->getNumber(row);
-                _rowKey.append(reinterpret_cast<const char*>(&number), sizeof(number));
+                rowKey.append(reinterpret_cast<const char*>(&number), sizeof(number));
             } else {
-                _keyAppends[keyIndex](keyColumns[keyIndex], row, _rowKey);
+                _keyAppends[keyIndex](keyColumns[keyIndex], row, rowKey);
             }
         }
 
-        assignment.setGroup(row, _cells.findOrCreate(_rowKey.getBytes(), [&](std::string_view) { return assignment.createGroup(row); }));
+        assignment.setGroup(row, _cells.findOrCreateWrittenKey([&](std::string_view) { return assignment.createGroup(row); }));
     }
 }
 

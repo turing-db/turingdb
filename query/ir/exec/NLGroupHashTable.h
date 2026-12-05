@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "NLSerializedKey.h"
-#include "NLValueStore.h"
+#include "buffers/StringBuffer.h"
 #include "columns/ColumnVector.h"
 
 namespace db {
@@ -238,6 +238,13 @@ public:
     template <typename CreateValue>
     size_t findOrCreate(std::string_view key, CreateValue&& createValue);
 
+    // The key findOrCreateWrittenKey looks up, written straight into the arena the cells keep
+    // their keys in, so a new key stays where it was written
+    NLSerializedKey& startKey();
+
+    template <typename CreateValue>
+    size_t findOrCreateWrittenKey(CreateValue&& createValue);
+
     void clear();
 
 private:
@@ -251,7 +258,11 @@ private:
 
     std::vector<Cell> _cells;
     size_t _filledCells {0};
-    NLValueStore _keys;
+    StringBuffer _keys;
+    NLSerializedKey _key {&_keys};
+
+    template <typename KeepKey, typename CreateValue>
+    size_t findOrCreateKept(std::string_view key, KeepKey&& keepKey, CreateValue&& createValue);
 };
 
 // The table of one string key, ClickHouse's key_string. Element is the column's element, a
@@ -294,7 +305,6 @@ private:
     NLKeyAppendFunction _keyAppend {nullptr};
     NLByteKeyCells _numbers;
     size_t _numberCount {0};
-    NLSerializedKey _valueBytes;
     std::vector<uint64_t> _rowNumbers;
 
     uint64_t numberOf(const Column* column, size_t row);
@@ -322,7 +332,6 @@ private:
     std::vector<NLKeyAppendFunction> _keyAppends;
     std::vector<std::unique_ptr<NLNumberedKey>> _numberedKeys;
     NLByteKeyCells _cells;
-    NLSerializedKey _rowKey;
 };
 
 // Maps the keys of each row of a step to the dense index of its group, 0, 1, 2... in the order
