@@ -215,8 +215,9 @@ TEST_F(NullableKeyReaderTest, packsPresentValuesAndNullBits) {
     }
 }
 
-// A null row hashes to 0 and a present row as the plain column holding its value does
-TEST_F(NullableKeyReaderTest, hashesPresentValuesAndZeroForNulls) {
+// A present row hashes as the plain column holding its value does. A null row's hash is left
+// unspecified: a null key is not matchable, and the join reads no hash of a row it cannot match
+TEST_F(NullableKeyReaderTest, hashesPresentValuesAsThePlainColumnDoes) {
     const NLJoinKeyFunctions optKeys = NLExecutor::selectOptJoinKeyFunctions(NLChunkKind::Int64);
     const NLJoinKeyFunctions plainKeys = NLExecutor::selectJoinKeyFunctions(NLChunkKind::Int64);
 
@@ -241,9 +242,12 @@ TEST_F(NullableKeyReaderTest, hashesPresentValuesAndZeroForNulls) {
             ASSERT_EQ(hashes.size(), size);
 
             for (size_t row = 0; row < size; row++) {
-                const uint64_t expected = nullRows.contains(row) ? 0 : plainHashes[row];
-                EXPECT_EQ(hashes[row], expected) << "size " << size << " row " << row;
-                EXPECT_EQ(optKeys._isMatchable(&column, row), !nullRows.contains(row)) << "size " << size << " row " << row;
+                const bool isNull = nullRows.contains(row);
+                if (!isNull) {
+                    EXPECT_EQ(hashes[row], plainHashes[row]) << "size " << size << " row " << row;
+                }
+
+                EXPECT_EQ(optKeys._isMatchable(&column, row), !isNull) << "size " << size << " row " << row;
             }
         }
     }

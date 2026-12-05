@@ -249,10 +249,6 @@ void hashOptKeyColumn(const Column* column, std::vector<uint64_t>& hashes) {
     const size_t rowCount = values.size();
     hashes.resize(rowCount);
 
-    if (typedColumn->getNullCount() != 0) {
-        std::fill(hashes.begin(), hashes.end(), uint64_t {0});
-    }
-
     typedColumn->forEachPresentRun(0, rowCount, [&](size_t first, size_t last) {
         std::transform(values.begin() + first, values.begin() + last, hashes.begin() + first, [](const Primitive& value) {
             return hashKeyValue(value);
