@@ -145,6 +145,65 @@ bool stepsReachAnOpOrderingRowsByThem(mlir::Operation* producer) {
     return false;
 }
 
+// Whether @param operation writes to the graph, or holds an op that does
+bool holdsAWrite(mlir::Operation* operation) {
+    const mlir::WalkResult walked = operation->walk([](mlir::Operation* nested) {
+        return nested->hasTrait<mlir::OpTrait::WritesGraph>() ? mlir::WalkResult::interrupt() : mlir::WalkResult::advance();
+    });
+
+    return walked.wasInterrupted();
+}
+
+// Whether the rows of @param producer reach a write before @param cut counts them: the
+// producer writes, or an op the rows pass on their way to the cut does. Those are the ops
+// behind the producer at each level up to the one it shares with the cut, and the ops ahead
+// of the cut at each level below that one. A loop stopped once the cut is satisfied would
+// leave the rows it never made unwritten.
+bool feedsAWriteAheadOf(mlir::Operation* producer, mlir::Operation* cut) {
+    if (holdsAWrite(producer)) {
+        return true;
+    }
+
+    llvm::SmallVector<mlir::Operation*, 8> cutHolders;
+    for (mlir::Operation* holder = cut; holder; holder = holder->getParentOp()) {
+        cutHolders.push_back(holder);
+    }
+
+    for (mlir::Operation* level = producer; level && level->getBlock(); level = level->getParentOp()) {
+        mlir::Block* const block = level->getBlock();
+        const auto sharedLevel = std::find_if(cutHolders.begin(), cutHolders.end(), [block](mlir::Operation* holder) {
+            return holder->getBlock() == block;
+        });
+
+        const bool sharesTheLevel = sharedLevel != cutHolders.end();
+        mlir::Operation* const cutHolder = sharesTheLevel ? *sharedLevel : nullptr;
+
+        if (level != cutHolder) {
+            for (mlir::Operation* next = level->getNextNode(); next && next != cutHolder; next = next->getNextNode()) {
+                if (holdsAWrite(next)) {
+                    return true;
+                }
+            }
+        }
+
+        if (!sharesTheLevel) {
+            continue;
+        }
+
+        for (auto inner = cutHolders.begin(); inner != sharedLevel; ++inner) {
+            for (mlir::Operation* previous = (*inner)->getPrevNode(); previous; previous = previous->getPrevNode()) {
+                if (holdsAWrite(previous)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    return false;
+}
+
 // A WHEN that keeps its input rows hands them on where they stand, through no loop of its own
 bool keepsItsInputRows(mlir::Operation* operation) {
     mlir::db::Conditional conditional = mlir::dyn_cast<mlir::db::Conditional>(operation);
@@ -567,8 +626,9 @@ void DBLowering::visitProducer(mlir::Value column,
     const bool takesTheHandle = opensLoop || boundsCrossProduct || boundsHashJoin || emitsThroughLoop;
 
     // The first limit, in program order, to claim a producer wins, so a loop
-    // shared by two limits' nests carries the outer one and never two handles.
-    if (takesTheHandle) {
+    // shared by two limits' nests carries the outer one and never two handles. A loop
+    // whose rows a write takes before the cut runs to its end whatever the cut needs.
+    if (takesTheHandle && !feedsAWriteAheadOf(definingOp, limitOwner)) {
         _loopLimits.try_emplace(definingOp, limitOwner);
     }
 
