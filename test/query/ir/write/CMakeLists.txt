@@ -119,3 +119,5 @@ add_turing_test(test_query_ir_typed_write_skipped_rows TypedWriteSkippedRowsTest
 add_turing_test(test_query_ir_earlier_statement_write_read EarlierStatementWriteReadTest.cpp)
 
 add_turing_test(test_query_ir_read_behind_write_in_body ReadBehindWriteInBodyTest.cpp)
+
+add_turing_test(test_query_ir_limit_behind_write LimitBehindWriteTest.cpp)
