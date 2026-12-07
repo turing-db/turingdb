@@ -7,6 +7,7 @@
 
 #include "ID.h"
 #include "NLGroupHashTable.h"
+#include "NLRowTagOrder.h"
 #include "NLValueStore.h"
 #include "columns/ColumnVector.h"
 #include "list/ListBuffer.h"
@@ -629,7 +630,7 @@ public:
     void setTagged() { _tagged = true; }
 
     // The tags of the rows a collect has just appended to the buffers
-    void appendTags(std::span<const uint64_t> tags);
+    void appendTags(std::span<const uint64_t> tags) { _tagOrder.append(tags); }
 
     // The collected rows in the order of their tags, the rows of one tag in the order they
     // were collected. Empty when that is the order they were collected in.
@@ -644,14 +645,8 @@ public:
 private:
     std::vector<Column*> _buffers;
     NLValueStore _values;
-    std::vector<uint64_t> _tags;
-    std::vector<size_t> _rowsByTag;
-    std::vector<size_t> _tagStarts;
-    uint64_t _lastTag {0};
-    uint64_t _tagCount {0};
+    NLRowTagOrder _tagOrder;
     bool _tagged {false};
-    bool _collectedInTagOrder {true};
-    bool _rowsByTagBuilt {false};
 };
 
 // nl.row_tags data: the chunk whose rows are numbered and the tag chunk holding their

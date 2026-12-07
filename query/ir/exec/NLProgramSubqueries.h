@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "NLRowTagOrder.h"
 #include "NLStepBuffers.h"
 #include "NLValueStore.h"
 #include "columns/ColumnVector.h"
@@ -57,6 +58,16 @@ public:
     // the drain pays for the sweep once however many chunks it emits.
     const ColumnVector<size_t>& missedRows();
 
+    // The row tags of the matched rows a collect has just appended to the buffers
+    void appendTags(std::span<const uint64_t> tags) { _tagOrder.append(tags); }
+
+    // Tags the rows the drain has just appended for the input rows nothing matched
+    void appendMissedTags();
+
+    // The buffered rows in the order of the input rows they answer for. Empty when that is
+    // the order the buffers hold them in.
+    std::span<const size_t> rowsInInputOrder();
+
     // The values the buffers hold, copied in as NLSortState::values' are
     NLValueStore& values() { return _values; }
 
@@ -71,6 +82,9 @@ private:
 
     ColumnVector<size_t> _missedRows;
     bool _swept {false};
+
+    NLRowTagOrder _tagOrder;
+    std::vector<uint64_t> _missedTags;
 };
 
 // nl.optional_buffer data: empties an accumulator and lays the row tag out over this
@@ -249,12 +263,13 @@ private:
 class NLOptionalDrainLoopData : public NLFunctionData {
 public:
     struct DrainColumn {
-        const Column* _buffer {nullptr};
+        Column* _buffer {nullptr};
         const Column* _input {nullptr};
         Column* _output {nullptr};
         NLCopyFunction _copy {nullptr};
         NLGatherFunction _gather {nullptr};
         NLFillNullFunction _fillNull {nullptr};
+        NLAppendFunction _append {nullptr};
     };
 
     NLOptionalDrainLoopData(NLOptionalState* state)

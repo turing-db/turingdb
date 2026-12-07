@@ -108,6 +108,7 @@ void NLTranslator::translateOptionalDrainLoop(const IteratorConfig& config,
         column._copy = selectCopyForChunkType(chunkType);
         column._gather = selectGatherForChunkType(chunkType);
         column._fillNull = joinedOnto ? nullptr : selectFillNullForChunkType(chunkType);
+        column._append = selectAppendForChunkType(chunkType);
 
         loopData->addColumn(column);
     }

@@ -417,6 +417,7 @@ void NLOptionalState::reset() {
     }
 
     _values.clear();
+    _tagOrder.clear();
     _matched.assign(getRowCount(), false);
 
     _missedRows.clear();
@@ -437,6 +438,23 @@ const ColumnVector<size_t>& NLOptionalState::missedRows() {
     _swept = true;
 
     return _missedRows;
+}
+
+void NLOptionalState::appendMissedTags() {
+    const std::vector<size_t>& missed = missedRows().getRaw();
+    _missedTags.assign(missed.begin(), missed.end());
+    _tagOrder.append(_missedTags);
+}
+
+std::span<const size_t> NLOptionalState::rowsInInputOrder() {
+    // A step that is the single empty row tags nothing: its rows all answer for that row
+    if (_tagOrder.getRowCount() == 0) {
+        return {};
+    }
+
+    bioassert(_tagOrder.getRowCount() == getMatchedRowCount(), "An OPTIONAL MATCH holds one tag per row it buffers");
+
+    return _tagOrder.rowsByTag();
 }
 
 NLSubqueryExpressionState::~NLSubqueryExpressionState() {
@@ -559,42 +577,10 @@ size_t NLRowState::getRowCount() const {
     return _buffers.front()->size();
 }
 
-void NLRowState::appendTags(std::span<const uint64_t> tags) {
-    for (const uint64_t tag : tags) {
-        _collectedInTagOrder = _collectedInTagOrder && tag >= _lastTag;
-        _lastTag = tag;
-        _tagCount = std::max(_tagCount, tag + 1);
-    }
-
-    _tags.insert(_tags.end(), tags.begin(), tags.end());
-    _rowsByTagBuilt = false;
-}
-
 std::span<const size_t> NLRowState::rowsByTag() {
-    bioassert(_tags.size() == getRowCount(), "A row accumulator holds one tag per row, or none");
+    bioassert(_tagOrder.getRowCount() == getRowCount(), "A row accumulator holds one tag per row, or none");
 
-    if (_collectedInTagOrder) {
-        return {};
-    } else if (_rowsByTagBuilt) {
-        return _rowsByTag;
-    }
-
-    // A counting sort, which keeps the rows of one tag in the order they were collected
-    _tagStarts.assign(_tagCount + 1, 0);
-    for (const uint64_t tag : _tags) {
-        _tagStarts[tag + 1]++;
-    }
-
-    std::partial_sum(_tagStarts.begin(), _tagStarts.end(), _tagStarts.begin());
-
-    _rowsByTag.resize(_tags.size());
-    for (size_t row = 0; row < _tags.size(); row++) {
-        _rowsByTag[_tagStarts[_tags[row]]++] = row;
-    }
-
-    _rowsByTagBuilt = true;
-
-    return _rowsByTag;
+    return _tagOrder.rowsByTag();
 }
 
 void NLRowState::reset() {
@@ -603,12 +589,7 @@ void NLRowState::reset() {
     }
 
     _values.clear();
-
-    _tags.clear();
-    _lastTag = 0;
-    _tagCount = 0;
-    _collectedInTagOrder = true;
-    _rowsByTagBuilt = false;
+    _tagOrder.clear();
 }
 
 void NLHashJoinState::reset() {

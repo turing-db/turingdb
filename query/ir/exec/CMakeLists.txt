@@ -8,6 +8,7 @@ set(exec_sources
     NLWriteProperties.cpp
     NLRuntimeProperty.cpp
     NLStepBuffers.cpp
+    NLRowTagOrder.cpp
     NLValueStore.cpp
     NLWrittenValues.cpp
     NLEntityProperties.cpp
