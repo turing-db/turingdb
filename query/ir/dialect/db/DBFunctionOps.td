@@ -72,16 +72,16 @@ class NumberFunctionOp<string mnemonic> : TypedUnaryFunctionOp<mnemonic, "::mlir
 class TextFunctionOp<string mnemonic> : TypedUnaryFunctionOp<mnemonic, "::mlir::storage::StringType">;
 class ListFunctionOp<string mnemonic> : TypedUnaryFunctionOp<mnemonic, "::mlir::storage::ListType">;
 
-def Labels : TypedUnaryFunctionOp<"labels", "::mlir::storage::NodeIDType", [DeclareOpInterfaceMethods<RowCostOpInterface>]>;
-def EdgeType : TypedUnaryFunctionOp<"edge_type", "::mlir::storage::EdgeIDType", [DeclareOpInterfaceMethods<RowCostOpInterface>]>;
-def Keys : TypedUnaryFunctionOp<"keys", "::mlir::storage::NodeIDType, ::mlir::storage::EdgeIDType, ::mlir::storage::MapType", [DeclareOpInterfaceMethods<RowCostOpInterface>]>;
-def PropertyMap : TypedUnaryFunctionOp<"properties", "::mlir::storage::NodeIDType, ::mlir::storage::EdgeIDType, ::mlir::storage::MapType", [DeclareOpInterfaceMethods<RowCostOpInterface>]>;
+def Labels : TypedUnaryFunctionOp<"labels", "::mlir::storage::NodeIDType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
+def EdgeType : TypedUnaryFunctionOp<"edge_type", "::mlir::storage::EdgeIDType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
+def Keys : TypedUnaryFunctionOp<"keys", "::mlir::storage::NodeIDType, ::mlir::storage::EdgeIDType, ::mlir::storage::MapType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
+def PropertyMap : TypedUnaryFunctionOp<"properties", "::mlir::storage::NodeIDType, ::mlir::storage::EdgeIDType, ::mlir::storage::MapType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
 
 // The two ends of each edge of a column, as node columns of their own. The edge is read as
 // the graph stores it, so a hop that walked it backwards or undirected reports the same
 // pair rather than the one its own direction suggests.
-def StartNode : TypedUnaryFunctionOp<"start_node", "::mlir::storage::EdgeIDType", [DeclareOpInterfaceMethods<RowCostOpInterface>]>;
-def EndNode : TypedUnaryFunctionOp<"end_node", "::mlir::storage::EdgeIDType", [DeclareOpInterfaceMethods<RowCostOpInterface>]>;
+def StartNode : TypedUnaryFunctionOp<"start_node", "::mlir::storage::EdgeIDType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
+def EndNode : TypedUnaryFunctionOp<"end_node", "::mlir::storage::EdgeIDType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
 
 def ToInteger : ConversionFunctionOp<"to_integer">;
 def ToFloat : ConversionFunctionOp<"to_float">;

@@ -266,6 +266,10 @@ private:
     // The db ops lowerBoundValuesAhead lowered before the walk over their block reached them
     llvm::DenseSet<mlir::Operation*> _loweredAhead;
 
+    // The db blocks a write lowered so far sits in, the blocks holding the op it is nested
+    // in included
+    llvm::DenseSet<mlir::Block*> _blocksHoldingAWrite;
+
     void lowerOperation(mlir::Operation& operation);
     void lowerOperationByKind(mlir::Operation& operation);
 
@@ -284,6 +288,13 @@ private:
 
     // Lowers @param operation with its constants laid out over the rows reaching it
     void lowerOverReachingRows(mlir::Operation& operation);
+
+    // Whether @param operation reads the graph through constants alone where a write
+    // lowered before it runs: computed once, ahead of the loops, it would read what the
+    // graph held before the write
+    bool readsTheGraphBehindAWrite(mlir::Operation& operation);
+
+    void recordWrite(mlir::Operation& operation);
 
     // Lowers @param operation with each constant operand @param laysOut picks laid out
     // over @param cardinality, or over a single row where it is null

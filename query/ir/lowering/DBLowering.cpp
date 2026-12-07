@@ -175,6 +175,7 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
     _sortTopK.clear();
     _fusedLimits.clear();
     _loweredAhead.clear();
+    _blocksHoldingAWrite.clear();
 
     for (const auto [dbArgument, nlArgument] : llvm::zip_equal(dbFunction.getArguments(), nlFunction.getArguments())) {
         _valueMap[dbArgument] = nlArgument;
@@ -223,7 +224,9 @@ void DBLowering::lowerOperation(mlir::Operation& operation) {
         _valueMap[laidOut._operand] = laidOut._constantChunk;
     }
 
-    if (computesOnceOverConstants(operation)) {
+    if (readsTheGraphBehindAWrite(operation)) {
+        lowerOverReachingRows(operation);
+    } else if (computesOnceOverConstants(operation)) {
         lowerOnceOverConstants(operation);
     } else if (raisesOverConstants(operation)) {
         lowerOverReachingRows(operation);
@@ -234,6 +237,8 @@ void DBLowering::lowerOperation(mlir::Operation& operation) {
     } else {
         lowerOperationByKind(operation);
     }
+
+    recordWrite(operation);
 
     for (const LaidOutOperand& laidOut : _laidOutOperands) {
         _valueMap[laidOut._operand] = laidOut._laidOutChunk;

@@ -117,3 +117,5 @@ add_turing_test(test_query_ir_typed_write_skipped_rows TypedWriteSkippedRowsTest
 
 # A statement in a change reads the nodes and edges an earlier statement of the change created.
 add_turing_test(test_query_ir_earlier_statement_write_read EarlierStatementWriteReadTest.cpp)
+
+add_turing_test(test_query_ir_read_behind_write_in_body ReadBehindWriteInBodyTest.cpp)

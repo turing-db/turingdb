@@ -15,6 +15,7 @@ add_ir_tests(test_query_ir_kernel_result_nullability KernelResultNullabilityTest
 
 add_ir_tests(test_query_ir_kernel_result_bool KernelResultBoolTest.cpp)
 
+add_ir_tests(test_query_ir_misshapen_columns MisshapenColumnsTest.cpp)
 
 add_ir_tests(test_query_ir_all_rows_loop AllRowsLoopTest.cpp)
 
@@ -109,4 +110,3 @@ add_ir_tests(test_query_ir_conditional_region_verifier ConditionalRegionVerifier
 add_turing_test(test_query_ir_widened_fold_side_ops WidenedFoldSideOpsTest.cpp)
 target_sources(test_query_ir_widened_fold_side_ops PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
 target_include_directories(test_query_ir_widened_fold_side_ops PRIVATE ${IR_TEST_DIR})
-add_ir_tests(test_query_ir_misshapen_columns MisshapenColumnsTest.cpp)
