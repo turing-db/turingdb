@@ -15,6 +15,7 @@
 #include "SystemAccessor.h"
 #include "SystemManager.h"
 #include "columns/ColumnConst.h"
+#include "columns/ColumnOptVector.h"
 #include "columns/ColumnVector.h"
 #include "metadata/PropertyType.h"
 #include "versioning/ChangeID.h"
@@ -33,12 +34,15 @@ using BoolRow = std::vector<bool>;
 using BoolRows = std::vector<BoolRow>;
 
 // A predicate over constants alone is the one value it computes, so it reaches the sink as
-// a ColumnConst standing for every row, where a predicate evaluated per row comes as a mask.
+// a ColumnConst standing for every row, where a predicate evaluated per row comes as a mask
+// and one a cut laid out over its rows as a nullable column.
 bool readBool(const Column* column, size_t row) {
     if (const auto* constants = dynamic_cast<const ColumnConst<CustomBool>*>(column)) {
         return static_cast<bool>((*constants)[row]);
     } else if (const auto* mask = dynamic_cast<const ColumnVector<CustomBool>*>(column)) {
         return (*mask)[row];
+    } else if (const auto* laidOut = dynamic_cast<const ColumnOptVector<CustomBool>*>(column)) {
+        return laidOut->isValid(row) && static_cast<bool>(laidOut->getValue(row));
     }
 
     throw TuringException("ConstantPredicateProjectionTest: unsupported output column type");

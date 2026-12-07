@@ -346,10 +346,7 @@ NLCopiedColumn NLTranslator::buildTruncatedColumn(mlir::Value inputValue, mlir::
     Column* output = nullptr;
     NLCopyFunction copy = nullptr;
 
-    if (isConstantColumn(input)) {
-        output = _memory->allocSame(input);
-        copy = NLExecutor::selectConstCopyFunction();
-    } else if (isNullableList(elementType)) {
+    if (isNullableList(elementType)) {
         output = allocOptListColumn();
         copy = NLExecutor::selectOptListCopyFunction();
     } else if (const auto nullableType = mlir::dyn_cast<storage::NullableType>(elementType)) {

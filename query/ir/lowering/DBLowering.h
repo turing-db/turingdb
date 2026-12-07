@@ -992,10 +992,9 @@ private:
     void rowAlignBufferedChunks(llvm::MutableArrayRef<mlir::Value> chunks);
 
     // Lays the constants among the chunks a cut is charged to over the rows of the
-    // driving relation. A cut walks rows and a constant carries none of its own - it
-    // holds one value standing for every row of the step - so the loop's rows are the
-    // count a cut over constants alone charges, and the count every cut chained after it
-    // reads in turn.
+    // driving relation, or over the single row they stand for where none drives the step.
+    // A cut walks rows and a constant carries none of its own, so the rows it is laid out
+    // over are the count a cut over constants alone charges.
     void rowAlignCutChunks(llvm::SmallVectorImpl<mlir::Value>& chunks);
 
     // Lays the constants among a hash join factor's yielded chunks over the rows that

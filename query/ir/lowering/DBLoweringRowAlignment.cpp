@@ -283,12 +283,7 @@ void DBLowering::rowAlignBufferedChunks(llvm::MutableArrayRef<mlir::Value> chunk
 }
 
 void DBLowering::rowAlignCutChunks(llvm::SmallVectorImpl<mlir::Value>& chunks) {
-    // With no relation driving the projection a constant is the single row that
-    // projection is, and the cut charges it as it stands.
     const mlir::Value rows = rowsInFlight();
-    if (!rows) {
-        return;
-    }
 
     for (mlir::Value& chunk : chunks) {
         chunk = rowAlignedChunk(chunk, rows);

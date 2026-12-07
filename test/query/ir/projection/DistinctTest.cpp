@@ -57,7 +57,6 @@ using Rows = std::vector<Row>;
 using Names = std::vector<std::string>;
 using ConstantNameRow = std::pair<int64_t, std::string>;
 using ConstantNameRows = std::vector<ConstantNameRow>;
-using Int64Values = std::vector<int64_t>;
 using StringValues = std::vector<std::string>;
 using ConstantPair = std::pair<int64_t, int64_t>;
 using ConstantPairs = std::vector<ConstantPair>;
@@ -305,44 +304,23 @@ private:
     Counts _counts;
 };
 
-// Collects a projection of one constant column, which holds a single value for however
-// many rows the chunk carries rather than one per row. A constant a cut is charged to is
-// laid out over the rows of the driving relation, so the matched cases read their column
-// through DistinctOptInt64Sink instead.
-class DistinctConstantSink : public NLOutputSink {
-public:
-    void appendChunks(std::span<const Column* const> chunks, size_t offset, size_t rowCount) override {
-        ASSERT_EQ(chunks.size(), 1u);
-
-        const auto* constants = dynamic_cast<const ColumnConst<int64_t>*>(chunks[0]);
-        ASSERT_NE(constants, nullptr);
-
-        for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
-            _values.push_back((*constants)[rowIndex]);
-        }
-    }
-
-    const Int64Values& values() const { return _values; }
-
-private:
-    Int64Values _values;
-};
-
-// The two-column sibling of DistinctConstantSink: a projection of two constants, whose
-// rows are told apart by their count alone.
+// A projection of two constants a cut laid out over its single row, whose rows are told
+// apart by their count alone.
 class DistinctConstantPairSink : public NLOutputSink {
 public:
     void appendChunks(std::span<const Column* const> chunks, size_t offset, size_t rowCount) override {
         ASSERT_EQ(chunks.size(), 2u);
 
-        const auto* firsts = dynamic_cast<const ColumnConst<int64_t>*>(chunks[0]);
+        const auto* firsts = columnAs<ColumnOptVector<int64_t>>(chunks[0]);
         ASSERT_NE(firsts, nullptr);
 
-        const auto* seconds = dynamic_cast<const ColumnConst<int64_t>*>(chunks[1]);
+        const auto* seconds = columnAs<ColumnOptVector<int64_t>>(chunks[1]);
         ASSERT_NE(seconds, nullptr);
 
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
-            _rows.emplace_back((*firsts)[rowIndex], (*seconds)[rowIndex]);
+            ASSERT_TRUE(firsts->isValid(rowIndex));
+            ASSERT_TRUE(seconds->isValid(rowIndex));
+            _rows.emplace_back(firsts->getValue(rowIndex), seconds->getValue(rowIndex));
         }
     }
 
@@ -352,18 +330,18 @@ private:
     ConstantPairs _rows;
 };
 
-// The string sibling of DistinctConstantSink: a string literal is one string_view standing
-// for every row, where a name read off a node comes as a column of optional views.
+// A string literal a cut laid out over its single row
 class DistinctConstantStringSink : public NLOutputSink {
 public:
     void appendChunks(std::span<const Column* const> chunks, size_t offset, size_t rowCount) override {
         ASSERT_EQ(chunks.size(), 1u);
 
-        const auto* constants = dynamic_cast<const ColumnConst<std::string_view>*>(chunks[0]);
-        ASSERT_NE(constants, nullptr);
+        const auto* strings = columnAs<ColumnOptVector<std::string_view>>(chunks[0]);
+        ASSERT_NE(strings, nullptr);
 
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
-            _values.emplace_back((*constants)[rowIndex]);
+            ASSERT_TRUE(strings->isValid(rowIndex));
+            _values.emplace_back(strings->getValue(rowIndex));
         }
     }
 
@@ -642,20 +620,20 @@ TEST_F(DistinctTest, keepsOneRowOfAMatchedConstantProjection) {
 // The same projection with nothing matched, which is one row to begin with: the cap has
 // no repeat to cut and the row comes back as it is.
 TEST_F(DistinctTest, keepsTheOneRowOfAConstantProjection) {
-    DistinctConstantSink sink;
+    DistinctOptInt64Sink sink;
     runQuery("RETURN DISTINCT 42", &sink);
 
-    const Int64Values expected = {42};
+    const OptInt64Values expected = {42};
     EXPECT_EQ(sink.values(), expected);
 }
 
 // An expression over constants alone is constant too, so it is capped the same way
 // rather than deduped.
 TEST_F(DistinctTest, keepsTheOneRowOfAConstantExpression) {
-    DistinctConstantSink sink;
+    DistinctOptInt64Sink sink;
     runQuery("RETURN DISTINCT 40 + 2", &sink);
 
-    const Int64Values expected = {42};
+    const OptInt64Values expected = {42};
     EXPECT_EQ(sink.values(), expected);
 }
 
@@ -699,20 +677,20 @@ TEST_F(DistinctTest, skipsTheOneRowOfAConstantProjection) {
 }
 
 // A SKIP and a LIMIT after the dedup are two cuts chained over its cap, so the LIMIT reads
-// the constant column the SKIP emitted rather than the one the projection computed.
+// the column the SKIP emitted rather than the one the projection computed.
 TEST_F(DistinctTest, keepsTheOneRowOfAConstantProjectionUnderAWindow) {
-    DistinctConstantSink sink;
+    DistinctOptInt64Sink sink;
     runQuery("RETURN DISTINCT 42 SKIP 0 LIMIT 1", &sink);
 
-    const Int64Values expected = {42};
+    const OptInt64Values expected = {42};
     EXPECT_EQ(sink.values(), expected);
 }
 
 TEST_F(DistinctTest, keepsTheOneRowOfAConstantExpressionUnderAWindow) {
-    DistinctConstantSink sink;
+    DistinctOptInt64Sink sink;
     runQuery("RETURN DISTINCT 40 + 2 SKIP 0 LIMIT 1", &sink);
 
-    const Int64Values expected = {42};
+    const OptInt64Values expected = {42};
     EXPECT_EQ(sink.values(), expected);
 }
 

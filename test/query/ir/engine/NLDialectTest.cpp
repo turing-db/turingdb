@@ -135,7 +135,8 @@ TEST_F(NLDialectTest, verifierAcceptsLimitTruncate) {
     mlir::OwningOpRef<mlir::ModuleOp> module = mlir::ModuleOp::create(loc);
     mlir::func::FuncOp function = buildOneChunkFunction(builder, *module);
     mlir::Block& entryBlock = function.getBody().front();
-    const mlir::Value chunk = entryBlock.getArgument(0);
+    const mlir::Value argument = entryBlock.getArgument(0);
+    const mlir::Value chunk = builder.create<mlir::nl::BroadcastConstant>(loc, argument.getType(), argument, mlir::Value()).getResult();
 
     const mlir::Value handle = builder.create<mlir::nl::Limit>(loc, /*count=*/3u).getState();
     builder.create<mlir::nl::LimitUpdate>(loc, handle, chunk);
@@ -156,7 +157,8 @@ TEST_F(NLDialectTest, verifierAcceptsSkipTruncate) {
     mlir::OwningOpRef<mlir::ModuleOp> module = mlir::ModuleOp::create(loc);
     mlir::func::FuncOp function = buildOneChunkFunction(builder, *module);
     mlir::Block& entryBlock = function.getBody().front();
-    const mlir::Value chunk = entryBlock.getArgument(0);
+    const mlir::Value argument = entryBlock.getArgument(0);
+    const mlir::Value chunk = builder.create<mlir::nl::BroadcastConstant>(loc, argument.getType(), argument, mlir::Value()).getResult();
 
     const mlir::Value handle = builder.create<mlir::nl::Skip>(loc, /*count=*/3u).getState();
     builder.create<mlir::nl::SkipUpdate>(loc, handle, chunk);
@@ -166,6 +168,31 @@ TEST_F(NLDialectTest, verifierAcceptsSkipTruncate) {
 
     EXPECT_TRUE(mlir::succeeded(mlir::verify(function)));
     EXPECT_EQ(truncate.getResult(0).getType(), chunk.getType());
+}
+
+// A function argument is a parameter: one value, and no row for a truncate to cut
+TEST_F(NLDialectTest, verifierRejectsATruncateOfAConstantColumn) {
+    mlir::OpBuilder builder(&_context);
+    const mlir::Location loc = builder.getUnknownLoc();
+
+    mlir::OwningOpRef<mlir::ModuleOp> module = mlir::ModuleOp::create(loc);
+    mlir::func::FuncOp function = buildOneChunkFunction(builder, *module);
+    mlir::Block& entryBlock = function.getBody().front();
+    const mlir::Value parameter = entryBlock.getArgument(0);
+
+    const mlir::Value limit = builder.create<mlir::nl::Limit>(loc, /*count=*/3u).getState();
+    mlir::nl::LimitTruncate limitTruncate = builder.create<mlir::nl::LimitTruncate>(loc, limit, mlir::ValueRange {parameter});
+
+    const mlir::Value skip = builder.create<mlir::nl::Skip>(loc, /*count=*/3u).getState();
+    mlir::nl::SkipTruncate skipTruncate = builder.create<mlir::nl::SkipTruncate>(loc, skip, mlir::ValueRange {parameter});
+
+    builder.create<mlir::func::ReturnOp>(loc);
+
+    const mlir::ScopedDiagnosticHandler handler(&_context, [](mlir::Diagnostic&) {
+        return mlir::success();
+    });
+    EXPECT_TRUE(mlir::failed(mlir::verify(limitTruncate.getOperation())));
+    EXPECT_TRUE(mlir::failed(mlir::verify(skipTruncate.getOperation())));
 }
 
 // nl.output with no limit handle is unbounded and verifies on its own.
