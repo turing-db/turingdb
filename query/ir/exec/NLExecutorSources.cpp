@@ -617,9 +617,9 @@ void NLExecutor::runUnwindConstLoop(NLExecutionContext* context, NLFunctionData*
     // step - the same way runConstScanNodesLoop reopens its slice each call.
     size_t cursor = 0;
 
-    const auto runIteration = [&]() {
+    const auto runIteration = [&](size_t stepRows) {
         const size_t remaining = totalCount - cursor;
-        const size_t rows = std::min(chunkSize, remaining);
+        const size_t rows = std::min(stepRows, remaining);
 
         if (heterogeneous) {
             fillListElementChunk(output, list, cursor, rows);
@@ -632,14 +632,9 @@ void NLExecutor::runUnwindConstLoop(NLExecutionContext* context, NLFunctionData*
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        while (cursor < totalCount && limit->getRemaining() > 0) {
-            runIteration();
-        }
-    } else {
-        while (cursor < totalCount) {
-            runIteration();
-        }
+    NLStepBudget budget(limit, chunkSize);
+    while (cursor < totalCount && !budget.isSpent()) {
+        runIteration(budget.nextStepRows());
     }
 }
 
@@ -685,9 +680,9 @@ void NLExecutor::runLoadCSVLoop(NLExecutionContext* context, NLFunctionData* dat
     // the same way runScanNodesLoop opens a fresh chunk writer each call.
     bool exhausted = false;
 
-    const auto runIteration = [&]() {
+    const auto runIteration = [&](size_t stepRows) {
         stringBuffer->clear();
-        const size_t rows = parser.readChunk(chunkSize, fieldIndices, row, stringBuffer);
+        const size_t rows = parser.readChunk(stepRows, fieldIndices, row, stringBuffer);
 
         if (rows == 0) {
             exhausted = true;
@@ -697,14 +692,9 @@ void NLExecutor::runLoadCSVLoop(NLExecutionContext* context, NLFunctionData* dat
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        while (!exhausted && limit->getRemaining() > 0) {
-            runIteration();
-        }
-    } else {
-        while (!exhausted) {
-            runIteration();
-        }
+    NLStepBudget budget(limit, chunkSize);
+    while (!exhausted && !budget.isSpent()) {
+        runIteration(budget.nextStepRows());
     }
 }
 
@@ -806,9 +796,9 @@ void NLExecutor::runVectorSearchLoop(NLExecutionContext* context, NLFunctionData
     // the way runScanNodesLoop reopens its chunk writer each call.
     size_t cursor = 0;
 
-    const auto runIteration = [&]() {
+    const auto runIteration = [&](size_t stepRows) {
         const size_t remaining = totalCount - cursor;
-        const size_t rows = std::min(chunkSize, remaining);
+        const size_t rows = std::min(stepRows, remaining);
 
         std::vector<NodeID>& rawIDs = idColumn->getRaw();
         rawIDs.resize(rows);
@@ -822,14 +812,9 @@ void NLExecutor::runVectorSearchLoop(NLExecutionContext* context, NLFunctionData
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        while (cursor < totalCount && limit->getRemaining() > 0) {
-            runIteration();
-        }
-    } else {
-        while (cursor < totalCount) {
-            runIteration();
-        }
+    NLStepBudget budget(limit, chunkSize);
+    while (cursor < totalCount && !budget.isSpent()) {
+        runIteration(budget.nextStepRows());
     }
 }
 
@@ -849,8 +834,8 @@ void NLExecutor::runUnwindLoop(NLExecutionContext* context, NLFunctionData* data
 
     NLElementCursor cursor(source, loopData->getElementCountFunc());
 
-    const auto runIteration = [&]() {
-        cursor.fillChunk(chunkSize, rows->getRaw(), elementEmit ? &positions->getRaw() : nullptr);
+    const auto runIteration = [&](size_t stepRows) {
+        cursor.fillChunk(stepRows, rows->getRaw(), elementEmit ? &positions->getRaw() : nullptr);
 
         // A source whose cells hold more than the element drains through its own emit;
         // any other holds the elements already and rides the carry set, gathered by the
@@ -867,14 +852,9 @@ void NLExecutor::runUnwindLoop(NLExecutionContext* context, NLFunctionData* data
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        while (!cursor.exhausted() && limit->getRemaining() > 0) {
-            runIteration();
-        }
-    } else {
-        while (!cursor.exhausted()) {
-            runIteration();
-        }
+    NLStepBudget budget(limit, chunkSize);
+    while (!cursor.exhausted() && !budget.isSpent()) {
+        runIteration(budget.nextStepRows());
     }
 }
 
@@ -892,8 +872,8 @@ void NLExecutor::runUnwindRangeLoop(NLExecutionContext* context, NLFunctionData*
 
     NLRangeCursor cursor(loopData);
 
-    const auto runIteration = [&]() {
-        cursor.fillChunk(chunkSize, elements, rows->getRaw());
+    const auto runIteration = [&](size_t stepRows) {
+        cursor.fillChunk(stepRows, elements, rows->getRaw());
 
         for (const NLCarriedColumn& carriedColumn : loopData->carriedColumns()) {
             const auto gatherFunc = carriedColumn.getGatherFunc();
@@ -903,14 +883,9 @@ void NLExecutor::runUnwindRangeLoop(NLExecutionContext* context, NLFunctionData*
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        while (!cursor.exhausted() && limit->getRemaining() > 0) {
-            runIteration();
-        }
-    } else {
-        while (!cursor.exhausted()) {
-            runIteration();
-        }
+    NLStepBudget budget(limit, chunkSize);
+    while (!cursor.exhausted() && !budget.isSpent()) {
+        runIteration(budget.nextStepRows());
     }
 }
 
@@ -960,8 +935,9 @@ void NLExecutor::runUnwindComputedLoop(NLExecutionContext* context, NLFunctionDa
         NLElementCursor cursor(source, elementCount);
         size_t elements = 0;
 
-        while (!cursor.exhausted() && withinLimit()) {
-            cursor.fillChunk(chunkSize, rowsRaw, elementEmit ? &positions->getRaw() : nullptr);
+        NLStepBudget budget(limit, chunkSize);
+        while (!cursor.exhausted() && !budget.isSpent()) {
+            cursor.fillChunk(budget.nextStepRows(), rowsRaw, elementEmit ? &positions->getRaw() : nullptr);
             elements += rowsRaw.size();
 
             if (elementEmit) {

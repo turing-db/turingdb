@@ -109,6 +109,42 @@ bool emitsWhatItsRegionsYield(mlir::Operation* operation) {
     return mlir::isa<mlir::db::CallSubquery, mlir::db::Conditional>(operation);
 }
 
+// A cross product pairs one step of each factor at a time, and a distinct exploration walks
+// the seeds of a step level by level: the order of the rows either hands on moves with the
+// steps of the loops that feed it.
+bool ordersRowsByItsSteps(mlir::Operation* operation) {
+    mlir::db::ExplorePaths explore = mlir::dyn_cast<mlir::db::ExplorePaths>(operation);
+
+    return mlir::isa<mlir::db::CrossProduct>(operation) || (explore && explore.getDistinct());
+}
+
+bool holdsAnOpOrderingRowsByItsSteps(mlir::Operation* operation) {
+    const mlir::WalkResult walked = operation->walk([](mlir::Operation* nested) {
+        return ordersRowsByItsSteps(nested) ? mlir::WalkResult::interrupt() : mlir::WalkResult::advance();
+    });
+
+    return walked.wasInterrupted();
+}
+
+// Whether the rows of @param producer reach such an op: one that holds the producer, or one
+// that runs after it at any level. A cut in between changes nothing, since the rows it
+// keeps still arrive in the steps the producer made.
+bool stepsReachAnOpOrderingRowsByThem(mlir::Operation* producer) {
+    for (mlir::Operation* level = producer; level && level->getBlock(); level = level->getParentOp()) {
+        if (level != producer && ordersRowsByItsSteps(level)) {
+            return true;
+        }
+
+        for (mlir::Operation* next = level->getNextNode(); next; next = next->getNextNode()) {
+            if (holdsAnOpOrderingRowsByItsSteps(next)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 // A WHEN that keeps its input rows hands them on where they stand, through no loop of its own
 bool keepsItsInputRows(mlir::Operation* operation) {
     mlir::db::Conditional conditional = mlir::dyn_cast<mlir::db::Conditional>(operation);
@@ -769,4 +805,21 @@ mlir::Value DBLowering::loopLimitHandle(mlir::Operation* dbOp) const {
     }
 
     return _limitHandles.lookup(limitOwner);
+}
+
+mlir::Value DBLowering::stepLoopLimitHandle(mlir::Operation* dbOp) {
+    const mlir::Value handle = loopLimitHandle(dbOp);
+    if (!handle || !stepsReachAnOpOrderingRowsByThem(dbOp)) {
+        return handle;
+    }
+
+    mlir::Operation* const counter = handle.getDefiningOp();
+    nl::Limit limit = mlir::dyn_cast<nl::Limit>(counter);
+    if (limit) {
+        limit.setWholeSteps(true);
+    } else {
+        mlir::cast<nl::LimitRemaining>(counter).setWholeSteps(true);
+    }
+
+    return handle;
 }

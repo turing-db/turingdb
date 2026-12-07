@@ -936,6 +936,11 @@ private:
     // The handle of the limit @param dbOp's loop carries, or null for a loop no limit bounds
     mlir::Value loopLimitHandle(mlir::Operation* dbOp) const;
 
+    // The same handle, for a loop that sizes its steps from the limit. Sized steps would
+    // move the order of the rows a cross product or a distinct exploration hands on, so
+    // where the rows of @param dbOp reach one, the counter is told to keep whole steps.
+    mlir::Value stepLoopLimitHandle(mlir::Operation* dbOp);
+
     // Peephole over the lowered nl function: where an nl.limit_truncate's results
     // are consumed exactly by one adjacent nl.output (the terminal-LIMIT shape),
     // fold the pair into a single nl.output that carries the limit handle and

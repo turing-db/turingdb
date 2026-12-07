@@ -71,21 +71,11 @@ void runEdgeLoopSteps(NLExecutionContext* context,
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        // A body that filters keeps the budget unspent, so asking for exactly what the
-        // limit still needs would pay a chunk's fixed cost once per surviving row: the
-        // request doubles until it is back at a whole chunk.
-        size_t rowBudget = 0;
-
-        while (hasStep() && limit->getRemaining() > 0) {
-            rowBudget = std::min(chunkSize, std::max(rowBudget * 2, limit->getRemaining()));
-
-            runIteration(rowBudget);
-        }
-    } else {
-        while (hasStep()) {
-            runIteration(chunkSize);
-        }
+    // A loop over edges or paths sized its steps from the limit before a counter could keep
+    // whole steps. It still does under one, so the rows such a LIMIT keeps stay the same.
+    NLStepBudget budget(limit, chunkSize, /*sizesSteps=*/limit != nullptr);
+    while (hasStep() && !budget.isSpent()) {
+        runIteration(budget.nextStepRows());
     }
 }
 

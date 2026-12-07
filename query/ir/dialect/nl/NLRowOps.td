@@ -261,20 +261,28 @@ def Limit : NLOp<"limit", []> {
 
       %h = nl.limit(3)
       %b = nl.limit(%n : !nl.chunk<i64>)
+
+    A loop that carries the counter asks its source for what the budget still needs
+    rather than for a chunk. `whole_steps` keeps those loops on chunks: their rows reach
+    an op that hands rows on in an order that moves with the steps it is fed, a cross
+    product or a distinct exploration, so sizing the steps from the budget would change
+    the rows the limit keeps. A loop over edges or paths sizes its steps either way.
+
+      %h = nl.limit(3) whole_steps
   }];
 
   // Unsigned: a row budget is never negative.
-  let arguments = (ins OptionalAttr<UI64Attr>:$count, Optional<NLChunk>:$bound_count);
+  let arguments = (ins OptionalAttr<UI64Attr>:$count, Optional<NLChunk>:$bound_count, UnitAttr:$whole_steps);
   let results   = (outs NLLimitState:$state);
-  let assemblyFormat = "`(` custom<BoundCount>($count, $bound_count, type($bound_count)) `)` attr-dict";
+  let assemblyFormat = "`(` custom<BoundCount>($count, $bound_count, type($bound_count)) `)` (`whole_steps` $whole_steps^)? attr-dict";
   let hasVerifier = 1;
 
   let builders = [
     OpBuilder<(ins "uint64_t":$count), [{
-      build($_builder, $_state, $_builder.getIntegerAttr($_builder.getIntegerType(64, /*isSigned=*/false), count), ::mlir::Value());
+      build($_builder, $_state, $_builder.getIntegerAttr($_builder.getIntegerType(64, /*isSigned=*/false), count), ::mlir::Value(), ::mlir::UnitAttr());
     }]>,
     OpBuilder<(ins "::mlir::Value":$boundCount), [{
-      build($_builder, $_state, ::mlir::IntegerAttr(), boundCount);
+      build($_builder, $_state, ::mlir::IntegerAttr(), boundCount, ::mlir::UnitAttr());
     }]>
   ];
 }
@@ -294,11 +302,19 @@ def LimitRemaining : NLOp<"limit_remaining", []> {
     and omitted.
 
       %budget = nl.limit_remaining(%h)
+
+    `whole_steps` reads as it does on nl.limit.
   }];
 
-  let arguments = (ins NLLimitStateHandle:$source);
+  let arguments = (ins NLLimitStateHandle:$source, UnitAttr:$whole_steps);
   let results   = (outs NLLimitState:$state);
-  let assemblyFormat = "`(` $source `)` attr-dict";
+  let assemblyFormat = "`(` $source `)` (`whole_steps` $whole_steps^)? attr-dict";
+
+  let builders = [
+    OpBuilder<(ins "::mlir::Value":$source), [{
+      build($_builder, $_state, source, ::mlir::UnitAttr());
+    }]>
+  ];
 }
 
 /**

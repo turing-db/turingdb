@@ -225,6 +225,7 @@ void NLTranslator::translateLimit(nl::Limit limit, NLStmtContainer* body) {
     // Allocate the runtime counter and map the handle to it, so the loops, the
     // update and the output that name the handle all find the same counter.
     NLLimitState* state = _program->allocLimitState();
+    state->setKeepsWholeSteps(limit.getWholeSteps());
     _limitStates[limit.getState()] = state;
 
     // The reset runs each time the block holding this nl.limit runs: once at
@@ -239,6 +240,7 @@ void NLTranslator::translateLimit(nl::Limit limit, NLStmtContainer* body) {
 
 void NLTranslator::translateLimitRemaining(nl::LimitRemaining remaining, NLStmtContainer* body) {
     NLLimitState* state = _program->allocLimitState();
+    state->setKeepsWholeSteps(remaining.getWholeSteps());
     _limitStates[remaining.getState()] = state;
 
     const NLLimitState* source = limitStateFor(remaining.getSource());

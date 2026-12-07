@@ -143,7 +143,7 @@ void DBLowering::buildLoopForSource(mlir::Value iterator, mlir::Operation* dbOp)
     // giving the iterator-only builder's unbounded loop. A producing loop carries
     // its limit's handle so the break unwinds the producing nest; a consumer loop
     // (lowered after the limit) is never in the map and stays unbounded.
-    const mlir::Value limitHandle = loopLimitHandle(dbOp);
+    const mlir::Value limitHandle = stepLoopLimitHandle(dbOp);
     nl::For forLoop = _builder.create<nl::For>(_builder.getUnknownLoc(), iterator, limitHandle);
 
     // The loop binds one variable per chunk the iterator produces, in the same
