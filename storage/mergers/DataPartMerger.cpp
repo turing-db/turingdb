@@ -24,6 +24,22 @@ using namespace db;
 namespace rg = ranges;
 namespace rv = rg::views;
 
+namespace {
+
+// Adds to @param rewritten the entities of older dataparts that @param container holds an
+// entry for, a value or a null: the ones below @param firstOwnID
+void collectRewrittenEntities(const PropertyContainer& container, uint64_t firstOwnID, std::unordered_set<EntityID>& rewritten) {
+    for (const std::vector<EntityID>* ids : {&container.ids(), &container.nullIds()}) {
+        for (const EntityID id : *ids) {
+            if (id.getValue() < firstOwnID) {
+                rewritten.insert(id);
+            }
+        }
+    }
+}
+
+}
+
 DataPartMerger::DataPartMerger(const CommitData* commitData,
                                MetadataBuilder& metadataBuilder)
     : _graphView(commitData),
@@ -77,21 +93,36 @@ std::unique_ptr<DataPartBuilder> DataPartMerger::merge(DataPartSpan dataParts) c
     // Loop over all the dataparts and count the number of values of each property (skippping tombstones)
     // We also caculate and store the ranges of the container to keep in this loop
     //
-    for (const auto& [idx, dataPart] : dataParts | rv::enumerate) {
+    // Across dataparts the latest write of a property wins, a null included. The dataparts
+    // are walked newest first, so each keeps only the entries no newer one wrote again.
+    std::unordered_map<PropertyTypeID, std::unordered_set<EntityID>> rewrittenNodes;
+    std::unordered_map<PropertyTypeID, std::unordered_set<EntityID>> rewrittenEdges;
+
+    for (size_t partIndex = dataParts.size(); partIndex-- > 0;) {
+        const auto& dataPart = dataParts[partIndex];
+        const uint64_t firstNodeID = dataPart->getFirstNodeID().getValue();
+        const uint64_t firstEdgeID = dataPart->getFirstEdgeID().getValue();
+
         for (const auto& [propertyID, propertyContainer] : dataPart->nodeProperties()) {
-            const auto [it, inserted] = nodeRangesPerPart[idx].emplace(propertyID, tombstones);
+            std::unordered_set<EntityID>& rewritten = rewrittenNodes[propertyID];
+            const auto [it, inserted] = nodeRangesPerPart[partIndex].emplace(propertyID, tombstones);
             auto& tombstoneRanges = it->second;
 
-            tombstoneRanges.populateRanges<NodeID>(propertyContainer->ids());
+            tombstoneRanges.populateRanges<NodeID>(propertyContainer->ids(), rewritten);
             keptNodeCounts[propertyID] += tombstoneRanges.getNumRemainingEntities();
+
+            collectRewrittenEntities(*propertyContainer, firstNodeID, rewritten);
         }
 
         for (const auto& [propertyID, propertyContainer] : dataPart->edgeProperties()) {
-            const auto [it, inserted] = edgeRangesPerPart[idx].emplace(propertyID, tombstones);
+            std::unordered_set<EntityID>& rewritten = rewrittenEdges[propertyID];
+            const auto [it, inserted] = edgeRangesPerPart[partIndex].emplace(propertyID, tombstones);
             auto& tombstoneRanges = it->second;
 
-            tombstoneRanges.populateRanges<EdgeID>(propertyContainer->ids());
+            tombstoneRanges.populateRanges<EdgeID>(propertyContainer->ids(), rewritten);
             keptEdgeCounts[propertyID] += tombstoneRanges.getNumRemainingEntities();
+
+            collectRewrittenEntities(*propertyContainer, firstEdgeID, rewritten);
         }
     }
 

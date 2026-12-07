@@ -121,3 +121,5 @@ add_turing_test(test_query_ir_earlier_statement_write_read EarlierStatementWrite
 add_turing_test(test_query_ir_read_behind_write_in_body ReadBehindWriteInBodyTest.cpp)
 
 add_turing_test(test_query_ir_limit_behind_write LimitBehindWriteTest.cpp)
+
+add_turing_test(test_query_ir_merged_dataparts_latest_write MergedDatapartsLatestWriteTest.cpp)

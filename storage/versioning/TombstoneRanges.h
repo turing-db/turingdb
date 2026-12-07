@@ -1,5 +1,8 @@
 #pragma once
 
+#include <unordered_set>
+#include <vector>
+
 #include "versioning/NonDeletedRanges.h"
 #include "ID.h"
 
@@ -19,6 +22,10 @@ public:
 
     template <TypedInternalID IDT>
     void populateRanges(const std::vector<EntityID>& unfilteredContainer);
+
+    // Leaves out the entries of the entities in @param rewritten as well
+    template <TypedInternalID IDT>
+    void populateRanges(const std::vector<EntityID>& unfilteredContainer, const std::unordered_set<EntityID>& rewritten);
 
     const NonDeletedRanges& getRanges() const { return _nonDeletedRanges; };
     size_t getNumRemainingEntities() const { return _numRemainingEntities; };
