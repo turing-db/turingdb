@@ -130,6 +130,8 @@ void NLExecutor::runOptionalCollect(NLExecutionContext* context, NLFunctionData*
     for (const uint64_t row : tag->getRaw()) {
         state->markMatched(row);
     }
+
+    state->appendTags(tag->getRaw());
 }
 
 void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionData* data) {
@@ -142,33 +144,39 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
     const NLLimitState* limit = loopData->getLimit();
     const auto budgetLeft = [&]() { return !limit || limit->getRemaining() > 0; };
 
-    // The rows the pattern matched, re-chunked out of the buffers the collect grew. A
-    // chunk never mixes them with the padded ones: the two are read from different
-    // columns, so each step reads one or the other.
-    const size_t matchedRows = state->getMatchedRowCount();
-    for (size_t offset = 0; offset < matchedRows && budgetLeft(); offset += chunkSize) {
-        const size_t stepRows = std::min(chunkSize, matchedRows - offset);
+    const std::vector<NLOptionalDrainLoopData::DrainColumn>& columns = loopData->columns();
 
-        for (const NLOptionalDrainLoopData::DrainColumn& column : loopData->columns()) {
-            column._copy(column._buffer, offset, stepRows, column._output);
+    // One row per input row nothing matched joins the matched rows in the buffers: its own
+    // values in the columns the pattern joined onto, and null in the ones the pattern binds.
+    // They view the step's own chunks, which stand until the drain is over.
+    const std::vector<size_t>& missedRaw = state->missedRows().getRaw();
+    if (!missedRaw.empty()) {
+        for (const NLOptionalDrainLoopData::DrainColumn& column : columns) {
+            if (column._input) {
+                column._gather(column._input, missedRaw, column._output);
+            } else {
+                column._fillNull(column._output, missedRaw.size());
+            }
+
+            column._append(column._output, column._buffer);
         }
 
-        runBody(context, loopBody);
+        state->appendMissedTags();
     }
 
-    // Then one row per input row nothing matched: its own values in the columns the
-    // pattern joined onto, and null in the ones the pattern binds.
-    const std::vector<size_t>& missedRaw = state->missedRows().getRaw();
-    const size_t missedRows = missedRaw.size();
-    for (size_t offset = 0; offset < missedRows && budgetLeft(); offset += chunkSize) {
-        const size_t stepRows = std::min(chunkSize, missedRows - offset);
-        const std::span<const size_t> indices = std::span<const size_t> {missedRaw}.subspan(offset, stepRows);
+    // The buffered rows leave in the order of the input rows they answer for, re-chunked:
+    // as they stand when that is their order, gathered otherwise
+    const std::span<const size_t> rowsInInputOrder = state->rowsInInputOrder();
+    const size_t totalRows = state->getMatchedRowCount();
 
-        for (const NLOptionalDrainLoopData::DrainColumn& column : loopData->columns()) {
-            if (column._input) {
-                column._gather(column._input, indices, column._output);
+    for (size_t offset = 0; offset < totalRows && budgetLeft(); offset += chunkSize) {
+        const size_t stepRows = std::min(chunkSize, totalRows - offset);
+
+        for (const NLOptionalDrainLoopData::DrainColumn& column : columns) {
+            if (rowsInInputOrder.empty()) {
+                column._copy(column._buffer, offset, stepRows, column._output);
             } else {
-                column._fillNull(column._output, stepRows);
+                column._gather(column._buffer, rowsInInputOrder.subspan(offset, stepRows), column._output);
             }
         }
 
