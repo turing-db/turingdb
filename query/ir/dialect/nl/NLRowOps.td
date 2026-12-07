@@ -352,6 +352,7 @@ def LimitTruncate : NLOp<"limit_truncate", [InferTypeOpAdaptor]> {
   let assemblyFormat = [{
     $state `,` `(` $columns `)` attr-dict `:` qualified(type($columns))
   }];
+  let hasVerifier = 1;
 }
 
 /**
@@ -448,6 +449,7 @@ def SkipTruncate : NLOp<"skip_truncate", [InferTypeOpAdaptor]> {
   let assemblyFormat = [{
     $state `,` `(` $columns `)` attr-dict `:` qualified(type($columns))
   }];
+  let hasVerifier = 1;
 }
 
 /**

@@ -202,10 +202,6 @@ void copyRangeOptColumn(const Column* input, size_t inputOffset, size_t rowCount
     typedOutput->appendRows(*typedInput, inputOffset, rowCount);
 }
 
-void copyRangeConstColumn(const Column* input, size_t inputOffset, size_t rowCount, Column* output) {
-    output->assignFromLine(input, inputOffset, rowCount);
-}
-
 void gatherConstColumn(const Column* input, std::span<const size_t> indices, Column* output) {
     output->assignFromLine(input, 0, indices.size());
 }
@@ -431,10 +427,6 @@ NLCopyFunction NLExecutor::selectCopyFunction(NLChunkKind kind) {
 
 NLCopyFunction NLExecutor::selectCountCopyFunction() {
     return &copyRangeColumn<uint64_t>;
-}
-
-NLCopyFunction NLExecutor::selectConstCopyFunction() {
-    return &copyRangeConstColumn;
 }
 
 NLGatherFunction NLExecutor::selectConstGatherFunction() {

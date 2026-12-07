@@ -761,10 +761,6 @@ public:
     // Range copy for the count result chunk, which a skip lifts to a chunk front.
     static NLCopyFunction selectCountCopyFunction();
 
-    // Range copy for a constant chunk, which a skip over a projection of constants
-    // alone cuts down to the one row it holds or to no row at all.
-    static NLCopyFunction selectConstCopyFunction();
-
     // Gather for a constant chunk, whose one value stands for every row gathered
     static NLGatherFunction selectConstGatherFunction();
 

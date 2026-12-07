@@ -25,6 +25,18 @@ LogicalResult verifyBoundCount(Operation* op, Value boundCount) {
     return success();
 }
 
+// A cut copies rows into chunks its consumers read as rows, and a constant column holds
+// one value and no row: lowering lays it out before the cut
+LogicalResult verifyCutColumns(Operation* op, ValueRange columns) {
+    for (const Value column : columns) {
+        if (db::yieldsConstantColumn(column)) {
+            return op->emitOpError("requires columns that carry rows, got a constant column");
+        }
+    }
+
+    return success();
+}
+
 }
 
 void Yield::build(OpBuilder& builder, OperationState& state) {
@@ -81,6 +93,14 @@ LogicalResult SkipTruncate::inferReturnTypes(MLIRContext* context,
     }
 
     return success();
+}
+
+LogicalResult LimitTruncate::verify() {
+    return verifyCutColumns(getOperation(), getColumns());
+}
+
+LogicalResult SkipTruncate::verify() {
+    return verifyCutColumns(getOperation(), getColumns());
 }
 
 LogicalResult Limit::verify() {

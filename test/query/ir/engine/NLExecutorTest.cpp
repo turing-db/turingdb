@@ -1148,19 +1148,19 @@ private:
     size_t _totalRows {0};
 };
 
-// A projection of constants alone, capped by a top-level nl.limit. Codegen charges
-// such a cut to the constants themselves, and the truncate is written out rather
-// than folded into the output, so this drives nl.limit_truncate over a chunk that
-// carries no rows of its own.
+// A projection of constants alone, capped by a top-level nl.limit. Lowering lays the
+// constant out over the single row the projection is, and the truncate cuts that row.
 std::string nlLimitConstantProgram(uint64_t count) {
     return std::string("func.func @main() {\n"
                        "  %h = nl.limit(")
            + std::to_string(count)
            + ")\n"
              "  %c = nl.constant(30 : i64)\n"
-             "  nl.limit_update %h, %c : !nl.chunk<i64>\n"
-             "  %lc = nl.limit_truncate %h, (%c) : !nl.chunk<i64>\n"
-             "  nl.output(%lc) : !nl.chunk<i64>\n"
+             "  %row = nl.broadcast_constant %c : (!nl.chunk<i64>) -> !nl.chunk<!storage.nullable<i64>>\n"
+             "  nl.limit_update %h, %row : !nl.chunk<!storage.nullable<i64>>\n"
+             "  %lc = nl.limit_truncate %h, (%row) : !nl.chunk<!storage.nullable<i64>>\n"
+             "  %plus = nl.add %lc, %c : (!nl.chunk<!storage.nullable<i64>>, !nl.chunk<i64>) -> !nl.chunk<!storage.nullable<i64>>\n"
+             "  nl.output(%plus) : !nl.chunk<!storage.nullable<i64>>\n"
              "  func.return\n"
              "}\n";
 }
@@ -2028,12 +2028,12 @@ TEST_F(NLExecutorTest, limitTruncateKeepsTheConstantRow) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    CollectingConstSink<int64_t> sink;
+    CollectingOptInt64Sink sink;
     const std::string program = nlLimitConstantProgram(1);
     runProgram(program.c_str(), reader.getView(), ChunkConfig::CHUNK_SIZE, sink);
 
-    const std::vector<std::vector<int64_t>> expected {{30}};
-    EXPECT_EQ(sink.rows(), expected);
+    const std::vector<std::optional<int64_t>> expected {60};
+    EXPECT_EQ(sink.getValues(), expected);
 }
 
 // The constant stands for the one row the projection has, so a LIMIT 0 leaves the
