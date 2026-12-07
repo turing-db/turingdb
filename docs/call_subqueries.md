@@ -285,12 +285,22 @@ The limit pre-scan hoists every `db.limit` handle to the entry block. A limit in
 subquery region hoists into the region's root block, so the pre-scan has to record which
 region each limit sits in.
 
+A loop that carries a limit's handle stops once the budget is spent, and asks its source
+for what the budget still needs rather than for a chunk: that count first, then twice its
+last request while the body leaves the budget unspent, up to a chunk (`NLStepBudget`). Two
+cases keep a loop off that rule. A loop whose rows a write takes before the limit counts
+them carries no handle: `UNWIND range(1, 30) AS x CREATE (:N) RETURN x LIMIT 1` creates 30
+nodes and returns 1 row. And a cross product or a distinct exploration hands rows on in an
+order that moves with the steps it is fed, so the scans, unwinds and drains of a limit whose
+rows reach one keep whole chunks (`nl.limit(3) whole_steps`).
+
 ### OPTIONAL CALL
 
 `optional = true` wraps either strategy in the existing `nl.optional_buffer`,
 `nl.optional_collect` and `nl.optional_drain`: the body's yielded chunks are collected
 against the tag, and the drain pads each input row nothing came back for with null in the
-RETURN columns.
+RETURN columns. It hands the rows on in the order of the input rows, a padded row where its
+input row stands. An OPTIONAL MATCH drains the same way.
 
 ## 4. Phases
 
@@ -456,7 +466,10 @@ constants alone goes into that loop too, so
 `WHEN k = 0 THEN RETURN 0 AS r ELSE RETURN 10 / k AS r` divides by no zero. The branches
 collect into one `nl.row_buffer`, as a UNION body does. In a WHEN that carries its rows each
 row is collected beside the tag of its input row (`nl.row_tags`), and the drain hands the
-rows on in the order of the input rows, whichever branch returned them. A branch can return
+rows on in the order of the input rows, whichever branch returned them. A WHEN with an ELSE
+whose branches each hand every row they take back once needs neither: each predicate
+filters the rows, each branch computes over the rows it took, and one `nl.case_merge` per
+returned column puts the values back where the rows stand. A branch can return
 an entity a MERGE wrote: each branch yields its pending mask, `false` in a branch that did not
 write it. A column one branch created and another did not gets a mask too, `true` in each
 branch that created it. A UNION can combine a WHEN, in braces, with another WHEN or any
