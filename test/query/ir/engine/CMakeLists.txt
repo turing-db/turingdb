@@ -25,6 +25,9 @@ add_ir_tests(test_query_ir_collect_drain_after_null_group CollectDrainAfterNullG
 
 add_ir_tests(test_query_ir_case_merge_branch_rows CaseMergeBranchRowsTest.cpp)
 
+add_ir_tests(test_query_ir_limited_loop_steps LimitedLoopStepsTest.cpp)
+add_ir_tests(test_query_ir_limited_step_ordered_rows LimitedStepOrderedRowsTest.cpp)
+
 add_ir_tests(test_query_ir_boolean_column_class BooleanColumnClassTest.cpp)
 
 add_ir_tests(test_query_ir_mask_meets_bool_property MaskMeetsBoolPropertyTest.cpp)

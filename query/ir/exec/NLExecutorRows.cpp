@@ -260,8 +260,7 @@ void NLExecutor::runSortLoop(NLExecutionContext* context, NLFunctionData* data) 
     // Re-chunk the sorted rows: each step gathers the next chunkSize rows, in
     // permutation order, into the loop variables, then runs the body (nl.output).
     // The last chunk may be partial; an empty result runs the body zero times.
-    const auto runIteration = [&](size_t offset) {
-        const size_t stepRows = std::min(chunkSize, totalRows - offset);
+    const auto runIteration = [&](size_t offset, size_t stepRows) {
         const std::span<const size_t> indices = std::span<const size_t> {permutation}.subspan(offset, stepRows);
 
         for (const NLCarriedColumn& column : loopData->columns()) {
@@ -272,14 +271,12 @@ void NLExecutor::runSortLoop(NLExecutionContext* context, NLFunctionData* data) 
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        for (size_t offset = 0; offset < totalRows && limit->getRemaining() > 0; offset += chunkSize) {
-            runIteration(offset);
-        }
-    } else {
-        for (size_t offset = 0; offset < totalRows; offset += chunkSize) {
-            runIteration(offset);
-        }
+    NLStepBudget budget(limit, chunkSize);
+    for (size_t offset = 0; offset < totalRows && !budget.isSpent();) {
+        const size_t stepRows = std::min(budget.nextStepRows(), totalRows - offset);
+
+        runIteration(offset, stepRows);
+        offset += stepRows;
     }
 }
 
@@ -316,9 +313,7 @@ void NLExecutor::runRowLoop(NLExecutionContext* context, NLFunctionData* data) {
     const std::vector<NLGatherFunction>& gathers = loopData->gathers();
     const std::span<const size_t> rowsByTag = state->isTagged() ? state->rowsByTag() : std::span<const size_t>();
 
-    const auto runIteration = [&](size_t offset) {
-        const size_t stepRows = std::min(chunkSize, totalRows - offset);
-
+    const auto runIteration = [&](size_t offset, size_t stepRows) {
         if (rowsByTag.empty()) {
             for (const NLCopiedColumn& column : columns) {
                 const NLCopyFunction copy = column.getCopy();
@@ -336,14 +331,12 @@ void NLExecutor::runRowLoop(NLExecutionContext* context, NLFunctionData* data) {
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        for (size_t offset = 0; offset < totalRows && limit->getRemaining() > 0; offset += chunkSize) {
-            runIteration(offset);
-        }
-    } else {
-        for (size_t offset = 0; offset < totalRows; offset += chunkSize) {
-            runIteration(offset);
-        }
+    NLStepBudget budget(limit, chunkSize);
+    for (size_t offset = 0; offset < totalRows && !budget.isSpent();) {
+        const size_t stepRows = std::min(budget.nextStepRows(), totalRows - offset);
+
+        runIteration(offset, stepRows);
+        offset += stepRows;
     }
 }
 

@@ -855,9 +855,7 @@ void NLExecutor::runGroupAggregateLoop(NLExecutionContext* context, NLFunctionDa
     // finalized from the per-group state - into the loop variables, then runs the
     // body (the nl.output) per chunk. An empty result (no group) runs the body zero
     // times, so a grouped aggregate over no row emits nothing.
-    const auto runIteration = [&](size_t offset) {
-        const size_t stepGroups = std::min(chunkSize, totalGroups - offset);
-
+    const auto runIteration = [&](size_t offset, size_t stepGroups) {
         groupTable.emitKeys(offset, stepGroups);
 
         stepBuffers->clear();
@@ -866,14 +864,12 @@ void NLExecutor::runGroupAggregateLoop(NLExecutionContext* context, NLFunctionDa
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        for (size_t offset = 0; offset < totalGroups && limit->getRemaining() > 0; offset += chunkSize) {
-            runIteration(offset);
-        }
-    } else {
-        for (size_t offset = 0; offset < totalGroups; offset += chunkSize) {
-            runIteration(offset);
-        }
+    NLStepBudget budget(limit, chunkSize);
+    for (size_t offset = 0; offset < totalGroups && !budget.isSpent();) {
+        const size_t stepGroups = std::min(budget.nextStepRows(), totalGroups - offset);
+
+        runIteration(offset, stepGroups);
+        offset += stepGroups;
     }
 }
 

@@ -20,6 +20,9 @@ public:
     size_t getRemaining() const { return _remaining; }
     size_t getEmitThisStep() const { return _emitThisStep; }
 
+    bool keepsWholeSteps() const { return _keepsWholeSteps; }
+    void setKeepsWholeSteps(bool keepsWholeSteps) { _keepsWholeSteps = keepsWholeSteps; }
+
     // Called once per innermost step by nl.limit_update, before nl.output: emit
     // min(rowsAvailable, remaining) this step and charge it against the budget.
     void update(size_t rowsAvailable) {
@@ -30,6 +33,44 @@ public:
 private:
     size_t _remaining {0};
     size_t _emitThisStep {0};
+    bool _keepsWholeSteps {false};
+};
+
+// The rows a loop asks its source for, one step at a time. With no LIMIT in flight, or under
+// one that keeps whole steps, that is a chunk. Under any other it is what the limit still
+// needs, then twice the last request while the body leaves the budget unspent, up to a
+// chunk: a filter behind the source costs a step per doubling, not a chunk per row kept.
+class NLStepBudget {
+public:
+    NLStepBudget(const NLLimitState* limit, size_t chunkSize)
+        : NLStepBudget(limit, chunkSize, limit && !limit->keepsWholeSteps())
+    {
+    }
+
+    NLStepBudget(const NLLimitState* limit, size_t chunkSize, bool sizesSteps)
+        : _limit(limit),
+        _chunkSize(chunkSize),
+        _sizesSteps(sizesSteps)
+    {
+    }
+
+    bool isSpent() const { return _limit && _limit->getRemaining() == 0; }
+
+    size_t nextStepRows() {
+        if (!_sizesSteps) {
+            return _chunkSize;
+        }
+
+        _lastRequest = std::min(_chunkSize, std::max(2 * _lastRequest, _limit->getRemaining()));
+
+        return _lastRequest;
+    }
+
+private:
+    const NLLimitState* _limit {nullptr};
+    size_t _chunkSize {0};
+    size_t _lastRequest {0};
+    bool _sizesSteps {false};
 };
 
 // Runtime state of one SKIP: the remaining rows still to drop, and - for the

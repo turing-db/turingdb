@@ -142,7 +142,6 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
     const size_t chunkSize = context->getChunkSize();
 
     const NLLimitState* limit = loopData->getLimit();
-    const auto budgetLeft = [&]() { return !limit || limit->getRemaining() > 0; };
 
     const std::vector<NLOptionalDrainLoopData::DrainColumn>& columns = loopData->columns();
 
@@ -169,8 +168,9 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
     const std::span<const size_t> rowsInInputOrder = state->rowsInInputOrder();
     const size_t totalRows = state->getMatchedRowCount();
 
-    for (size_t offset = 0; offset < totalRows && budgetLeft(); offset += chunkSize) {
-        const size_t stepRows = std::min(chunkSize, totalRows - offset);
+    NLStepBudget budget(limit, chunkSize);
+    for (size_t offset = 0; offset < totalRows && !budget.isSpent();) {
+        const size_t stepRows = std::min(budget.nextStepRows(), totalRows - offset);
 
         for (const NLOptionalDrainLoopData::DrainColumn& column : columns) {
             if (rowsInInputOrder.empty()) {
@@ -181,6 +181,7 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
         }
 
         runBody(context, loopBody);
+        offset += stepRows;
     }
 }
 

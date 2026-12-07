@@ -294,11 +294,11 @@ void runScanLoopSteps(NLExecutionContext* context,
         return chunkWriter->isValid() || pendingScan->isValid();
     };
 
-    const auto runIteration = [&]() {
+    const auto runIteration = [&](size_t stepRows) {
         if (chunkWriter->isValid()) {
-            chunkWriter->fill(context->getChunkSize());
+            chunkWriter->fill(stepRows);
         } else {
-            pendingScan->fill(context->getChunkSize());
+            pendingScan->fill(stepRows);
         }
 
         if (rows->empty()) {
@@ -308,14 +308,9 @@ void runScanLoopSteps(NLExecutionContext* context,
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        while (hasStep() && limit->getRemaining() > 0) {
-            runIteration();
-        }
-    } else {
-        while (hasStep()) {
-            runIteration();
-        }
+    NLStepBudget budget(limit, context->getChunkSize());
+    while (hasStep() && !budget.isSpent()) {
+        runIteration(budget.nextStepRows());
     }
 }
 
@@ -486,9 +481,9 @@ void NLExecutor::runConstScanNodesLoop(NLExecutionContext* context, NLFunctionDa
     // fresh chunk writer each call.
     size_t cursor = 0;
 
-    const auto runIteration = [&]() {
+    const auto runIteration = [&](size_t stepRows) {
         const size_t remaining = totalCount - cursor;
-        const size_t rows = std::min(chunkSize, remaining);
+        const size_t rows = std::min(stepRows, remaining);
 
         std::vector<NodeID>& raw = nodeIDs->getRaw();
         raw.assign(constNodeIDs.begin() + cursor, constNodeIDs.begin() + cursor + rows);
@@ -507,14 +502,9 @@ void NLExecutor::runConstScanNodesLoop(NLExecutionContext* context, NLFunctionDa
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        while (cursor < totalCount && limit->getRemaining() > 0) {
-            runIteration();
-        }
-    } else {
-        while (cursor < totalCount) {
-            runIteration();
-        }
+    NLStepBudget budget(limit, chunkSize);
+    while (cursor < totalCount && !budget.isSpent()) {
+        runIteration(budget.nextStepRows());
     }
 }
 
@@ -559,8 +549,8 @@ void NLExecutor::runConstScanEdgesLoop(NLExecutionContext* context, NLFunctionDa
     size_t cursor = 0;
     std::vector<EdgeRecord> kept;
 
-    const auto runIteration = [&]() {
-        const size_t count = std::min(chunkSize, totalCount - cursor);
+    const auto runIteration = [&](size_t stepRows) {
+        const size_t count = std::min(stepRows, totalCount - cursor);
         std::span<const EdgeRecord> slice = std::span<const EdgeRecord>(rows).subspan(cursor, count);
         cursor += count;
 
@@ -581,14 +571,9 @@ void NLExecutor::runConstScanEdgesLoop(NLExecutionContext* context, NLFunctionDa
         runBody(context, loopBody);
     };
 
-    if (limit) {
-        while (cursor < totalCount && limit->getRemaining() > 0) {
-            runIteration();
-        }
-    } else {
-        while (cursor < totalCount) {
-            runIteration();
-        }
+    NLStepBudget budget(limit, chunkSize);
+    while (cursor < totalCount && !budget.isSpent()) {
+        runIteration(budget.nextStepRows());
     }
 }
 
