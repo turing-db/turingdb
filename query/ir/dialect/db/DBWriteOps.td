@@ -5,7 +5,7 @@ include "DBDialect.td"
 include "DBTypes.td"
 include "StorageTypes.td"
 
-def CreateNode : TuringOp<"create_node", [AttrSizedOperandSegments]> {
+def CreateNode : TuringOp<"create_node", [AttrSizedOperandSegments, WritesGraph]> {
   let summary = "Create one node per input row, with given labels and property values";
 
   let description = [{
@@ -34,7 +34,7 @@ def CreateNode : TuringOp<"create_node", [AttrSizedOperandSegments]> {
   }];
 }
 
-def CreateEdge : TuringOp<"create_edge", [AttrSizedOperandSegments]> {
+def CreateEdge : TuringOp<"create_edge", [AttrSizedOperandSegments, WritesGraph]> {
   let summary = "Create one edge per input row between corresponding source and target nodes";
 
   let description = [{
@@ -78,7 +78,7 @@ def CreateEdge : TuringOp<"create_edge", [AttrSizedOperandSegments]> {
   }];
 }
 
-def Merge : TuringOp<"merge", [AttrSizedOperandSegments]> {
+def Merge : TuringOp<"merge", [AttrSizedOperandSegments, WritesGraph]> {
   let summary = "Bind one MERGE path pattern per input row, writing it when the graph does not hold it";
 
   let description = [{
@@ -159,7 +159,7 @@ def Merge : TuringOp<"merge", [AttrSizedOperandSegments]> {
   }];
 }
 
-def SetNodeProperty : TuringOp<"set_node_property", [AttrSizedOperandSegments]> {
+def SetNodeProperty : TuringOp<"set_node_property", [AttrSizedOperandSegments, WritesGraph]> {
   let summary = "Set one named property on each input node to a row-aligned value";
 
   let description = [{
@@ -191,7 +191,7 @@ def SetNodeProperty : TuringOp<"set_node_property", [AttrSizedOperandSegments]> 
   let hasVerifier = 1;
 }
 
-def SetEdgeProperty : TuringOp<"set_edge_property", [AttrSizedOperandSegments]> {
+def SetEdgeProperty : TuringOp<"set_edge_property", [AttrSizedOperandSegments, WritesGraph]> {
   let summary = "Set one named property on each input edge to a row-aligned value";
 
   let description = [{
@@ -216,7 +216,7 @@ def SetEdgeProperty : TuringOp<"set_edge_property", [AttrSizedOperandSegments]> 
   let hasVerifier = 1;
 }
 
-def SetNodeProperties : TuringOp<"set_node_properties", [AttrSizedOperandSegments]> {
+def SetNodeProperties : TuringOp<"set_node_properties", [AttrSizedOperandSegments, WritesGraph]> {
   let summary = "Write the entries of a row-aligned map as the properties of each input node";
 
   let description = [{
@@ -249,7 +249,7 @@ def SetNodeProperties : TuringOp<"set_node_properties", [AttrSizedOperandSegment
   let hasVerifier = 1;
 }
 
-def SetEdgeProperties : TuringOp<"set_edge_properties", [AttrSizedOperandSegments]> {
+def SetEdgeProperties : TuringOp<"set_edge_properties", [AttrSizedOperandSegments, WritesGraph]> {
   let summary = "Write the entries of a row-aligned map as the properties of each input edge";
 
   let description = [{
@@ -274,7 +274,7 @@ def SetEdgeProperties : TuringOp<"set_edge_properties", [AttrSizedOperandSegment
   let hasVerifier = 1;
 }
 
-def DeleteNode : TuringOp<"delete_node"> {
+def DeleteNode : TuringOp<"delete_node", [WritesGraph]> {
   let summary = "Delete each input node, optionally detaching its incident edges";
 
   let description = [{
@@ -299,7 +299,7 @@ def DeleteNode : TuringOp<"delete_node"> {
   }];
 }
 
-def DeleteEdge : TuringOp<"delete_edge"> {
+def DeleteEdge : TuringOp<"delete_edge", [WritesGraph]> {
   let summary = "Delete each input edge";
 
   let description = [{

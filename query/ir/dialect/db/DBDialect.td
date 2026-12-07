@@ -21,6 +21,8 @@ def DB : Dialect {
 
 def ConstantThroughOperands : NativeOpTrait<"ConstantThroughOperands">;
 def ConstantResult : NativeOpTrait<"ConstantResult">;
+def ReadsGraph : NativeOpTrait<"ReadsGraph">;
+def WritesGraph : NativeOpTrait<"WritesGraph">;
 
 // In place of NoMemoryEffect on an op that may raise on some values: MLIR counts a
 // NoMemoryEffect op nothing reads as dead, and its error would go with it

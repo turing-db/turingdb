@@ -11,7 +11,7 @@ include "StorageTypes.td"
 /**
 * GetNodeProperties
 */
-def GetNodeProperties : TuringOp<"get_node_properties", [Pure, ConstantThroughOperands, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
+def GetNodeProperties : TuringOp<"get_node_properties", [Pure, ConstantThroughOperands, ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
   let summary = "Read one named property of each node as a column of values";
 
   let description = [{
@@ -67,7 +67,7 @@ def GetNodeProperties : TuringOp<"get_node_properties", [Pure, ConstantThroughOp
 /**
 * GetEdgeProperties
 */
-def GetEdgeProperties : TuringOp<"get_edge_properties", [Pure, ConstantThroughOperands, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
+def GetEdgeProperties : TuringOp<"get_edge_properties", [Pure, ConstantThroughOperands, ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
   let summary = "Read one named property of each edge as a column of values";
 
   let description = [{

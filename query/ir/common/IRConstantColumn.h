@@ -22,6 +22,17 @@ template <typename ConcreteType>
 class ConstantResult
     : public TraitBase<ConcreteType, ConstantResult> {};
 
+// An op whose result is read off the graph: what the graph holds when the op runs, which a
+// write running before it changes
+template <typename ConcreteType>
+class ReadsGraph
+    : public TraitBase<ConcreteType, ReadsGraph> {};
+
+// An op that writes to the graph
+template <typename ConcreteType>
+class WritesGraph
+    : public TraitBase<ConcreteType, WritesGraph> {};
+
 }
 
 namespace db {

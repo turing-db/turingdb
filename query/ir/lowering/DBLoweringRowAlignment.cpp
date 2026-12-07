@@ -88,8 +88,19 @@ void DBLowering::lowerWithConstantsLaidOut(mlir::Operation& operation,
 
 bool DBLowering::computesOnceOverConstants(mlir::Operation& operation) {
     const bool constantThroughOperands = operation.hasTrait<mlir::OpTrait::ConstantThroughOperands>();
+    if (!constantThroughOperands || !yieldsConstantColumn(operation.getResult(0), _constantColumns)) {
+        return false;
+    }
 
-    return constantThroughOperands && yieldsConstantColumn(operation.getResult(0), _constantColumns);
+    // A read of the graph behind a write is lowered over the rows reaching it, though the
+    // db program holds one value in it, and so is what reads it in turn
+    llvm::SmallVector<mlir::Value, 4> reads;
+    collectValuesRead(&operation, reads);
+
+    return llvm::all_of(reads, [this](mlir::Value read) {
+        const mlir::Value chunk = _valueMap.lookup(read);
+        return !chunk || yieldsConstantColumn(chunk, _constantColumns);
+    });
 }
 
 bool DBLowering::raisesOverConstants(mlir::Operation& operation) {
@@ -99,6 +110,30 @@ bool DBLowering::raisesOverConstants(mlir::Operation& operation) {
     });
 
     return readsConstantsAlone && !runsWithoutRaising(&operation);
+}
+
+bool DBLowering::readsTheGraphBehindAWrite(mlir::Operation& operation) {
+    if (_blocksHoldingAWrite.empty() || !operation.hasTrait<mlir::OpTrait::ReadsGraph>() || !computesOnceOverConstants(operation)) {
+        return false;
+    }
+
+    // The read is computed in the block binding the constants it reads, ahead of that
+    // block's loops, so a write anywhere in that block is one it may be moved above
+    const bool followsAWriteOfItsBlock = _blocksHoldingAWrite.contains(operation.getBlock());
+
+    return followsAWriteOfItsBlock || llvm::any_of(operation.getOperands(), [this](mlir::Value operand) {
+        return _blocksHoldingAWrite.contains(operand.getParentBlock());
+    });
+}
+
+void DBLowering::recordWrite(mlir::Operation& operation) {
+    if (!operation.hasTrait<mlir::OpTrait::WritesGraph>()) {
+        return;
+    }
+
+    for (mlir::Operation* holder = &operation; holder; holder = holder->getParentOp()) {
+        _blocksHoldingAWrite.insert(holder->getBlock());
+    }
 }
 
 void DBLowering::lowerOverReachingRows(mlir::Operation& operation) {
