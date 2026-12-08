@@ -71,3 +71,6 @@ add_turing_test(test_query_ir_conditional_untaken_writing_branch ConditionalUnta
 
 # A LIMIT behind a WHEN that carries its rows bounds the scan feeding it, in a CALL and in an OPTIONAL CALL.
 add_turing_test(test_query_ir_conditional_limit_over_scan ConditionalLimitOverScanTest.cpp)
+
+# A WHEN whose later condition holds a subquery takes each row through one branch.
+add_turing_test(test_query_ir_conditional_later_subquery_condition ConditionalLaterSubqueryConditionTest.cpp)
