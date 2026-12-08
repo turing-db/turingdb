@@ -78,3 +78,6 @@ add_turing_test(test_query_ir_conditional_later_subquery_condition ConditionalLa
 add_turing_test(test_query_ir_conditional_ending_next_rows_in_turn ConditionalEndingNextRowsInTurnTest.cpp)
 
 add_turing_test(test_query_ir_conditional_per_row_later_subquery_condition ConditionalPerRowLaterSubqueryConditionTest.cpp)
+
+# A subquery in a branch of a WHEN that keeps its rows takes its rows from the branch row tag.
+add_turing_test(test_query_ir_conditional_branch_row_tag ConditionalBranchRowTagTest.cpp)

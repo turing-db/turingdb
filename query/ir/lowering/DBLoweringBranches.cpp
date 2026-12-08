@@ -1,6 +1,7 @@
 #include "DBLowering.h"
 
 #include <mlir/IR/Location.h>
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -180,12 +181,23 @@ void DBLowering::lowerRowAlignedConditional(mlir::db::Conditional conditional) {
     const mlir::MutableArrayRef<mlir::Region> regions = conditional.getBranches();
     const size_t conditionCount = regions.size() / 2;
 
+    // Every branch yields its row tag, which the merge drops, so the tag is laid out only
+    // for a branch that reads it otherwise
+    const bool readsRowTag = std::ranges::any_of(regions, [&conditional](mlir::Region& region) {
+        return conditional.isBranch(region) && !region.front().getArguments().back().hasOneUse();
+    });
+
+    if (readsRowTag) {
+        setInsertionForUnaryOp(reachingCardinality);
+        reaching.push_back(_builder.create<nl::RowTags>(loc, reachingCardinality).getTag());
+    }
+
     llvm::SmallVector<mlir::Value, 4> conditions;
     llvm::SmallVector<llvm::SmallVector<mlir::Value, 4>, 4> branchValues;
 
     for (size_t conditionIndex = 0; conditionIndex < conditionCount; conditionIndex++) {
         mlir::Block& conditionBlock = regions[2 * conditionIndex].front();
-        for (size_t columnIndex = 0; columnIndex < reaching.size(); columnIndex++) {
+        for (size_t columnIndex = 0; columnIndex < conditionBlock.getNumArguments(); columnIndex++) {
             _valueMap[conditionBlock.getArgument(static_cast<unsigned>(columnIndex))] = reaching[columnIndex];
         }
 
