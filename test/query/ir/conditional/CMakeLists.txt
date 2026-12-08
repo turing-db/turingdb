@@ -74,3 +74,5 @@ add_turing_test(test_query_ir_conditional_limit_over_scan ConditionalLimitOverSc
 
 # A WHEN whose later condition holds a subquery takes each row through one branch.
 add_turing_test(test_query_ir_conditional_later_subquery_condition ConditionalLaterSubqueryConditionTest.cpp)
+
+add_turing_test(test_query_ir_conditional_ending_next_rows_in_turn ConditionalEndingNextRowsInTurnTest.cpp)

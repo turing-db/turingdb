@@ -203,8 +203,7 @@ void DBProgramGenerator::generateUpdatingSegment(const NextSegmentStmt* segment)
         _opBuilder.setInsertionPointToEnd(bodyBlock);
         rebindScopeKeepingWrittenEntities(scope);
 
-        SubqueryResults results;
-        emitCallSubquery(body, results);
+        generateCallSubquery(body);
     } else {
         const SinglePartQuery* query = static_cast<const SinglePartQuery*>(bodyQuery);
 
