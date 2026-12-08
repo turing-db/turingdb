@@ -65,3 +65,6 @@ add_turing_test(test_query_ir_carried_branch_untaken_work CarriedBranchUntakenWo
 
 # A WHEN hands 70,000 rows on in input order across the 65,536 rows of a chunk.
 add_turing_test(test_query_ir_conditional_row_order_across_chunks ConditionalRowOrderAcrossChunksTest.cpp)
+
+# A WHEN branch that writes and returns nothing opens no source when no row takes it.
+add_turing_test(test_query_ir_conditional_untaken_writing_branch ConditionalUntakenWritingBranchTest.cpp)
