@@ -8,29 +8,33 @@
 #include "PropertyContainerDumpConstants.h"
 
 #include "list/EncodedList.h"
+#include "map/EncodedMap.h"
 
 using namespace db;
 
-ListPropertyContainerDumper::ListPropertyContainerDumper(fs::FilePageWriter& writer)
+template <CollectionSupportedType T>
+CollectionPropertyContainerDumper<T>::CollectionPropertyContainerDumper(fs::FilePageWriter& writer)
     : _writer(writer)
 {
 }
 
-ListPropertyContainerDumper::~ListPropertyContainerDumper() {
+template <CollectionSupportedType T>
+CollectionPropertyContainerDumper<T>::~CollectionPropertyContainerDumper() {
 }
 
-DumpResult<void> ListPropertyContainerDumper::dump(const TypedPropertyContainer<types::List>& props) {
-    Profile profile("ListPropertyContainerDumper::dump");
+template <CollectionSupportedType T>
+DumpResult<void> CollectionPropertyContainerDumper<T>::dump(const TypedPropertyContainer<T>& props) {
+    Profile profile("CollectionPropertyContainerDumper::dump");
 
     const uint64_t propCount = props.size();
 
-    // A list has no fixed width, so the values go out as one byte stream of
-    // [length][encoded list] records rather than as a strided array. The stream is built
+    // A list or a map has no fixed width, so the values go out as one byte stream of
+    // [length][encoded value] records rather than as a strided array. The stream is built
     // up front because its total size is part of the metadata page, which is written
     // first.
     std::vector<std::byte> stream;
-    for (const ListView list : props.all()) {
-        const EncodedList encoded(list);
+    for (const typename T::Primitive value : props.all()) {
+        const typename T::OwningPrimitive encoded(value);
         const std::span<const std::byte> bytes = encoded.bytes();
 
         const uint64_t length = bytes.size();
@@ -52,7 +56,7 @@ DumpResult<void> ListPropertyContainerDumper::dump(const TypedPropertyContainer<
     const uint64_t nullPageCount = GraphDumpHelper::getPageCountForItems(nullCount, idCountPerPage);
 
     GraphDumpHelper::writeFileHeader(_writer);
-    _writer.writeToCurrentPage(ValueType::List);
+    _writer.writeToCurrentPage(T::_valueType);
     _writer.writeToCurrentPage(propCount);
     _writer.writeToCurrentPage(totalBytes);
     _writer.writeToCurrentPage(idPageCount);
@@ -86,7 +90,7 @@ DumpResult<void> ListPropertyContainerDumper::dump(const TypedPropertyContainer<
     }
 
     {
-        // Encoded lists
+        // Encoded values
         const size_t remainder = totalBytes % bytesPerPage;
 
         size_t offset = 0;
@@ -115,3 +119,6 @@ DumpResult<void> ListPropertyContainerDumper::dump(const TypedPropertyContainer<
 
     return {};
 }
+
+template class db::CollectionPropertyContainerDumper<types::List>;
+template class db::CollectionPropertyContainerDumper<types::Map>;

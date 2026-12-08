@@ -1,5 +1,8 @@
 #include "DataPartMerger.h"
 
+#include <algorithm>
+#include <span>
+
 #include <range/v3/view/enumerate.hpp>
 #include <spdlog/fmt/fmt.h>
 
@@ -28,6 +31,15 @@ DataPartMerger::DataPartMerger(const CommitData* commitData,
 {
 }
 
+template <SupportedType T>
+auto& DataPartMerger::getMutableValues(TypedPropertyContainer<T>& container) {
+    if constexpr (TrivialSupportedType<T>) {
+        return container.values();
+    } else {
+        return container._values._views;
+    }
+}
+
 std::unique_ptr<DataPartBuilder> DataPartMerger::merge(DataPartSpan dataParts) const {
     const auto& graphReader = _graphView.read();
     const auto& tombstones = _graphView.tombstones();
@@ -52,18 +64,16 @@ std::unique_ptr<DataPartBuilder> DataPartMerger::merge(DataPartSpan dataParts) c
     labelSets.reserve(nodeCount);
     edges.resize(edgeCount);
 
-    // Map to store the number of entries for each property
-    std::unordered_map<PropertyTypeID, size_t> _nodePropertiesCount;
-    std::unordered_map<PropertyTypeID, size_t> _edgePropertiesCount;
+    // Number of values of each property left by the tombstones, and copied so far
+    PropertyCounts keptNodeCounts;
+    PropertyCounts keptEdgeCounts;
+    PropertyCounts mergedNodeCounts;
+    PropertyCounts mergedEdgeCounts;
 
     // Maps to store the ranges of the property container to keep in every datapart
-    std::vector<std::unordered_map<PropertyTypeID, TombstoneRanges>> nodeRangesPerPart(dataParts.size());
-    std::vector<std::unordered_map<PropertyTypeID, TombstoneRanges>> edgeRangesPerPart(dataParts.size());
+    std::vector<PropertyRanges> nodeRangesPerPart(dataParts.size());
+    std::vector<PropertyRanges> edgeRangesPerPart(dataParts.size());
 
-    // We keep a set emptyProperties to skip if they do not have values left
-    // after deletion
-    std::unordered_set<PropertyTypeID> emptyNodeProperties;
-    std::unordered_set<PropertyTypeID> emptyEdgeProperties;
     // Loop over all the dataparts and count the number of values of each property (skippping tombstones)
     // We also caculate and store the ranges of the container to keep in this loop
     //
@@ -73,7 +83,7 @@ std::unique_ptr<DataPartBuilder> DataPartMerger::merge(DataPartSpan dataParts) c
             auto& tombstoneRanges = it->second;
 
             tombstoneRanges.populateRanges<NodeID>(propertyContainer->ids());
-            _nodePropertiesCount[propertyID] += tombstoneRanges.getNumRemainingEntities();
+            keptNodeCounts[propertyID] += tombstoneRanges.getNumRemainingEntities();
         }
 
         for (const auto& [propertyID, propertyContainer] : dataPart->edgeProperties()) {
@@ -81,7 +91,7 @@ std::unique_ptr<DataPartBuilder> DataPartMerger::merge(DataPartSpan dataParts) c
             auto& tombstoneRanges = it->second;
 
             tombstoneRanges.populateRanges<EdgeID>(propertyContainer->ids());
-            _edgePropertiesCount[propertyID] += tombstoneRanges.getNumRemainingEntities();
+            keptEdgeCounts[propertyID] += tombstoneRanges.getNumRemainingEntities();
         }
     }
 
@@ -112,340 +122,70 @@ std::unique_ptr<DataPartBuilder> DataPartMerger::merge(DataPartSpan dataParts) c
             edgeContainerOffset += size;
         }
 
-        // Go over all the existing node properties and copy them into the single datapart's node container. Similar to the edges the nodeIDs here
-        // follow the order of insertion of the labelsets so they will be sorted appropriately in the load() function.
-        for (const auto& [propertyID, propertyContainer] : dataPart->nodeProperties()) {
-            if (emptyNodeProperties.contains(propertyID)) {
-                continue;
-            }
-            const auto process = [&]<SupportedType Type> {
-                if constexpr (std::is_same_v<Type, types::String>) {
-                    if (!nodePropertyManager.hasPropertyType(propertyID)) {
-                        if (_nodePropertiesCount[propertyID] == 0) {
-                            emptyNodeProperties.insert(propertyID);
-                            return;
-                        }
-                        nodePropertyManager.registerPropertyType<types::String>(propertyID);
-
-                        auto& propertyContainer = nodePropertyManager.getMutableContainer<types::String>(propertyID);
-                        propertyContainer._values._views.resize(_nodePropertiesCount[propertyID]);
-                        propertyContainer.getMutableIDs().resize(_nodePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _nodePropertiesCount[propertyID] = 0;
-                    }
-
-                    auto& oldContainer = propertyContainer->cast<types::String>();
-                    auto& newContainer = nodePropertyManager.getMutableContainer<types::String>(propertyID);
-
-                    // since the string_view values are just copied into another string_view on the sort
-                    // we can just copy the id's and the corresponding string_view that still point to
-                    // the string buckets in the unmerged datapart commit. This data is guaranteed to
-                    // exist until our merged datapart is fully created. This allows us to avoid unecessary
-                    // copies of all the strings, and avoid having to do some not-so-nice pointer transalations
-
-                    const TombstoneRanges& deletedNodeIDs = nodeRangesPerPart.at(idx).at(propertyID);
-                    for (const auto& [start, size] : deletedNodeIDs) {
-                        std::memcpy(newContainer._values._views.data() + _nodePropertiesCount[propertyID],
-                                    oldContainer._values._views.data() + start,
-                                    (size * sizeof(std::string_view)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _nodePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _nodePropertiesCount[propertyID] += size;
-                    }
-
-                } else if constexpr (std::is_same_v<Type, types::Embedding>) {
-                    const TombstoneRanges& keptRanges = nodeRangesPerPart.at(idx).at(propertyID);
-                    if (keptRanges.getNumRemainingEntities() == 0) {
-                        return;
-                    }
-
-                    auto& oldContainer = propertyContainer->cast<types::Embedding>();
-                    const size_t dimension = getEmbeddingDimension(propertyID, oldContainer.getRawContainer());
-
-                    if (!nodePropertyManager.hasPropertyType(propertyID)) {
-                        nodePropertyManager.registerEmbeddingPropertyType(propertyID, dimension);
-
-                        auto& newEmbContainer = nodePropertyManager.getMutableContainer<types::Embedding>(propertyID);
-                        newEmbContainer._values._views.resize(_nodePropertiesCount[propertyID]);
-                        newEmbContainer.getMutableIDs().resize(_nodePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _nodePropertiesCount[propertyID] = 0;
-                    }
-
-                    auto& newContainer = nodePropertyManager.getMutableContainer<types::Embedding>(propertyID);
-
-                    for (const auto& [start, size] : keptRanges) {
-                        std::memcpy(newContainer._values._views.data() + _nodePropertiesCount[propertyID],
-                                    oldContainer._values._views.data() + start,
-                                    (size * sizeof(std::span<const float>)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _nodePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _nodePropertiesCount[propertyID] += size;
-                    }
-
-                } else if constexpr (std::is_same_v<Type, types::List>) {
-                    if (!nodePropertyManager.hasPropertyType(propertyID)) {
-                        if (_nodePropertiesCount[propertyID] == 0) {
-                            emptyNodeProperties.insert(propertyID);
-                            return;
-                        }
-                        nodePropertyManager.registerPropertyType<types::List>(propertyID);
-
-                        auto& propertyContainer = nodePropertyManager.getMutableContainer<types::List>(propertyID);
-                        propertyContainer._values._views.resize(_nodePropertiesCount[propertyID]);
-                        propertyContainer.getMutableIDs().resize(_nodePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _nodePropertiesCount[propertyID] = 0;
-                    }
-
-                    auto& oldContainer = propertyContainer->cast<types::List>();
-                    auto& newContainer = nodePropertyManager.getMutableContainer<types::List>(propertyID);
-
-                    const TombstoneRanges& keptRanges = nodeRangesPerPart.at(idx).at(propertyID);
-                    for (const auto& [start, size] : keptRanges) {
-                        std::memcpy(newContainer._values._views.data() + _nodePropertiesCount[propertyID],
-                                    oldContainer._values._views.data() + start,
-                                    (size * sizeof(ListView)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _nodePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _nodePropertiesCount[propertyID] += size;
-                    }
-
-                } else if constexpr (std::is_same_v<Type, types::Map>) {
-                    if (!nodePropertyManager.hasPropertyType(propertyID)) {
-                        if (_nodePropertiesCount[propertyID] == 0) {
-                            emptyNodeProperties.insert(propertyID);
-                            return;
-                        }
-                        nodePropertyManager.registerPropertyType<types::Map>(propertyID);
-
-                        auto& propertyContainer = nodePropertyManager.getMutableContainer<types::Map>(propertyID);
-                        propertyContainer._values._views.resize(_nodePropertiesCount[propertyID]);
-                        propertyContainer.getMutableIDs().resize(_nodePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _nodePropertiesCount[propertyID] = 0;
-                    }
-
-                    auto& oldContainer = propertyContainer->cast<types::Map>();
-                    auto& newContainer = nodePropertyManager.getMutableContainer<types::Map>(propertyID);
-
-                    const TombstoneRanges& keptRanges = nodeRangesPerPart.at(idx).at(propertyID);
-                    for (const auto& [start, size] : keptRanges) {
-                        std::memcpy(newContainer._values._views.data() + _nodePropertiesCount[propertyID],
-                                    oldContainer._values._views.data() + start,
-                                    (size * sizeof(MapView)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _nodePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _nodePropertiesCount[propertyID] += size;
-                    }
-
-                } else {
-                    if (!nodePropertyManager.hasPropertyType(propertyID)) {
-                        if (_nodePropertiesCount[propertyID] == 0) {
-                            emptyNodeProperties.insert(propertyID);
-                            return;
-                        }
-                        nodePropertyManager.registerPropertyType<Type>(propertyID);
-
-                        auto& propertyContainer = nodePropertyManager.getMutableContainer<Type>(propertyID);
-                        propertyContainer.values().resize(_nodePropertiesCount[propertyID]);
-                        propertyContainer.getMutableIDs().resize(_nodePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _nodePropertiesCount[propertyID] = 0;
-                    }
-
-                    auto& oldContainer = propertyContainer->cast<Type>();
-                    auto& newContainer = nodePropertyManager.getMutableContainer<Type>(propertyID);
-
-                    const TombstoneRanges& deletedNodeIDs = nodeRangesPerPart.at(idx).at(propertyID);
-                    for (const auto& [start, size] : deletedNodeIDs) {
-                        std::memcpy(newContainer.values().data() + _nodePropertiesCount[propertyID],
-                                    oldContainer.values().data() + start,
-                                    (size * sizeof(typename Type::Primitive)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _nodePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _nodePropertiesCount[propertyID] += size;
-                    }
-                }
-            };
-            PropertyTypeDispatcher {propertyContainer->getValueType()}.execute(process);
-        }
-
-        // copy over the edge properties
-        for (const auto& [propertyID, propertyContainer] : dataPart->edgeProperties()) {
-            if (emptyEdgeProperties.contains(propertyID)) {
-                continue;
-            }
-
-            const auto process = [&]<SupportedType Type> {
-                if constexpr (std::is_same_v<Type, types::String>) {
-                    if (!edgePropertyManager.hasPropertyType(propertyID)) {
-                        if (_edgePropertiesCount[propertyID] == 0) {
-                            emptyEdgeProperties.insert(propertyID);
-                            return;
-                        }
-
-                        edgePropertyManager.registerPropertyType<types::String>(propertyID);
-
-                        auto& propertyContainer = edgePropertyManager.getMutableContainer<types::String>(propertyID);
-                        propertyContainer._values._views.resize(_edgePropertiesCount[propertyID]);
-                        propertyContainer.getMutableIDs().resize(_edgePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _edgePropertiesCount[propertyID] = 0;
-                    }
-
-                    auto& oldContainer = propertyContainer->cast<types::String>();
-                    auto& newContainer = edgePropertyManager.getMutableContainer<types::String>(propertyID);
-
-                    const TombstoneRanges& deletedEdgeIDs = edgeRangesPerPart.at(idx).at(propertyID);
-                    for (const auto& [start, size] : deletedEdgeIDs) {
-                        std::memcpy(newContainer._values._views.data() + _edgePropertiesCount[propertyID],
-                                    oldContainer._values._views.data() + start,
-                                    (size * sizeof(std::string_view)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _edgePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _edgePropertiesCount[propertyID] += size;
-                    }
-
-                } else if constexpr (std::is_same_v<Type, types::Embedding>) {
-                    const TombstoneRanges& keptRanges = edgeRangesPerPart.at(idx).at(propertyID);
-                    if (keptRanges.getNumRemainingEntities() == 0) {
-                        return;
-                    }
-
-                    auto& oldContainer = propertyContainer->cast<types::Embedding>();
-                    const size_t dimension = getEmbeddingDimension(propertyID, oldContainer.getRawContainer());
-
-                    if (!edgePropertyManager.hasPropertyType(propertyID)) {
-                        edgePropertyManager.registerEmbeddingPropertyType(propertyID, dimension);
-
-                        auto& newEmbContainer = edgePropertyManager.getMutableContainer<types::Embedding>(propertyID);
-                        newEmbContainer._values._views.resize(_edgePropertiesCount[propertyID]);
-                        newEmbContainer.getMutableIDs().resize(_edgePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _edgePropertiesCount[propertyID] = 0;
-                    }
-
-                    auto& newContainer = edgePropertyManager.getMutableContainer<types::Embedding>(propertyID);
-
-                    for (const auto& [start, size] : keptRanges) {
-                        std::memcpy(newContainer._values._views.data() + _edgePropertiesCount[propertyID],
-                                    oldContainer._values._views.data() + start,
-                                    (size * sizeof(std::span<const float>)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _edgePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _edgePropertiesCount[propertyID] += size;
-                    }
-
-                } else if constexpr (std::is_same_v<Type, types::List>) {
-                    if (!edgePropertyManager.hasPropertyType(propertyID)) {
-                        if (_edgePropertiesCount[propertyID] == 0) {
-                            emptyEdgeProperties.insert(propertyID);
-                            return;
-                        }
-                        edgePropertyManager.registerPropertyType<types::List>(propertyID);
-
-                        auto& propertyContainer = edgePropertyManager.getMutableContainer<types::List>(propertyID);
-                        propertyContainer._values._views.resize(_edgePropertiesCount[propertyID]);
-                        propertyContainer.getMutableIDs().resize(_edgePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _edgePropertiesCount[propertyID] = 0;
-                    }
-
-                    auto& oldContainer = propertyContainer->cast<types::List>();
-                    auto& newContainer = edgePropertyManager.getMutableContainer<types::List>(propertyID);
-
-                    const TombstoneRanges& keptRanges = edgeRangesPerPart.at(idx).at(propertyID);
-                    for (const auto& [start, size] : keptRanges) {
-                        std::memcpy(newContainer._values._views.data() + _edgePropertiesCount[propertyID],
-                                    oldContainer._values._views.data() + start,
-                                    (size * sizeof(ListView)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _edgePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _edgePropertiesCount[propertyID] += size;
-                    }
-
-                } else if constexpr (std::is_same_v<Type, types::Map>) {
-                    if (!edgePropertyManager.hasPropertyType(propertyID)) {
-                        if (_edgePropertiesCount[propertyID] == 0) {
-                            emptyEdgeProperties.insert(propertyID);
-                            return;
-                        }
-                        edgePropertyManager.registerPropertyType<types::Map>(propertyID);
-
-                        auto& propertyContainer = edgePropertyManager.getMutableContainer<types::Map>(propertyID);
-                        propertyContainer._values._views.resize(_edgePropertiesCount[propertyID]);
-                        propertyContainer.getMutableIDs().resize(_edgePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _edgePropertiesCount[propertyID] = 0;
-                    }
-
-                    auto& oldContainer = propertyContainer->cast<types::Map>();
-                    auto& newContainer = edgePropertyManager.getMutableContainer<types::Map>(propertyID);
-
-                    const TombstoneRanges& keptRanges = edgeRangesPerPart.at(idx).at(propertyID);
-                    for (const auto& [start, size] : keptRanges) {
-                        std::memcpy(newContainer._values._views.data() + _edgePropertiesCount[propertyID],
-                                    oldContainer._values._views.data() + start,
-                                    (size * sizeof(MapView)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _edgePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _edgePropertiesCount[propertyID] += size;
-                    }
-
-                } else {
-                    if (!edgePropertyManager.hasPropertyType(propertyID)) {
-                        if (_edgePropertiesCount[propertyID] == 0) {
-                            emptyEdgeProperties.insert(propertyID);
-                            return;
-                        }
-                        edgePropertyManager.registerPropertyType<Type>(propertyID);
-
-                        auto& propertyContainer = edgePropertyManager.getMutableContainer<Type>(propertyID);
-                        propertyContainer.values().resize(_edgePropertiesCount[propertyID]);
-                        propertyContainer.getMutableIDs().resize(_edgePropertiesCount[propertyID]);
-
-                        // Re-use for offsets;
-                        _edgePropertiesCount[propertyID] = 0;
-                    }
-                    auto& oldContainer = propertyContainer->cast<Type>();
-                    auto& newContainer = edgePropertyManager.getMutableContainer<Type>(propertyID);
-
-                    const TombstoneRanges& deletedEdgeIDs = edgeRangesPerPart.at(idx).at(propertyID);
-                    for (const auto& [start, size] : deletedEdgeIDs) {
-                        std::memcpy(newContainer.values().data() + _edgePropertiesCount[propertyID],
-                                    oldContainer.values().data() + start,
-                                    (size * sizeof(typename Type::Primitive)));
-                        std::memcpy(newContainer.getMutableIDs().data() + _edgePropertiesCount[propertyID],
-                                    oldContainer.ids().data() + start,
-                                    (size * sizeof(EntityID)));
-                        _edgePropertiesCount[propertyID] += size;
-                    }
-                }
-            };
-            PropertyTypeDispatcher {propertyContainer->getValueType()}.execute(process);
-        }
+        mergeProperties(dataPart->nodeProperties(),
+                        nodeRangesPerPart.at(idx),
+                        keptNodeCounts,
+                        mergedNodeCounts,
+                        nodePropertyManager);
+        mergeProperties(dataPart->edgeProperties(),
+                        edgeRangesPerPart.at(idx),
+                        keptEdgeCounts,
+                        mergedEdgeCounts,
+                        edgePropertyManager);
     }
 
     return datapartBuilder;
+}
+
+void DataPartMerger::mergeProperties(const PropertyManager& partProperties,
+                                     const PropertyRanges& keptRanges,
+                                     const PropertyCounts& keptCounts,
+                                     PropertyCounts& mergedCounts,
+                                     PropertyManager& mergedProperties) const {
+    for (const auto& [propertyID, propertyContainer] : partProperties) {
+        const TombstoneRanges& partKeptRanges = keptRanges.at(propertyID);
+        if (partKeptRanges.getNumRemainingEntities() == 0) {
+            continue;
+        }
+
+        const auto process = [&]<SupportedType Type> {
+            const TypedPropertyContainer<Type>& partContainer = propertyContainer->cast<Type>();
+            const bool registered = mergedProperties.hasPropertyType(propertyID);
+
+            if constexpr (std::is_same_v<Type, types::Embedding>) {
+                const size_t dimension = getEmbeddingDimension(propertyID, partContainer.getRawContainer());
+                if (!registered) {
+                    mergedProperties.registerEmbeddingPropertyType(propertyID, dimension);
+                }
+            } else if (!registered) {
+                mergedProperties.registerPropertyType<Type>(propertyID);
+            }
+
+            TypedPropertyContainer<Type>& mergedContainer = mergedProperties.getMutableContainer<Type>(propertyID);
+            auto& mergedValues = getMutableValues(mergedContainer);
+            std::vector<EntityID>& mergedIDs = mergedContainer.getMutableIDs();
+
+            if (!registered) {
+                const size_t keptCount = keptCounts.at(propertyID);
+                mergedValues.resize(keptCount);
+                mergedIDs.resize(keptCount);
+            }
+
+            // Values held as views are copied as views: they still point into the
+            // unmerged data parts, which must outlive the merged one.
+            const std::span<const typename Type::Primitive> partValues = partContainer.all();
+            const std::vector<EntityID>& partIDs = partContainer.ids();
+
+            size_t& mergedCount = mergedCounts[propertyID];
+            for (const auto& [start, size] : partKeptRanges) {
+                std::copy_n(partValues.begin() + start, size, mergedValues.begin() + mergedCount);
+                std::copy_n(partIDs.begin() + start, size, mergedIDs.begin() + mergedCount);
+                mergedCount += size;
+            }
+        };
+
+        PropertyTypeDispatcher {propertyContainer->getValueType()}.execute(process);
+    }
 }
 
 size_t DataPartMerger::getEmbeddingDimension(PropertyTypeID propertyID, const EmbeddingContainer& partValues) const {

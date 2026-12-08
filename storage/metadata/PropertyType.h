@@ -186,6 +186,9 @@ concept TrivialSupportedType = SupportedType<T>
     && !std::same_as<T, types::List>
     && !std::same_as<T, types::Map>;
 
+template <typename T>
+concept CollectionSupportedType = std::same_as<T, types::List> || std::same_as<T, types::Map>;
+
 enum class PropertyImportance : uint8_t {
     Mandatory = 0,
     Optional,
