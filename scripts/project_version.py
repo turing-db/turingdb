@@ -25,6 +25,10 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
+# CI checks out the last commits only. A tag further back than that, behind a stack of PRs
+# or a long run of commits since the last release, is reached by deepening the clone.
+DEEPEN_STEP = 500
+
 
 def leading_number(text):
     return int(re.match(r"\d*", text).group() or 0)
@@ -35,10 +39,30 @@ def git(*args):
     return result.returncode, result.stdout.strip()
 
 
+def deepen_history():
+    _, shallow = git("rev-parse", "--is-shallow-repository")
+    if shallow != "true":
+        return False
+
+    _, head = git("rev-parse", "HEAD")
+    print(f"project_version: no v* tag in the clone, deepening it by {DEEPEN_STEP} commits", file=sys.stderr)
+    status, _ = git("fetch", "--quiet", "--no-tags", f"--deepen={DEEPEN_STEP}", "origin", head)
+
+    return status == 0
+
+
+def find_release_tag():
+    while True:
+        status, tag = git("describe", "--tags", "--match", "v*", "--first-parent", "--abbrev=0")
+        if status == 0 and tag:
+            return tag
+
+        if not deepen_history():
+            raise SystemExit("project_version: no v* tag is reachable from HEAD")
+
+
 def describe_release():
-    status, tag = git("describe", "--tags", "--match", "v*", "--first-parent", "--abbrev=0")
-    if status != 0 or not tag:
-        raise SystemExit("project_version: no v* tag is reachable from HEAD")
+    tag = find_release_tag()
 
     fields = tag.lstrip("v").split(".")
     major = leading_number(fields[0])
