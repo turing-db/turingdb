@@ -26,89 +26,6 @@ using namespace db;
 namespace nl = mlir::nl;
 namespace storage = mlir::storage;
 
-namespace {
-
-mlir::Type procedureElementType(mlir::OpBuilder& builder, ProcedureType procedureType) {
-    mlir::MLIRContext* const context = builder.getContext();
-
-    switch (procedureType) {
-        case ProcedureType::NODE:
-            return storage::NodeIDType::get(context);
-        break;
-
-        case ProcedureType::EDGE:
-            return storage::EdgeIDType::get(context);
-        break;
-
-        case ProcedureType::LABEL_ID:
-            return storage::LabelIDType::get(context);
-        break;
-
-        case ProcedureType::EDGE_TYPE_ID:
-            return storage::EdgeTypeIDType::get(context);
-        break;
-
-        case ProcedureType::PROPERTY_TYPE_ID:
-            return storage::PropertyTypeIDType::get(context);
-        break;
-
-        case ProcedureType::VALUE_TYPE:
-            return storage::ValueTypeType::get(context);
-        break;
-
-        case ProcedureType::UINT_64:
-            return builder.getIntegerType(64, /*isSigned=*/false);
-        break;
-
-        case ProcedureType::INT64:
-            return builder.getIntegerType(64);
-        break;
-
-        case ProcedureType::DOUBLE:
-            return builder.getF64Type();
-        break;
-
-        case ProcedureType::BOOL:
-            return builder.getI1Type();
-        break;
-
-        case ProcedureType::STRING_VIEW:
-            return storage::StringType::get(context);
-        break;
-
-        case ProcedureType::LIST:
-            return storage::ListType::get(context, storage::AnyType::get(context));
-        break;
-
-        case ProcedureType::MAP:
-            throw IRException("Unsupported procedure return type: MAP");
-        break;
-
-        case ProcedureType::INVALID:
-        case ProcedureType::_SIZE:
-            throw IRException("Invalid procedure value type");
-        break;
-    }
-
-    throw IRException("Unhandled procedure value type");
-}
-
-// A return value the procedure declared nullable is read as a nullable chunk over that
-// element type - storage's ColumnOptVector - so a row the procedure has no value for is
-// null rather than a value standing in for one.
-nl::ChunkType procedureChunkType(mlir::OpBuilder& builder, const NamedProcedureType& returnValue) {
-    mlir::MLIRContext* const context = builder.getContext();
-    const mlir::Type elementType = procedureElementType(builder, returnValue._type);
-
-    if (returnValue._nullable) {
-        return nl::ChunkType::get(context, nullableElementType(elementType));
-    }
-
-    return nl::ChunkType::get(context, elementType);
-}
-
-}
-
 void DBLowering::lowerUnwindConst(mlir::db::UnwindConst unwindConst) {
     // The literal-list sibling of lowerConstScanNodes: a source reads no column, so
     // its loop sits at the top of the current root block. The literals are the rows to
@@ -399,15 +316,24 @@ void DBLowering::lowerCallProcedure(mlir::db::CallProcedure call) {
     // column, with at least one yield, so the ranges below line up. Each yielded name
     // resolves to one of the procedure's declared return values, whose type is the
     // chunk the result is read as; an unknown name throws here.
+    mlir::MLIRContext* const context = _builder.getContext();
     const mlir::ArrayAttr yields = call.getYields();
+    const mlir::Operation::result_range results = call.getResults();
     llvm::SmallVector<mlir::Type, 4> chunkTypes;
-    for (const mlir::Attribute yield : yields) {
-        const llvm::StringRef name = mlir::cast<mlir::StringAttr>(yield).getValue();
+    for (size_t yieldIndex = 0; yieldIndex < yields.size(); yieldIndex++) {
+        const llvm::StringRef name = mlir::cast<mlir::StringAttr>(yields[yieldIndex]).getValue();
         const std::string_view yieldName(name.data(), name.size());
         const size_t returnIndex = procedure->getReturnValueIndex(yieldName);
         const NamedProcedureType& returnValue = procedure->returnValues()[returnIndex];
 
-        chunkTypes.push_back(procedureChunkType(_builder, returnValue));
+        const mlir::Type declaredElement = procedureReturnElementType(_builder, returnValue);
+        const mlir::Type resultElement = mlir::cast<mlir::db::ColumnType>(results[yieldIndex].getType()).getType();
+        if (resultElement != declaredElement) {
+            throw IRException("db.call_procedure of '" + call.getProcedure().str() + "' yields '"
+                              + name.str() + "' as another type than the procedure declares");
+        }
+
+        chunkTypes.push_back(nl::ChunkType::get(context, declaredElement));
     }
 
     // Each carried column comes back with its own chunk type - the call replicates its
@@ -435,7 +361,6 @@ void DBLowering::lowerCallProcedure(mlir::db::CallProcedure call) {
         chunkTypes.push_back(carriedChunk.getType());
     }
 
-    mlir::MLIRContext* const context = _builder.getContext();
     const mlir::Location loc = _builder.getUnknownLoc();
 
     // The call handle is hoisted to the top of the root block, above every loop of

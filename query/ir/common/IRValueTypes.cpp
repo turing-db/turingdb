@@ -7,9 +7,80 @@
 #include "StorageEnums.h"
 #include "StorageTypes.h"
 
+#include "ProcedureTypeVector.h"
+
 #include "IRException.h"
 
 using namespace db;
+
+namespace {
+
+mlir::Type procedureElementType(mlir::OpBuilder& builder, ProcedureType procedureType) {
+    mlir::MLIRContext* const context = builder.getContext();
+
+    switch (procedureType) {
+        case ProcedureType::NODE:
+            return mlir::storage::NodeIDType::get(context);
+        break;
+
+        case ProcedureType::EDGE:
+            return mlir::storage::EdgeIDType::get(context);
+        break;
+
+        case ProcedureType::LABEL_ID:
+            return mlir::storage::LabelIDType::get(context);
+        break;
+
+        case ProcedureType::EDGE_TYPE_ID:
+            return mlir::storage::EdgeTypeIDType::get(context);
+        break;
+
+        case ProcedureType::PROPERTY_TYPE_ID:
+            return mlir::storage::PropertyTypeIDType::get(context);
+        break;
+
+        case ProcedureType::VALUE_TYPE:
+            return mlir::storage::ValueTypeType::get(context);
+        break;
+
+        case ProcedureType::UINT_64:
+            return builder.getIntegerType(64, /*isSigned=*/false);
+        break;
+
+        case ProcedureType::INT64:
+            return builder.getIntegerType(64);
+        break;
+
+        case ProcedureType::DOUBLE:
+            return builder.getF64Type();
+        break;
+
+        case ProcedureType::BOOL:
+            return builder.getI1Type();
+        break;
+
+        case ProcedureType::STRING_VIEW:
+            return mlir::storage::StringType::get(context);
+        break;
+
+        case ProcedureType::LIST:
+            return mlir::storage::ListType::get(context, mlir::storage::AnyType::get(context));
+        break;
+
+        case ProcedureType::MAP:
+            throw IRException("Unsupported procedure return type: MAP");
+        break;
+
+        case ProcedureType::INVALID:
+        case ProcedureType::_SIZE:
+            throw IRException("Invalid procedure value type");
+        break;
+    }
+
+    throw IRException("Unhandled procedure value type");
+}
+
+}
 
 mlir::Type db::valueTypeToElementType(mlir::OpBuilder& builder, ValueType valueType) {
     switch (valueType) {
@@ -176,4 +247,14 @@ mlir::Type db::unwoundElementType(mlir::MLIRContext* context, mlir::Type sourceE
     }
 
     return mlir::storage::NullableType::get(context, listElement);
+}
+
+mlir::Type db::procedureReturnElementType(mlir::OpBuilder& builder, const NamedProcedureType& returnValue) {
+    const mlir::Type elementType = procedureElementType(builder, returnValue._type);
+
+    if (returnValue._nullable) {
+        return mlir::nullableElementType(elementType);
+    }
+
+    return elementType;
 }

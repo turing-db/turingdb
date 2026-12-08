@@ -1067,8 +1067,8 @@ private:
 // it declares itself finished.
 constexpr const char* labelsProgram = R"mlir(
 func.func @main() {
-  %id, %label = db.call_procedure("db.labels", {}, {}) yields ["id", "label"] : () -> (!db.column<none>, !db.column<none>)
-  db.output(%id, %label) : !db.column<none>, !db.column<none>
+  %id, %label = db.call_procedure("db.labels", {}, {}) yields ["id", "label"] : () -> (!db.column<!storage.label_id>, !db.column<!storage.string>)
+  db.output(%id, %label) : !db.column<!storage.label_id>, !db.column<!storage.string>
   return
 }
 )mlir";
@@ -1077,22 +1077,22 @@ func.func @main() {
 // return values, so the `id` column stays unbound and the procedure skips it.
 constexpr const char* labelNamesProgram = R"mlir(
 func.func @main() {
-  %label = db.call_procedure("db.labels", {}, {}) yields ["label"] : () -> !db.column<none>
-  db.output(%label) : !db.column<none>
+  %label = db.call_procedure("db.labels", {}, {}) yields ["label"] : () -> !db.column<!storage.string>
+  db.output(%label) : !db.column<!storage.string>
   return
 }
 )mlir";
 
 // CALL db.labels() YIELD label RETURN 5: a projection of only constants over a drive
 // loop. The constant is laid out over the yielded column, so the output nests in the
-// drive loop and takes its row count from that column - here a label-ID
+// drive loop and takes its row count from that column - here a string
 // chunk, not the node-ID chunk a scan would bind, which is why nl.output's cardinality
 // driver accepts a chunk of any element type.
 constexpr const char* labelsConstantProgram = R"mlir(
 func.func @main() {
-  %label = db.call_procedure("db.labels", {}, {}) yields ["label"] : () -> !db.column<none>
+  %label = db.call_procedure("db.labels", {}, {}) yields ["label"] : () -> !db.column<!storage.string>
   %c = db.constant(5 : i64)
-  %rows = db.broadcast_constant(%c, %label) : (!db.column<i64>, !db.column<none>) -> !db.column<i64>
+  %rows = db.broadcast_constant(%c, %label) : (!db.column<i64>, !db.column<!storage.string>) -> !db.column<i64>
   db.output(%rows) : !db.column<i64>
   return
 }
@@ -1104,8 +1104,8 @@ func.func @main() {
 constexpr const char* doubleNodeIDProgram = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
-  %doubled = db.call_procedure("test.doubleNodeID", {%a}, {}) yields ["doubled"] : (!db.column<!storage.node_id>) -> !db.column<none>
-  db.output(%doubled) : !db.column<none>
+  %doubled = db.call_procedure("test.doubleNodeID", {%a}, {}) yields ["doubled"] : (!db.column<!storage.node_id>) -> !db.column<i64>
+  db.output(%doubled) : !db.column<i64>
   return
 }
 )mlir";
@@ -1117,8 +1117,8 @@ func.func @main() {
 constexpr const char* expandCarryProgram = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
-  %copy, %a2 = db.call_procedure("test.expandNodeID", {%a}, {%a}) yields ["copy"] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>)
-  db.output(%a2, %copy) : !db.column<!storage.node_id>, !db.column<none>
+  %copy, %a2 = db.call_procedure("test.expandNodeID", {%a}, {%a}) yields ["copy"] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<i64>, !db.column<!storage.node_id>)
+  db.output(%a2, %copy) : !db.column<!storage.node_id>, !db.column<i64>
   return
 }
 )mlir";
@@ -1130,8 +1130,8 @@ constexpr const char* hopExpandCarryProgram = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
   %srcs, %eids, %etypes, %m = db.get_out_edges(%a, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
-  %copy, %n2, %m2 = db.call_procedure("test.expandNodeID", {%m}, {%srcs, %m}) yields ["copy"] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
-  db.output(%n2, %m2, %copy) : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<none>
+  %copy, %n2, %m2 = db.call_procedure("test.expandNodeID", {%m}, {%srcs, %m}) yields ["copy"] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<i64>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%n2, %m2, %copy) : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<i64>
   return
 }
 )mlir";
@@ -1143,8 +1143,8 @@ func.func @main() {
 constexpr const char* fanOutCarryProgram = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
-  %value, %a2 = db.call_procedure("test.fanOutNodeID", {%a}, {%a}) yields ["value"] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>)
-  db.output(%a2, %value) : !db.column<!storage.node_id>, !db.column<none>
+  %value, %a2 = db.call_procedure("test.fanOutNodeID", {%a}, {%a}) yields ["value"] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<i64>, !db.column<!storage.node_id>)
+  db.output(%a2, %value) : !db.column<!storage.node_id>, !db.column<i64>
   return
 }
 )mlir";
@@ -1156,8 +1156,8 @@ constexpr const char* undeclaredCarryProgram = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
   %n = db.constant(3 : i64)
-  %v, %a2 = db.call_procedure("test.constantArg", {%n}, {%a}) yields ["v"] : (!db.column<i64>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>)
-  db.output(%a2, %v) : !db.column<!storage.node_id>, !db.column<none>
+  %v, %a2 = db.call_procedure("test.constantArg", {%n}, {%a}) yields ["v"] : (!db.column<i64>, !db.column<!storage.node_id>) -> (!db.column<i64>, !db.column<!storage.node_id>)
+  db.output(%a2, %v) : !db.column<!storage.node_id>, !db.column<i64>
   return
 }
 )mlir";
@@ -1167,8 +1167,8 @@ func.func @main() {
 constexpr const char* brokenReportCarryProgram = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
-  %doubled, %a2 = db.call_procedure("test.brokenReportNodeID", {%a}, {%a}) yields ["doubled"] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>)
-  db.output(%a2, %doubled) : !db.column<!storage.node_id>, !db.column<none>
+  %doubled, %a2 = db.call_procedure("test.brokenReportNodeID", {%a}, {%a}) yields ["doubled"] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<i64>, !db.column<!storage.node_id>)
+  db.output(%a2, %doubled) : !db.column<!storage.node_id>, !db.column<i64>
   return
 }
 )mlir";
@@ -1178,8 +1178,8 @@ func.func @main() {
 constexpr const char* sourceCarryProgram = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
-  %label, %a2 = db.call_procedure("db.labels", {}, {%a}) yields ["label"] : (!db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>)
-  db.output(%a2, %label) : !db.column<!storage.node_id>, !db.column<none>
+  %label, %a2 = db.call_procedure("db.labels", {}, {%a}) yields ["label"] : (!db.column<!storage.node_id>) -> (!db.column<!storage.string>, !db.column<!storage.node_id>)
+  db.output(%a2, %label) : !db.column<!storage.node_id>, !db.column<!storage.string>
   return
 }
 )mlir";
@@ -1221,12 +1221,22 @@ func.func @main() {
 }
 )mlir";
 
+// A call declaring a result type other than the one the procedure returns: db.labels
+// returns its label names as strings.
+constexpr const char* mistypedYieldProgram = R"mlir(
+func.func @main() {
+  %label = db.call_procedure("db.labels", {}, {}) yields ["label"] : () -> !db.column<i64>
+  db.output(%label) : !db.column<i64>
+  return
+}
+)mlir";
+
 // A call passing an argument to a procedure that declares none.
 constexpr const char* tooManyArgumentsProgram = R"mlir(
 func.func @main() {
   %a = db.scan_nodes() : !db.column<!storage.node_id>
-  %id = db.call_procedure("db.labels", {%a}, {}) yields ["id"] : (!db.column<!storage.node_id>) -> !db.column<none>
-  db.output(%id) : !db.column<none>
+  %id = db.call_procedure("db.labels", {%a}, {}) yields ["id"] : (!db.column<!storage.node_id>) -> !db.column<!storage.label_id>
+  db.output(%id) : !db.column<!storage.label_id>
   return
 }
 )mlir";
@@ -2296,6 +2306,14 @@ TEST_F(MLIRCallProcedureTest, rejectsUnknownYield) {
     // The yielded name must be one of the procedure's declared return values; the
     // registry rejects it with a ProcedureException, which derives from TuringException.
     EXPECT_THROW(lowerProgram(unknownYieldProgram, reader.getView()), TuringException);
+}
+
+TEST_F(MLIRCallProcedureTest, rejectsAResultTypeTheProcedureDoesNotDeclare) {
+    auto graph = buildLabelledGraph();
+    const FrozenCommitTx transaction = graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+
+    EXPECT_THROW(lowerProgram(mistypedYieldProgram, reader.getView()), IRException);
 }
 
 TEST_F(MLIRCallProcedureTest, rejectsArgumentCountMismatch) {

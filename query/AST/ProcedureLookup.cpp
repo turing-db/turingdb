@@ -98,7 +98,7 @@ FunctionResolver::FunctionSignatureRange ProcedureLookup::lookup(const Qualified
     }
 
     auto sig = std::make_unique<FunctionSignature>(proc->getFullName());
-    sig->setIsProcedure(true);
+    sig->setProcedure(proc);
 
     // Convert argument types
     const ProcedureTypeVector& args = proc->argumentTypes();

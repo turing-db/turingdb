@@ -25,6 +25,7 @@
 
 #include "FunctionInvocation.h"
 #include "FunctionSignature.h"
+#include "Procedure.h"
 #include "Symbol.h"
 #include "WhereClause.h"
 #include "YieldClause.h"
@@ -298,6 +299,19 @@ void DBProgramGenerator::generateCall(const CallStmt* callStmt) {
         }
     }
 
+    const Procedure* procedure = signature->getProcedure();
+    if (!procedure) {
+        throwError("CALL statement invokes a function that is not a procedure.", callStmt);
+    }
+
+    llvm::SmallVector<mlir::Type> yieldedTypes;
+    for (const mlir::Attribute yieldedName : yieldedNames) {
+        const llvm::StringRef name = mlir::cast<mlir::StringAttr>(yieldedName).getValue();
+        const size_t returnIndex = procedure->getReturnValueIndex(std::string_view(name.data(), name.size()));
+        const mlir::Type element = procedureReturnElementType(_opBuilder, procedure->returnValues()[returnIndex]);
+        yieldedTypes.push_back(allocColumnType(element));
+    }
+
     // One argument column per declared procedure argument, in the order written: a
     // variable resolves to its current column, a literal to a constant.
     llvm::SmallVector<mlir::Value> inputs;
@@ -319,20 +333,14 @@ void DBProgramGenerator::generateCall(const CallStmt* callStmt) {
     // is their cartesian product rather than anything a carry set can express. Taking no
     // argument is one way to read none of them; taking only constant ones is another.
     if (!inFlight._columns.empty() && !readsAnyColumn(inputs, inFlight._columns)) {
-        generateCrossedCall(procedureName, yieldedNames, yielded, inputs, inFlight);
+        generateCrossedCall(procedureName, yieldedNames, yieldedTypes, yielded, inputs, inFlight);
         generateYieldFilter(yieldItems);
         return;
     }
 
-    // The yielded columns' value types come from the procedure's declared return types,
-    // resolved during lowering, so they are left unresolved here - as a property fetch's
-    // value column is. A carried column keeps its own type: the call replicates its rows,
-    // it never retypes them.
-    llvm::SmallVector<mlir::Type> resultTypes;
-    for (size_t yieldIndex = 0; yieldIndex < yieldedNames.size(); yieldIndex++) {
-        resultTypes.push_back(mlir::db::ColumnType::get(_mlirCtxt));
-    }
-
+    // A carried column keeps its own type: the call replicates its rows, it never retypes
+    // them.
+    llvm::SmallVector<mlir::Type> resultTypes(yieldedTypes.begin(), yieldedTypes.end());
     for (const mlir::Value column : inFlight._columns) {
         resultTypes.push_back(column.getType());
     }
@@ -814,6 +822,7 @@ void DBProgramGenerator::moveIntoRightFactor(mlir::db::CrossProduct crossProduct
 
 void DBProgramGenerator::generateCrossedCall(std::string_view procedureName,
                                              llvm::ArrayRef<mlir::Attribute> yieldedNames,
+                                             mlir::TypeRange yieldedTypes,
                                              llvm::SmallVectorImpl<YieldedColumn>& yielded,
                                              mlir::ValueRange inputs,
                                              const InFlightColumns& inFlight) {
@@ -828,9 +837,7 @@ void DBProgramGenerator::generateCrossedCall(std::string_view procedureName,
         resultTypes.push_back(column.getType());
     }
 
-    for (size_t yieldIndex = 0; yieldIndex < yieldedNames.size(); yieldIndex++) {
-        resultTypes.push_back(mlir::db::ColumnType::get(_mlirCtxt));
-    }
+    resultTypes.append(yieldedTypes.begin(), yieldedTypes.end());
 
     const mlir::Location loc = _opBuilder.getUnknownLoc();
     _opBuilder.setInsertionPointToEnd(currentBlock);
@@ -848,14 +855,9 @@ void DBProgramGenerator::generateCrossedCall(std::string_view procedureName,
 
     // The call is the right factor, opening its own dataflow there: it carries nothing,
     // since the rows it is paired with are the other factor's.
-    llvm::SmallVector<mlir::Type> callResultTypes;
-    for (size_t yieldIndex = 0; yieldIndex < yieldedNames.size(); yieldIndex++) {
-        callResultTypes.push_back(mlir::db::ColumnType::get(_mlirCtxt));
-    }
-
     _opBuilder.setInsertionPointToEnd(rightBlock);
     auto callOp = _opBuilder.create<mlir::db::CallProcedure>(loc,
-                                                            callResultTypes,
+                                                            yieldedTypes,
                                                             _opBuilder.getStringAttr(procedureName),
                                                             inputs,
                                                             mlir::ValueRange {},

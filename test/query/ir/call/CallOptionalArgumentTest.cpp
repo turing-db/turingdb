@@ -81,8 +81,8 @@ constexpr const char* omittedSeedProgram = R"mlir(
 func.func @main() {
   %n = db.scan_nodes() : !db.column<!storage.node_id>
   %size = db.constant(2 : i64)
-  %src, %n2 = db.call_procedure("gnn.neighbourhoodSample", {%n, %size}, {%n}) yields ["src"] : (!db.column<!storage.node_id>, !db.column<i64>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>)
-  db.output(%n2, %src) : !db.column<!storage.node_id>, !db.column<none>
+  %src, %n2 = db.call_procedure("gnn.neighbourhoodSample", {%n, %size}, {%n}) yields ["src"] : (!db.column<!storage.node_id>, !db.column<i64>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%n2, %src) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
   return
 }
 )mlir";
@@ -92,8 +92,8 @@ func.func @main() {
 constexpr const char* missingRequiredArgumentProgram = R"mlir(
 func.func @main() {
   %n = db.scan_nodes() : !db.column<!storage.node_id>
-  %tgt = db.call_procedure("gnn.neighbourhoodSample", {%n}, {}) yields ["tgt"] : (!db.column<!storage.node_id>) -> !db.column<none>
-  db.output(%tgt) : !db.column<none>
+  %tgt = db.call_procedure("gnn.neighbourhoodSample", {%n}, {}) yields ["tgt"] : (!db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  db.output(%tgt) : !db.column<!storage.node_id>
   return
 }
 )mlir";
@@ -106,8 +106,8 @@ func.func @main() {
   %size = db.constant(2 : i64)
   %seed = db.constant(42 : i64)
   %extra = db.constant(7 : i64)
-  %tgt = db.call_procedure("gnn.neighbourhoodSample", {%n, %size, %seed, %extra}, {}) yields ["tgt"] : (!db.column<!storage.node_id>, !db.column<i64>, !db.column<i64>, !db.column<i64>) -> !db.column<none>
-  db.output(%tgt) : !db.column<none>
+  %tgt = db.call_procedure("gnn.neighbourhoodSample", {%n, %size, %seed, %extra}, {}) yields ["tgt"] : (!db.column<!storage.node_id>, !db.column<i64>, !db.column<i64>, !db.column<i64>) -> !db.column<!storage.node_id>
+  db.output(%tgt) : !db.column<!storage.node_id>
   return
 }
 )mlir";

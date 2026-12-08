@@ -987,6 +987,7 @@ private:
     // Fills the column of each entry of @param yielded and appends them to _yieldedColumns
     void generateCrossedCall(std::string_view procedureName,
                              llvm::ArrayRef<mlir::Attribute> yieldedNames,
+                             mlir::TypeRange yieldedTypes,
                              llvm::SmallVectorImpl<YieldedColumn>& yielded,
                              mlir::ValueRange inputs,
                              const InFlightColumns& inFlight);

@@ -715,14 +715,13 @@ TEST_F(DBDialectTest, verifierRejectsLimitArityMismatch) {
     auto function = builder.create<mlir::func::FuncOp>(loc, "main", mlir::FunctionType::get(&_context, {}, {}));
     builder.setInsertionPointToStart(function.addEntryBlock());
 
-    const mlir::Type colA = mlir::db::ColumnType::get(&_context);
-    const mlir::Type colB = mlir::db::ColumnType::get(&_context);
+    const mlir::Type nodeIDColumnType = mlir::db::ColumnType::get(&_context, mlir::storage::NodeIDType::get(&_context));
 
-    auto scanA = builder.create<mlir::db::ScanNodes>(loc, colA);
+    auto scanA = builder.create<mlir::db::ScanNodes>(loc, nodeIDColumnType);
 
     // One input column but two declared results: the pass-through arity is wrong.
     auto limit = builder.create<mlir::db::Limit>(loc,
-                                                 mlir::TypeRange {colA, colB},
+                                                 mlir::TypeRange {nodeIDColumnType, nodeIDColumnType},
                                                  mlir::ValueRange {scanA.getResult()},
                                                  /*count=*/3u);
 
@@ -770,7 +769,7 @@ TEST_F(DBDialectTest, verifierRejectsLimitColumnTypeMismatch) {
 
     const mlir::Type nodeIDType = mlir::storage::NodeIDType::get(&_context);
     const mlir::Type colA = mlir::db::ColumnType::get(&_context, nodeIDType);
-    const mlir::Type colB = mlir::db::ColumnType::get(&_context);
+    const mlir::Type colB = mlir::db::ColumnType::get(&_context, mlir::storage::EdgeIDType::get(&_context));
 
     auto scanA = builder.create<mlir::db::ScanNodes>(loc, colA);
 
@@ -934,14 +933,13 @@ TEST_F(DBDialectTest, verifierRejectsSkipArityMismatch) {
     auto function = builder.create<mlir::func::FuncOp>(loc, "main", mlir::FunctionType::get(&_context, {}, {}));
     builder.setInsertionPointToStart(function.addEntryBlock());
 
-    const mlir::Type colA = mlir::db::ColumnType::get(&_context);
-    const mlir::Type colB = mlir::db::ColumnType::get(&_context);
+    const mlir::Type nodeIDColumnType = mlir::db::ColumnType::get(&_context, mlir::storage::NodeIDType::get(&_context));
 
-    auto scanA = builder.create<mlir::db::ScanNodes>(loc, colA);
+    auto scanA = builder.create<mlir::db::ScanNodes>(loc, nodeIDColumnType);
 
     // One input column but two declared results: the pass-through arity is wrong.
     auto skip = builder.create<mlir::db::Skip>(loc,
-                                               mlir::TypeRange {colA, colB},
+                                               mlir::TypeRange {nodeIDColumnType, nodeIDColumnType},
                                                mlir::ValueRange {scanA.getResult()},
                                                /*count=*/3u);
 
@@ -989,7 +987,7 @@ TEST_F(DBDialectTest, verifierRejectsSkipColumnTypeMismatch) {
 
     const mlir::Type nodeIDType = mlir::storage::NodeIDType::get(&_context);
     const mlir::Type colA = mlir::db::ColumnType::get(&_context, nodeIDType);
-    const mlir::Type colB = mlir::db::ColumnType::get(&_context);
+    const mlir::Type colB = mlir::db::ColumnType::get(&_context, mlir::storage::EdgeIDType::get(&_context));
 
     auto scanA = builder.create<mlir::db::ScanNodes>(loc, colA);
 
@@ -1157,14 +1155,13 @@ TEST_F(DBDialectTest, verifierRejectsRemoveDuplicatesArityMismatch) {
     auto function = builder.create<mlir::func::FuncOp>(loc, "main", mlir::FunctionType::get(&_context, {}, {}));
     builder.setInsertionPointToStart(function.addEntryBlock());
 
-    const mlir::Type colA = mlir::db::ColumnType::get(&_context);
-    const mlir::Type colB = mlir::db::ColumnType::get(&_context);
+    const mlir::Type nodeIDColumnType = mlir::db::ColumnType::get(&_context, mlir::storage::NodeIDType::get(&_context));
 
-    auto scanA = builder.create<mlir::db::ScanNodes>(loc, colA);
+    auto scanA = builder.create<mlir::db::ScanNodes>(loc, nodeIDColumnType);
 
     // One input column but two declared results: the pass-through arity is wrong.
     auto distinct = builder.create<mlir::db::RemoveDuplicates>(loc,
-                                                               mlir::TypeRange {colA, colB},
+                                                               mlir::TypeRange {nodeIDColumnType, nodeIDColumnType},
                                                                mlir::ValueRange {scanA.getResult()});
 
     const mlir::ScopedDiagnosticHandler handler(&_context, [](mlir::Diagnostic&) {
@@ -1954,7 +1951,7 @@ TEST_F(DBDialectTest, parsesUnwind) {
 
     const mlir::Type nodeColumnType = mlir::db::ColumnType::get(&_context, mlir::storage::NodeIDType::get(&_context));
     EXPECT_EQ(unwind.getCarried().front().getType(), nodeColumnType);
-    EXPECT_EQ(unwind.getElement().getType(), mlir::db::ColumnType::get(&_context));
+    EXPECT_EQ(unwind.getElement().getType(), mlir::db::ColumnType::get(&_context, mlir::NoneType::get(&_context)));
 }
 
 TEST_F(DBDialectTest, unwindRoundTripsThroughTextualForm) {
