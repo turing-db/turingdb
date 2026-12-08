@@ -62,3 +62,6 @@ add_turing_test(test_query_ir_conditional_keeps_input_rows ConditionalKeepsInput
 
 # A WHEN branch no row takes writes, returns and raises nothing, whatever it computes over constants.
 add_turing_test(test_query_ir_carried_branch_untaken_work CarriedBranchUntakenWorkTest.cpp)
+
+# A WHEN hands 70,000 rows on in input order across the 65,536 rows of a chunk.
+add_turing_test(test_query_ir_conditional_row_order_across_chunks ConditionalRowOrderAcrossChunksTest.cpp)
