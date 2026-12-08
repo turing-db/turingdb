@@ -34,7 +34,7 @@ DumpResult<std::unique_ptr<PropertyContainer>> EmbeddingPropertyContainerLoader:
         return res.get_unexpected();
     }
 
-    [[maybe_unused]] const ValueType valueType = it.get<ValueType>();
+    const ValueType valueType = it.get<ValueType>();
     const uint64_t propCount = it.get<uint64_t>();
     const uint64_t dimension = it.get<uint64_t>();
     const uint64_t idPageCount = it.get<uint64_t>();
@@ -46,22 +46,23 @@ DumpResult<std::unique_ptr<PropertyContainer>> EmbeddingPropertyContainerLoader:
 
     uint64_t floatCount = 0;
     const bool floatCountOverflows = __builtin_mul_overflow(propCount, dimension, &floatCount);
-    const bool headerInvalid = (dimension == 0)
+    const bool headerInvalid = (valueType != ValueType::Embedding)
+                            || (dimension == 0)
                             || floatCountOverflows
-                            || (GraphDumpHelper::getPageCountForItems(floatCount, floatsPerPage) != floatPageCount);
+                            || (GraphDumpHelper::getPageCountForItems(floatCount, floatsPerPage) != floatPageCount)
+                            || (floatPageCount > _reader.getRemainingPageCount());
     if (headerInvalid) {
         return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
     }
 
     std::unique_ptr<TypedPropertyContainer<types::Embedding>> container = std::make_unique<TypedPropertyContainer<types::Embedding>>(dimension);
-    container->_ids.resize(propCount);
 
-    if (auto res = GraphDumpHelper::loadPages(_reader, idPageCount, std::span {container->_ids}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+    if (auto res = GraphDumpHelper::loadPages(_reader, idPageCount, propCount, container->_ids, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
         return res.get_unexpected();
     }
 
     std::vector<float> pageFloats(floatsPerPage);
-    std::vector<float> partialEmbedding(dimension);
+    std::vector<float> partialEmbedding(std::min(dimension, floatCount));
     size_t partialCount = 0;
     size_t embeddingCount = 0;
 
@@ -102,9 +103,7 @@ DumpResult<std::unique_ptr<PropertyContainer>> EmbeddingPropertyContainerLoader:
         return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
     }
 
-    container->_nullIds.resize(nullCount);
-
-    if (auto res = GraphDumpHelper::loadPages(_reader, nullPageCount, std::span {container->_nullIds}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+    if (auto res = GraphDumpHelper::loadPages(_reader, nullPageCount, nullCount, container->_nullIds, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
         return res.get_unexpected();
     }
 

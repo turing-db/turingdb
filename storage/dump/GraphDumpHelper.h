@@ -5,6 +5,7 @@
 #include <charconv>
 #include <span>
 #include <type_traits>
+#include <vector>
 
 #include "ID.h"
 #include "DumpResult.h"
@@ -107,6 +108,23 @@ public:
         }
 
         return {};
+    }
+
+    template <typename T>
+    [[nodiscard]] static DumpResult<void> loadPages(fs::FilePageReader& reader,
+                                                    size_t pageCount,
+                                                    size_t itemCount,
+                                                    std::vector<T>& out,
+                                                    DumpErrorType errorType) {
+        const bool pagesBeyondFile = pageCount > reader.getRemainingPageCount();
+        const bool itemsBeyondPages = itemCount > pageCount * getCountPerPage<T>();
+        if (pagesBeyondFile || itemsBeyondPages) {
+            return DumpError::result(errorType);
+        }
+
+        out.resize(itemCount);
+
+        return loadPages(reader, pageCount, std::span {out}, errorType);
     }
 
     static void writeFileHeader(fs::FilePageWriter& writer) {

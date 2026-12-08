@@ -1,6 +1,5 @@
 #include "File.h"
 
-#include <string.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -139,64 +138,12 @@ Result<void> File::clearContent() {
 }
 
 Result<void> File::refreshInfo() {
-    struct ::stat s;
-    memset(&s, 0, sizeof(s));
-    if (::fstat(_fd, &s) != 0) {
-        return Error::result(ErrorType::NOT_EXISTS, errno);
+    const Result<FileInfo> info = FileInfo::of(_fd);
+    if (!info) {
+        return info.get_unexpected();
     }
 
-    const uid_t euid = geteuid();
-    const gid_t egid = getegid();
-
-    uint8_t access = 0;
-
-    if (euid == s.st_uid) {
-        // If file belongs to user
-        if ((s.st_mode & S_IRUSR) != 0) {
-            access |= (uint8_t)AccessRights::Read;
-        }
-
-        if ((s.st_mode & S_IWUSR) != 0) {
-            access |= (uint8_t)AccessRights::Write;
-        }
-    } else if (egid == s.st_gid) {
-        // If file belongs to group
-        if ((s.st_mode & S_IRGRP) != 0) {
-            access |= (uint8_t)AccessRights::Read;
-        }
-
-        if ((s.st_mode & S_IWGRP) != 0) {
-            access |= (uint8_t)AccessRights::Write;
-        }
-    } else {
-        // If file belongs to others
-        if ((s.st_mode & S_IROTH) != 0) {
-            access |= (uint8_t)AccessRights::Read;
-        }
-
-        if ((s.st_mode & S_IWOTH) != 0) {
-            access |= (uint8_t)AccessRights::Write;
-        }
-    }
-
-    FileType type = FileType::File;
-    if (S_ISREG(s.st_mode)) {
-        type = FileType::File;
-    } else if (S_ISDIR(s.st_mode)) {
-        type = FileType::Directory;
-    } else {
-        type = FileType::Unknown;
-    }
-
-    const size_t size = type == FileType::File
-                          ? s.st_size
-                          : 0;
-
-    _info = FileInfo {
-        ._size = size,
-        ._type = type,
-        ._access = static_cast<AccessRights>(access),
-    };
+    _info = info.value();
 
     return {};
 }

@@ -2,7 +2,9 @@
 
 #include <fcntl.h>
 #include <unistd.h>
+#include <algorithm>
 
+#include "FileInfo.h"
 #include "FileTransfer.h"
 
 using namespace fs;
@@ -26,7 +28,13 @@ Result<FilePageReader> FilePageReader::open(const Path& path, size_t pageSize) {
     fcntl(fd, F_NOCACHE, 1);
 #endif
 
-    return FilePageReader {fd, pageSize};
+    const Result<FileInfo> info = FileInfo::of(fd);
+    if (!info) {
+        ::close(fd);
+        return info.get_unexpected();
+    }
+
+    return FilePageReader {fd, info.value()._size, pageSize};
 }
 
 Result<FilePageReader> FilePageReader::openNoDirect(const Path& path, size_t pageSize) {
@@ -39,7 +47,13 @@ Result<FilePageReader> FilePageReader::openNoDirect(const Path& path, size_t pag
         return Error::result(ErrorType::OPEN_FILE, errno);
     }
 
-    return FilePageReader {fd, pageSize};
+    const Result<FileInfo> info = FileInfo::of(fd);
+    if (!info) {
+        ::close(fd);
+        return info.get_unexpected();
+    }
+
+    return FilePageReader {fd, info.value()._size, pageSize};
 }
 
 Result<void> FilePageReader::nextPage() {
@@ -55,6 +69,14 @@ Result<void> FilePageReader::nextPage() {
     }
 
     _buffer.resize(bytesRead);
+    _bytesRead += bytesRead;
 
     return {};
+}
+
+size_t FilePageReader::getRemainingPageCount() const {
+    const size_t capacity = _buffer.capacity();
+    const size_t remainingBytes = _fileSize - std::min(_bytesRead, _fileSize);
+
+    return remainingBytes / capacity + ((remainingBytes % capacity) != 0);
 }

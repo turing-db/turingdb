@@ -33,58 +33,7 @@ Result<FileInfo> Path::getFileInfo() const {
         return Error::result(ErrorType::NOT_EXISTS, errno);
     }
 
-    const uid_t euid = geteuid();
-    const gid_t egid = getegid();
-
-    uint8_t access = 0;
-
-    if (euid == s.st_uid) {
-        // If file belongs to user
-        if ((s.st_mode & S_IRUSR) != 0) {
-            access |= (uint8_t)AccessRights::Read;
-        }
-
-        if ((s.st_mode & S_IWUSR) != 0) {
-            access |= (uint8_t)AccessRights::Write;
-        }
-    } else if (egid == s.st_gid) {
-        // If file belongs to group
-        if ((s.st_mode & S_IRGRP) != 0) {
-            access |= (uint8_t)AccessRights::Read;
-        }
-
-        if ((s.st_mode & S_IWGRP) != 0) {
-            access |= (uint8_t)AccessRights::Write;
-        }
-    } else {
-        // If file belongs to others
-        if ((s.st_mode & S_IROTH) != 0) {
-            access |= (uint8_t)AccessRights::Read;
-        }
-
-        if ((s.st_mode & S_IWOTH) != 0) {
-            access |= (uint8_t)AccessRights::Write;
-        }
-    }
-
-    FileType type = FileType::File;
-    if (S_ISREG(s.st_mode)) {
-        type = FileType::File;
-    } else if (S_ISDIR(s.st_mode)) {
-        type = FileType::Directory;
-    } else {
-        type = FileType::Unknown;
-    }
-
-    const size_t size = type == FileType::File
-                          ? s.st_size
-                          : 0;
-
-    return FileInfo {
-        ._size = size,
-        ._type = type,
-        ._access = static_cast<AccessRights>(access),
-    };
+    return FileInfo::fromStat(s);
 }
 
 Result<void> Path::toAbsolute() {
