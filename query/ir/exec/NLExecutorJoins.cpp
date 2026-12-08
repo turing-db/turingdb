@@ -41,7 +41,7 @@ bool keyValuesEqual(const ElementType& probe, const ElementType& build) {
 }
 
 bool keyValuesEqual(types::Embedding::Primitive probe, types::Embedding::Primitive build) {
-    return EmbeddingEqual {}(probe, build);
+    return EmbeddingIEEEEqual {}(probe, build);
 }
 
 // == is equivalence on these, under which two nulls agree, so the join asks `=` itself
@@ -128,14 +128,7 @@ uint64_t hashKeyValue(MapView map) {
 }
 
 uint64_t hashKeyValue(types::Embedding::Primitive embedding) {
-    uint64_t hash = mixKeyBits(embedding.size());
-
-    for (const float value : embedding) {
-        const float normalized = (value == 0.0f) ? 0.0f : value;
-        hash = mixKeyBits(hash ^ std::bit_cast<uint32_t>(normalized));
-    }
-
-    return hash;
+    return mixKeyBits(hashEmbedding(embedding));
 }
 
 uint64_t hashKeyValue(ListView list) {

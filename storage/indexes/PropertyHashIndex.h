@@ -103,6 +103,11 @@ struct PropertyHashMapImpl {
     using type = std::unordered_map<K, V>;
 };
 
+template <typename V>
+struct PropertyHashMapImpl<types::Double::Primitive, V> {
+    using type = std::unordered_map<types::Double::Primitive, V, DoubleHash, DoubleEqual>;
+};
+
 // Specialisation to which we pass a custom equality function for embeddings
 template <typename V>
 struct PropertyHashMapImpl<types::Embedding::Primitive, V> {

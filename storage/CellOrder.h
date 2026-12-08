@@ -131,7 +131,7 @@ inline bool operator==(const CellView element, const types::Point::Primitive val
 
 inline bool operator==(const CellView element, const types::Embedding::Primitive value) {
     return element.getTag() == CellTag::Embedding
-        && EmbeddingEqual {}(element.getAs<types::Embedding::Primitive>(), value);
+        && EmbeddingIEEEEqual {}(element.getAs<types::Embedding::Primitive>(), value);
 }
 
 inline bool operator==(const CellView element, const NodeID value) {

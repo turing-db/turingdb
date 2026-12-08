@@ -198,11 +198,23 @@ struct PropertyTypeInfo {
 
 using PropertyTypeInfos = std::map<PropertyTypeID, PropertyTypeInfo>;
 
+// The equivalence of stored values, which list and map == and the property hash index key
+// on: every NaN is one value
+struct DoubleEqual {
+    bool operator()(double a, double b) const noexcept;
+};
+
+struct DoubleHash {
+    size_t operator()(double value) const noexcept;
+};
+
 struct EmbeddingEqual {
-    bool operator()(types::Embedding::Primitive a,
-                    types::Embedding::Primitive b) const noexcept {
-        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin());
-    }
+    bool operator()(types::Embedding::Primitive a, types::Embedding::Primitive b) const noexcept;
+};
+
+// Cypher's `=`, under which a NaN equals nothing
+struct EmbeddingIEEEEqual {
+    bool operator()(types::Embedding::Primitive a, types::Embedding::Primitive b) const noexcept;
 };
 
 struct ValueTypeDispatcher {
@@ -283,19 +295,9 @@ struct std::hash<db::MapView> {
     }
 };
 
-// TODO: Better hash function
 template <>
 struct std::hash<db::types::Embedding::Primitive> {
-    std::size_t operator()(const db::types::Embedding::Primitive& emb) const noexcept {
-        const std::hash<float> hasher = std::hash<float> {};
-        const size_t sz = emb.size();
-
-        size_t hash = hasher(emb.front());
-
-        for (size_t i = 1; i < sz; i++) {
-            hash ^= hasher(emb[i]);
-        }
-
-        return hash;
+    std::size_t operator()(const db::types::Embedding::Primitive& embedding) const noexcept {
+        return db::hashEmbedding(embedding);
     }
 };

@@ -6,7 +6,7 @@
 
 namespace db {
 
-/// Hashes a map by its keys and values, so two maps Cypher's = calls equal hash alike
+/// Hashes a map by its keys and values, so two maps == on MapView holds equal hash alike
 size_t hashMap(MapView map);
 
 /// True when @param lhs and @param rhs hold the same keys with the same tagged values,

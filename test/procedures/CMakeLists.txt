@@ -13,3 +13,5 @@ add_turing_test(test_procedures_describe_commit_chunk DescribeCommitChunkTest.cp
 add_turing_test(test_procedures_graphsage GraphSAGEProcedureTest.cpp)
 
 add_turing_test(test_procedures_describe_commit_nullable_hash DescribeCommitNullableHashTest.cpp)
+
+add_turing_test(test_procedures_embedding_json_format EmbeddingJsonFormatTest.cpp)

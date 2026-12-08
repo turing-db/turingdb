@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -29,13 +30,29 @@ namespace {
 void appendListValue(std::string& out, ListView list);
 void appendMapValue(std::string& out, MapView map);
 
-// Append a double as JSON; there are no nan/inf tokens, so those become null.
-void appendDouble(std::string& out, double value) {
+// Append a float or a double as JSON in its own shortest form; there are no nan/inf tokens, so those become null.
+template <std::floating_point Value>
+void appendFloatingPoint(std::string& out, Value value) {
     if (std::isfinite(value)) {
         out += fmt::format("{}", value);
     } else {
         out += "null";
     }
+}
+
+void appendEmbedding(std::string& out, std::span<const float> embedding) {
+    out += '[';
+
+    bool firstElement = true;
+    for (const float value : embedding) {
+        if (!firstElement) {
+            out += ',';
+        }
+        firstElement = false;
+        appendFloatingPoint(out, value);
+    }
+
+    out += ']';
 }
 
 // Append a single element of a list as its typed JSON representation.
@@ -48,7 +65,7 @@ void appendCell(std::string& out, CellView element) {
             out += fmt::format("{}", element.getAs<types::UInt64::Primitive>());
         break;
         case CellTag::Double:
-            appendDouble(out, element.getAs<types::Double::Primitive>());
+            appendFloatingPoint(out, element.getAs<types::Double::Primitive>());
         break;
         case CellTag::Bool:
             out += (static_cast<bool>(element.getAs<types::Bool::Primitive>()) ? "true" : "false");
@@ -56,18 +73,8 @@ void appendCell(std::string& out, CellView element) {
         case CellTag::String:
             ProcUtils::appendJsonString(out, element.getAs<types::String::Primitive>());
         break;
-        case CellTag::Embedding: {
-            out += '[';
-            bool firstElem = true;
-            for (const float f : element.getAs<types::Embedding::Primitive>()) {
-                if (!firstElem) {
-                    out += ',';
-                }
-                firstElem = false;
-                appendDouble(out, f);
-            }
-            out += ']';
-        }
+        case CellTag::Embedding:
+            appendEmbedding(out, element.getAs<types::Embedding::Primitive>());
         break;
         case CellTag::ListView:
             appendListValue(out, element.getAs<ListView>());
@@ -199,29 +206,9 @@ void appendPropertyValue(std::string& out, const PropertyVariant& value) {
             } else if constexpr (std::is_same_v<V, MapView>) {
                 appendMapValue(out, *ptr);
             } else if constexpr (std::is_same_v<V, std::span<const float>>) {
-                out += '[';
-                bool firstElem = true;
-                for (const float f : *ptr) {
-                    if (!firstElem) {
-                        out += ',';
-                    }
-                    firstElem = false;
-                    // JSON has no nan/inf tokens; emit null for non-finite values.
-                    if (std::isfinite(f)) {
-                        out += fmt::format("{}", f);
-                    } else {
-                        out += "null";
-                    }
-                }
-                out += ']';
+                appendEmbedding(out, *ptr);
             } else if constexpr (std::is_floating_point_v<V>) {
-                // JSON has no nan/inf tokens; emit null for non-finite doubles so
-                // the visualiser's JSON.parse doesn't choke.
-                if (std::isfinite(*ptr)) {
-                    out += fmt::format("{}", *ptr);
-                } else {
-                    out += "null";
-                }
+                appendFloatingPoint(out, *ptr);
             } else {
                 out += fmt::format("{}", *ptr);
             }

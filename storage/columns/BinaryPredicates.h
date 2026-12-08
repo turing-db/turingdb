@@ -475,9 +475,7 @@ struct TuringEqual {
     }
 
     bool operator()(const types::Embedding::Primitive& a, const types::Embedding::Primitive& b) {
-        const bool equal =
-            (a.size() == b.size()) && std::equal(a.begin(), a.end(), b.begin());
-        return equal;
+        return EmbeddingIEEEEqual {}(a, b);
     }
 
     template <typename T, typename U>
