@@ -578,6 +578,8 @@ private:
     void lowerDistinctSet(mlir::db::DistinctSet distinctSet);
 
     void lowerMaterialize(mlir::db::Materialize materialize);
+    void lowerAllRows(mlir::db::AllRows allRows);
+    void lowerEachRow(mlir::db::EachRow eachRow);
     void lowerScanMaterialized(mlir::db::ScanMaterialized scan);
 
     // Brings every branch's result columns to the one type each column of the result

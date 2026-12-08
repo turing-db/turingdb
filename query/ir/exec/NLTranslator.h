@@ -123,6 +123,7 @@ private:
 
         // The accumulator a RowDrain iterator drains; null for the other kinds.
         NLRowState* _rowState {nullptr};
+        bool _wholeRows {false};
 
         // The call a ProcedureInit iterator drives; null for the other kinds.
         NLProcedureState* _procedureState {nullptr};

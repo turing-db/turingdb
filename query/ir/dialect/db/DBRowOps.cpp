@@ -531,6 +531,22 @@ LogicalResult RemoveDuplicates::verify() {
     return verifyPassThrough(getOperation(), getColumns(), getResults());
 }
 
+LogicalResult AllRows::verify() {
+    if (getColumns().empty()) {
+        return emitOpError("requires at least one column");
+    }
+
+    return verifyPassThrough(getOperation(), getColumns(), getResults());
+}
+
+LogicalResult EachRow::verify() {
+    if (getColumns().empty()) {
+        return emitOpError("requires at least one column");
+    }
+
+    return verifyPassThrough(getOperation(), getColumns(), getResults());
+}
+
 bool FilterOp::getCarrySet(CarrySet& carrySet) {
     carrySet = CarrySet {._operandOffset = 1, ._count = getColumnsToFilter().size()};
     return true;
@@ -568,6 +584,26 @@ bool RemoveDuplicates::getCarrySet(CarrySet& carrySet) {
 }
 
 MutableOperandRange RemoveDuplicates::getCarrySetMutable() {
+    return getColumnsMutable();
+}
+
+bool AllRows::getCarrySet(CarrySet& carrySet) {
+    const MutableOperandRange carried = getCarrySetMutable();
+    carrySet = CarrySet {._operandOffset = operandRunOffset(carried), ._count = carried.size()};
+    return true;
+}
+
+MutableOperandRange AllRows::getCarrySetMutable() {
+    return getColumnsMutable();
+}
+
+bool EachRow::getCarrySet(CarrySet& carrySet) {
+    const MutableOperandRange carried = getCarrySetMutable();
+    carrySet = CarrySet {._operandOffset = operandRunOffset(carried), ._count = carried.size()};
+    return true;
+}
+
+MutableOperandRange EachRow::getCarrySetMutable() {
     return getColumnsMutable();
 }
 

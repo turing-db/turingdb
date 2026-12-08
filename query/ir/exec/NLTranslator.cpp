@@ -301,6 +301,7 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             IteratorConfig config;
             config._kind = IteratorKind::RowDrain;
             config._rowState = rowStateFor(rowDrain.getState());
+            config._wholeRows = rowDrain.getWhole();
             _iteratorConfigs[rowDrain.getResult()] = config;
         } else if (nl::ProcedureInit procedureInit = mlir::dyn_cast<nl::ProcedureInit>(operation)) {
             IteratorConfig config;

@@ -294,6 +294,38 @@ nodes and returns 1 row. And a cross product or a distinct exploration hands row
 order that moves with the steps it is fed, so the scans, unwinds and drains of a limit whose
 rows reach one keep whole chunks (`nl.limit(3) whole_steps`).
 
+### When a write is seen
+
+A query answers as if each clause ran one row at a time, in row order, and a CALL body or
+a WHEN ran once per incoming row, each run after the one before:
+
+- A clause sees every write of the clauses before it, for every row, and none of the
+  clauses after it.
+- Inside a write clause, a row reads what the rows before it wrote.
+- A body's run for a row reads what its runs for the rows before it wrote.
+
+Codegen emits that form plainly. Every write clause, and every CALL or WHEN that writes,
+stands between two `db.all_rows`, which take in every row before they hand any on. A write
+clause, or a body that carries its rows, also stands behind a `db.each_row`, which hands
+the rows on one at a time. The `remove_unobserved_barriers` pass then drops the ones
+nothing can tell from their absence:
+
+- a `db.each_row`, when no read behind it can observe a write behind it made for another
+  row, and no two rows can write different values to one entity;
+- a `db.all_rows`, when it stands between no read and a write that read can observe.
+
+A read can observe a write when both touch the same thing (a property key, the nodes a scan
+finds, the edges a hop finds, a bound entity) and two rows can hold the same node or edge.
+Rows are known to hold different entities when their column comes straight from a scan of
+the nodes in the query's own block, or from a CREATE, through filters and cuts alone. Where
+that is not proved the rows are taken to repeat.
+
+So `MATCH (n:L) SET n.c = n.c + 1` writes in batches, and
+`MATCH (n:L), (h:Hub) SET h.n = h.n + 1` applies its rows in turn and leaves `h.n` at the
+number of rows. `MATCH (n:L), (h:Hub) WHERE h.state = 'free' SET h.state = 'taken'` takes
+in every row first, since the WHERE belongs to the MATCH. `UNWIND $rows AS row CREATE (...)`
+keeps streaming: nothing reads what it writes.
+
 ### OPTIONAL CALL
 
 `optional = true` wraps either strategy in the existing `nl.optional_buffer`,
@@ -455,7 +487,9 @@ is dropped, or padded under OPTIONAL CALL. Every branch returns the same columns
 A standalone `WHEN ... THEN ... ELSE` query is the same body with no CALL around it. The
 body is a `db.conditional` whose regions alternate predicate and branch, each ending in a
 `db.yield`. A WHEN whose branches carry their rows runs over the rows of a step at once, a
-write in a branch included. Any other WHEN runs one input row at a time. A branch carries
+write in a branch included, unless one of its reads can observe one of its writes made for
+another row: it then runs once per row, as "When a write is seen" says. Any other WHEN
+runs one input row at a time. A branch carries
 its rows when it is a single query a CALL would run carrying its scope (`bodyCarriesRows`).
 The rows then enter each region as its arguments (`carries_scope`), and the lowering
 computes each predicate over the rows no earlier branch took, as `db.lazy_case` does. It

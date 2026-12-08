@@ -138,19 +138,30 @@ bool DBProgramGenerator::bodyCarriesRows(const RegularQuery* body) {
 }
 
 void DBProgramGenerator::generateCallSubquery(const CallSubqueryStmt* subquery) {
+    const bool writes = subquery->writesToTheGraph();
+    if (writes) {
+        holdAllRowsInFlight();
+    }
+
+    if (writes && bodyCarriesRows(subquery->getBody())) {
+        handRowsOnOneAtATime();
+    }
+
     SubqueryResults results;
     emitCallSubquery(subquery, results);
 
-    if (!subquery->isReturning()) {
-        return;
+    if (subquery->isReturning()) {
+        llvm::SmallVector<PublishedColumn> published = results._inputs;
+        published.append(results._returned.begin(), results._returned.end());
+        published.append(results._constants.begin(), results._constants.end());
+
+        rebindScopeKeepingWrittenEntities(published);
+        bindReturnedEntities(results._returnedEntities);
     }
 
-    llvm::SmallVector<PublishedColumn> published = results._inputs;
-    published.append(results._returned.begin(), results._returned.end());
-    published.append(results._constants.begin(), results._constants.end());
-
-    rebindScopeKeepingWrittenEntities(published);
-    bindReturnedEntities(results._returnedEntities);
+    if (writes) {
+        holdAllRowsInFlight();
+    }
 }
 
 void DBProgramGenerator::bindReturnedEntities(CarriedEntities& returnedEntities) {

@@ -98,6 +98,7 @@ add_mlir_library(turing_db_ir_dbdialect_s
   DBScanFusionPasses.cpp
   DBStagePlanner.cpp
   DBStructuralHash.cpp
+  DBBarrierPasses.cpp
   DBTrimPasses.cpp
   DBUnwindEqualityCross.cpp
   DBUnwindPasses.cpp

@@ -118,6 +118,46 @@ void DBLowering::lowerMaterialize(mlir::db::Materialize materialize) {
     _valueMap[materialize.getRows()] = state;
 }
 
+void DBLowering::lowerAllRows(mlir::db::AllRows allRows) {
+    const mlir::Location loc = _builder.getUnknownLoc();
+
+    llvm::SmallVector<mlir::Value, 4> chunks;
+    for (const mlir::Value column : allRows.getColumns()) {
+        chunks.push_back(mapValue(column));
+    }
+
+    rowAlignBufferedChunks(chunks);
+
+    _builder.setInsertionPointToStart(_rootBlock);
+    const mlir::Value state = _builder.create<nl::RowBuffer>(loc).getState();
+
+    setInsertionInto(deepestOwnerBlock(chunks, _rootBlock));
+    nl::RowCollect collect = _builder.create<nl::RowCollect>(loc, state, mlir::Value(), chunks);
+
+    const llvm::SmallVector<mlir::Type, 4> chunkTypes(collect.getColumns().getTypes());
+    const nl::IteratorType iteratorType = nl::IteratorType::get(_builder.getContext(), chunkTypes);
+
+    setInsertionInto(_rootBlock);
+    nl::RowDrain drain = _builder.create<nl::RowDrain>(loc, iteratorType, state);
+    drain.setWhole(true);
+
+    buildLoopForSource(drain.getResult(), allRows.getOperation());
+}
+
+void DBLowering::lowerEachRow(mlir::db::EachRow eachRow) {
+    llvm::SmallVector<mlir::Value, 4> chunks;
+    for (const mlir::Value column : eachRow.getColumns()) {
+        chunks.push_back(mapValue(column));
+    }
+
+    rowAlignBufferedChunks(chunks);
+
+    setInsertionInto(deepestOwnerBlock(chunks, _rootBlock));
+    nl::EachRow rows = _builder.create<nl::EachRow>(_builder.getUnknownLoc(), chunks);
+
+    buildLoopForSource(rows.getResult(), eachRow.getOperation());
+}
+
 void DBLowering::lowerScanMaterialized(mlir::db::ScanMaterialized scan) {
     const mlir::Value state = mapValue(scan.getRows());
 

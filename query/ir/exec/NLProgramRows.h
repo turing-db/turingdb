@@ -734,12 +734,16 @@ public:
     NLLimitState* getLimit() const { return _limit; }
     void setLimit(NLLimitState* limit) { _limit = limit; }
 
+    bool yieldsEveryRowAtOnce() const { return _yieldsEveryRowAtOnce; }
+    void setYieldsEveryRowAtOnce(bool yieldsEveryRowAtOnce) { _yieldsEveryRowAtOnce = yieldsEveryRowAtOnce; }
+
     NLStmtContainer* getStmts() { return &_stmts; }
     const NLStmtContainer* getStmts() const { return &_stmts; }
 
 private:
     NLRowState* _state {nullptr};
     NLLimitState* _limit {nullptr};
+    bool _yieldsEveryRowAtOnce {false};
     std::vector<NLCopiedColumn> _columns;
     std::vector<NLGatherFunction> _gathers;
     NLStmtContainer _stmts;

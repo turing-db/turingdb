@@ -105,7 +105,16 @@ void DBProgramGenerator::generateConditionalSegment(const NextSegmentStmt* segme
     llvm::SmallVector<PublishedColumn> returned;
     CarriedEntities returnedEntities;
 
+    const bool writes = body->writesToTheGraph();
+    if (writes) {
+        holdAllRowsInFlight();
+    }
+
     if (bodyCarriesRows(conditional)) {
+        if (writes) {
+            handRowsOnOneAtATime();
+        }
+
         generateCarriedConditional(conditional, returned, returnedEntities);
     } else {
         SubqueryResults results;
@@ -119,6 +128,10 @@ void DBProgramGenerator::generateConditionalSegment(const NextSegmentStmt* segme
 
     rebindScope(returned);
     bindReturnedEntities(returnedEntities);
+
+    if (writes) {
+        holdAllRowsInFlight();
+    }
 }
 
 void DBProgramGenerator::generateCarriedConditional(const RegularQuery* body,
