@@ -59,3 +59,6 @@ add_turing_test(test_query_ir_conditional_row_order ConditionalRowOrderTest.cpp)
 add_turing_test(test_query_ir_conditional_limit ConditionalLimitTest.cpp)
 
 add_turing_test(test_query_ir_conditional_keeps_input_rows ConditionalKeepsInputRowsTest.cpp)
+
+# A WHEN branch no row takes writes, returns and raises nothing, whatever it computes over constants.
+add_turing_test(test_query_ir_carried_branch_untaken_work CarriedBranchUntakenWorkTest.cpp)
