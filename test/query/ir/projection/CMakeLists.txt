@@ -80,3 +80,4 @@ add_turing_test(test_query_ir_subquery_scope_after_aggregation SubqueryScopeAfte
 add_turing_test(test_query_ir_drained_rows DrainedRowsTest.cpp)
 
 add_ir_tests(test_query_ir_cut_over_constants CutOverConstantsTest.cpp)
+add_ir_tests(test_query_ir_subquery_answer_behind_cut_constant SubqueryAnswerBehindCutConstantTest.cpp)
