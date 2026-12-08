@@ -696,11 +696,12 @@ void NLGroupTable::assign(size_t rowCount) {
 
     const std::vector<size_t>& newGroupRows = _hashTable.getNewGroupRows();
     const size_t keyCount = _keyColumns.size();
+    const bool keepsKeyValues = _hashTable.keepsKeyValues();
 
     for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
         const KeyColumn& key = _keyColumns[keyIndex];
 
-        if (_hashTable.keepsKeyValues()) {
+        if (keepsKeyValues) {
             _hashTable.appendCreatedKeyValues(key._buffer);
         } else {
             findHeldGroups(keyIndex);

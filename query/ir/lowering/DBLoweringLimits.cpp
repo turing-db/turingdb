@@ -155,10 +155,9 @@ bool holdsAWrite(mlir::Operation* operation) {
     return walked.wasInterrupted();
 }
 
-// Whether the rows of @param producer reach a write before @param cut counts them: the
-// producer writes, or an op the rows pass on their way to the cut does. Those are the ops
-// behind the producer at each level up to the one it shares with the cut, and the ops ahead
-// of the cut at each level below that one. A loop stopped once the cut is satisfied would
+// Whether the rows of @param producer reach a write before @param cut counts them: in the
+// producer, in an op behind it at each level up to the one it shares with the cut, or in an
+// op ahead of the cut at each level below. A loop stopped once the cut is satisfied would
 // leave the rows it never made unwritten.
 bool feedsAWriteAheadOf(mlir::Operation* producer, mlir::Operation* cut) {
     if (holdsAWrite(producer)) {
@@ -662,11 +661,10 @@ void DBLowering::visitProducer(mlir::Value column,
             }
         }
     } else if (yieldsFromRegions) {
-        // What the op hands on comes out of its regions, so the walk goes through each
-        // one's yield to the loops inside it, and from them through the block arguments
-        // back to the inputs' own loops. Every row it hands on came from a row it was
-        // handed, so the walk reaches the columns it carries into its regions from here
-        // too: a region yielding constants alone names none of its arguments.
+        // What the op hands on comes out of its regions: the walk goes through each yield
+        // to the loops inside, then through the block arguments to the inputs' loops. Every
+        // row it hands on came from a row it was handed, so the walk goes on to the columns
+        // it carries in too: a region yielding constants alone names none of its arguments.
         for (mlir::Region& region : definingOp->getRegions()) {
             mlir::Operation* const yield = region.front().getTerminator();
             for (const mlir::Value yielded : yield->getOperands()) {

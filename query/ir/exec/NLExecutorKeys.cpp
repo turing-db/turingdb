@@ -590,15 +590,16 @@ void groupGatherAppendOptColumn(const Column* input,
         const size_t row = rows[index];
         const size_t heldGroup = heldGroups.empty() ? NLGroupAssignment::NO_GROUP : heldGroups[index];
         const size_t appended = base + index;
+        const bool inputValid = typedInput->isValid(row);
 
         const bool takesHeldCopy = heldGroup != NLGroupAssignment::NO_GROUP
-                                && typedInput->isValid(row)
+                                && inputValid
                                 && typedBuffer->isValid(heldGroup)
                                 && heldCopies.takesCopy(bufferValues[heldGroup], heldGroup, inputValues[row]);
 
         if (takesHeldCopy) {
             bufferValues[appended] = bufferValues[heldGroup];
-        } else if (typedInput->isValid(row)) {
+        } else if (inputValid) {
             bufferValues[appended] = values.ownElement(inputValues[row]);
         } else {
             typedBuffer->setNull(appended);

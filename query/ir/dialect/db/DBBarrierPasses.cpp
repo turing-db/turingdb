@@ -23,11 +23,10 @@ namespace mlir::db {
 
 namespace {
 
-// What an op reads of the graph, or what it changes in it:
-// - the node set: which nodes a scan finds. A created node joins the scans of its labels.
-// - the edge set: which edges a hop or an edge scan finds.
-// - a bound node or edge: that it still exists, its labels, its type and its two ends.
-// - a property of a node or of an edge, by key.
+// What an op reads of the graph, or what it changes in it: the nodes a scan finds, which a
+// created node joins for its labels; the edges a hop or an edge scan finds; a bound node or
+// edge, that is that it still exists, its labels, its type and its two ends; and a property
+// of a node or of an edge, by key.
 struct GraphFootprint {
     bool _everything {false};
     bool _anyNodeSet {false};
@@ -251,11 +250,10 @@ bool canOverwrite(const GraphFootprint& first, const GraphFootprint& second) {
         || sharesAProperty(first._anyEdgeProperty, first._edgeProperties, second._anyEdgeProperty, second._edgeProperties);
 }
 
-// The column every row of @param column takes its entity from, each entity in one row at
-// most: a scan of the nodes in the query's own block or the entities a CREATE made, reached
-// through ops that hand each row on once or not at all and through the arguments of a body.
-// A null Value where that is not proved: a hop, an UNWIND or a product repeats the entities
-// it carries, and a scan in a body runs once per row the body is handed.
+// The column @param column takes its entities from, each in one row at most: a scan of the
+// nodes in the query's own block or what a CREATE made, through ops that hand a row on once
+// or not at all and through a body's arguments. Null where that is not proved: a hop, an
+// UNWIND or a product repeats entities, and a scan in a body runs once per row it is handed.
 Value sourceHoldingEachEntityOnce(Value column) {
     while (column) {
         if (const BlockArgument argument = dyn_cast<BlockArgument>(column)) {

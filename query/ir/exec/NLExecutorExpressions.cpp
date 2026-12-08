@@ -406,7 +406,7 @@ struct BinaryOpKernel<OP_IN, ResCol, LhsCol, RhsCol> {
             if (hashesRow(value, list, membership, previous)) {
                 writeRow(answers, row, membership.find(TypeUtils::unwrap(value)));
             } else {
-                writeRow(answers, row, In {}(operandRow(values, row), operandRow(lists, row)));
+                writeRow(answers, row, In {}(value, list));
             }
         }
 

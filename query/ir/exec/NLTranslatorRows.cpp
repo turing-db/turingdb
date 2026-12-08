@@ -748,9 +748,7 @@ void NLTranslator::translateAllRowsLoop(const IteratorConfig& config,
 
     if (columns.empty()) {
         throw IRException("nl.all_rows needs at least one column");
-    }
-
-    if (loopBody.getNumArguments() != columns.size()) {
+    } else if (loopBody.getNumArguments() != columns.size()) {
         throw IRException("nl.all_rows loop must bind one variable per column");
     }
 

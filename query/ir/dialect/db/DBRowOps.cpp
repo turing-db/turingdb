@@ -62,9 +62,7 @@ LogicalResult verifyYieldingBranch(Operation* holder, Region& branch, bool yield
     if (columns.size() != holder->getNumResults() + tagCount) {
         return holder->emitOpError("each branch must yield one column per result")
                << (yieldsRowTag ? ", behind its row tag" : "");
-    }
-
-    if (yieldsRowTag && !isRowTagColumn(columns.front().getType())) {
+    } else if (yieldsRowTag && !isRowTagColumn(columns.front().getType())) {
         return holder->emitOpError("each branch must yield its row tag first");
     }
 

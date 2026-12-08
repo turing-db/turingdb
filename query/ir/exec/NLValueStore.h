@@ -42,12 +42,12 @@ concept NLViewElement = std::same_as<T, types::String::Primitive>
 // both. It answers false for two paths, which are copied each time.
 template <typename Element>
 bool viewSameValue(const Element& first, const Element& second) {
-    constexpr bool comparesStructurally = std::same_as<Element, CellView>
-                                       || std::same_as<Element, ListView>
-                                       || std::same_as<Element, MapView>
-                                       || std::same_as<Element, types::Embedding::Primitive>;
+    constexpr bool COMPARES_STRUCTURALLY = std::same_as<Element, CellView>
+                                        || std::same_as<Element, ListView>
+                                        || std::same_as<Element, MapView>
+                                        || std::same_as<Element, types::Embedding::Primitive>;
 
-    if constexpr (comparesStructurally) {
+    if constexpr (COMPARES_STRUCTURALLY) {
         return structurallyEqual(first, second);
     } else if constexpr (std::same_as<Element, types::String::Primitive>) {
         return first == second;

@@ -522,9 +522,6 @@ private:
                                      llvm::ArrayRef<mlir::Value> readColumns,
                                      llvm::SmallVectorImpl<mlir::Value>& regionColumns);
 
-    // Lowers one branch of a WHEN in a loop over @param taken, the cut mask then the chunks
-    // of @param readColumns: one step over all of its rows when the branch carries its
-    // scope, a step per row otherwise, and no step when no row takes the branch
     // A WHEN that keeps its input rows hands each result on as the merge of what its
     // branches computed over the rows they took, as a lazy CASE does: no row is buffered
     void lowerRowAlignedConditional(mlir::db::Conditional conditional);
@@ -536,6 +533,9 @@ private:
                                llvm::ArrayRef<mlir::Value> columns,
                                llvm::SmallVectorImpl<mlir::Value>& values);
 
+    // Lowers one branch of a WHEN in a loop over @param taken, the cut mask then the chunks
+    // of @param readColumns: one step over all of its rows when the branch carries its
+    // scope, a step per row otherwise, and no step when no row takes the branch
     void lowerConditionalBranch(mlir::Region& branch,
                                 bool carriesScope,
                                 llvm::ArrayRef<mlir::Value> readColumns,
