@@ -253,7 +253,7 @@ def HoistRepeatedRegionInvariantOps : Pass<"hoist_repeated_region_invariant_ops"
 }
 
 def RemoveUnobservedBarriers : Pass<"remove_unobserved_barriers"> {
-    let summary = "Drop the db.all_rows ahead of a write no read of its stream can observe, and the one that takes in a step already held whole";
+    let summary = "Drop the db.all_rows and db.each_row no read or write of their stream can tell from their absence, and the db.all_rows that takes in a step already held whole";
     let dependentDialects = ["mlir::db::DB"];
 }
 

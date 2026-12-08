@@ -175,19 +175,19 @@ void writeFootprintOf(Operation* op, GraphFootprint& writes) {
     }
 }
 
-bool readsAWrittenProperty(bool readsAny,
-                           llvm::ArrayRef<llvm::StringRef> read,
-                           bool writesAny,
-                           llvm::ArrayRef<llvm::StringRef> written) {
-    const bool readsOne = readsAny || !read.empty();
-    const bool writesOne = writesAny || !written.empty();
+bool sharesAProperty(bool firstAny,
+                     llvm::ArrayRef<llvm::StringRef> first,
+                     bool secondAny,
+                     llvm::ArrayRef<llvm::StringRef> second) {
+    const bool firstHasOne = firstAny || !first.empty();
+    const bool secondHasOne = secondAny || !second.empty();
 
-    if (readsAny || writesAny) {
-        return readsOne && writesOne;
+    if (firstAny || secondAny) {
+        return firstHasOne && secondHasOne;
     }
 
-    return llvm::any_of(read, [written](llvm::StringRef key) {
-        return llvm::is_contained(written, key);
+    return llvm::any_of(first, [second](llvm::StringRef key) {
+        return llvm::is_contained(second, key);
     });
 }
 
@@ -229,8 +229,26 @@ bool canObserve(const GraphFootprint& reads, const GraphFootprint& writes) {
         || (reads._edgeSet && writes._edgeSet)
         || (reads._boundNodes && writes._boundNodes)
         || (reads._boundEdges && writes._boundEdges)
-        || readsAWrittenProperty(reads._anyNodeProperty, reads._nodeProperties, writes._anyNodeProperty, writes._nodeProperties)
-        || readsAWrittenProperty(reads._anyEdgeProperty, reads._edgeProperties, writes._anyEdgeProperty, writes._edgeProperties);
+        || sharesAProperty(reads._anyNodeProperty, reads._nodeProperties, writes._anyNodeProperty, writes._nodeProperties)
+        || sharesAProperty(reads._anyEdgeProperty, reads._edgeProperties, writes._anyEdgeProperty, writes._edgeProperties);
+}
+
+// Whether two writes leave another graph when made in the other order. Creating nodes or
+// edges commutes with every write but a delete.
+bool canOverwrite(const GraphFootprint& first, const GraphFootprint& second) {
+    if (first.isEmpty() || second.isEmpty()) {
+        return false;
+    } else if (first._everything || second._everything) {
+        return true;
+    }
+
+    const bool firstDeletes = first._boundNodes || first._boundEdges;
+    const bool secondDeletes = second._boundNodes || second._boundEdges;
+
+    return firstDeletes
+        || secondDeletes
+        || sharesAProperty(first._anyNodeProperty, first._nodeProperties, second._anyNodeProperty, second._nodeProperties)
+        || sharesAProperty(first._anyEdgeProperty, first._edgeProperties, second._anyEdgeProperty, second._edgeProperties);
 }
 
 // The column every row of @param column takes its entity from, each entity in one row at
@@ -274,24 +292,43 @@ Value sourceHoldingEachEntityOnce(Value column) {
     return Value();
 }
 
-// Whether the read, made for one row, can observe the write made for another row: they
-// touch the same thing, and the two rows can hold the same node or edge. They cannot when
-// both go by the entity of their row and every row takes it from one scan that holds each
-// entity once. A MERGE matches against what it wrote for earlier rows by itself.
+// Whether two ops, made for two rows, can touch the same node or edge. They cannot when both
+// go by the entity of their row and every row takes it from one scan that holds each entity
+// once.
+bool canMeetForTwoRows(const FootprintOfOp& first, const FootprintOfOp& second) {
+    const Value firstScan = sourceHoldingEachEntityOnce(first._footprint._entity);
+
+    return !firstScan || firstScan != sourceHoldingEachEntityOnce(second._footprint._entity);
+}
+
+// Whether the read, made for one row, can observe the write made for another row. A MERGE
+// matches against what it wrote for earlier rows by itself.
 bool canObserveForAnotherRow(const FootprintOfOp& read, const FootprintOfOp& write) {
-    if (read._op == write._op || !canObserve(read._footprint, write._footprint)) {
-        return false;
-    }
+    return read._op != write._op && canObserve(read._footprint, write._footprint) && canMeetForTwoRows(read, write);
+}
 
-    const Value readScan = sourceHoldingEachEntityOnce(read._footprint._entity);
-
-    return !readScan || readScan != sourceHoldingEachEntityOnce(write._footprint._entity);
+// Whether two write ops, each made for its own row, leave another graph when the rows come in
+// another order. One op makes its writes in row order by itself.
+bool canOverwriteForAnotherRow(const FootprintOfOp& first, const FootprintOfOp& second) {
+    return first._op != second._op && canOverwrite(first._footprint, second._footprint) && canMeetForTwoRows(first, second);
 }
 
 bool anyReadObservesAWrite(llvm::ArrayRef<FootprintOfOp> reads, llvm::ArrayRef<FootprintOfOp> writes) {
     for (const FootprintOfOp& write : writes) {
         for (const FootprintOfOp& read : reads) {
             if (canObserveForAnotherRow(read, write)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+bool anyWriteOverwritesAnother(llvm::ArrayRef<FootprintOfOp> firstWrites, llvm::ArrayRef<FootprintOfOp> secondWrites) {
+    for (const FootprintOfOp& first : firstWrites) {
+        for (const FootprintOfOp& second : secondWrites) {
+            if (canOverwriteForAnotherRow(first, second)) {
                 return true;
             }
         }
@@ -325,11 +362,10 @@ void collectFootprints(Operation* root,
     });
 }
 
-// Whether a read behind @param eachRow can observe a write behind it made for another row.
-// What stands behind it is the clause or the body it was emitted for: the ops up to the next
-// op that sets the step of the rows. Two rows writing one property of one entity need no
-// turn of their own: a batch keeps the value of the last row.
-bool splitsRowsThatObserveEachOther(EachRow eachRow) {
+// Whether a read behind @param eachRow can observe a write behind it made for another row, or
+// two writes behind it can overwrite each other. What stands behind it is the clause or the
+// body it was emitted for: the ops up to the next op that sets the step of the rows.
+bool splitsConflictingRows(EachRow eachRow) {
     llvm::SmallVector<FootprintOfOp, 8> reads;
     llvm::SmallVector<FootprintOfOp, 4> writes;
 
@@ -341,13 +377,14 @@ bool splitsRowsThatObserveEachOther(EachRow eachRow) {
         collectFootprints(op, reads, writes);
     }
 
-    return anyReadObservesAWrite(reads, writes);
+    return anyReadObservesAWrite(reads, writes) || anyWriteOverwritesAnother(writes, writes);
 }
 
 // Whether @param barrier stands between a read and a write the read can observe for another
-// row, with no barrier kept ahead of it already between the two. The ops looked at are the
-// ones of its block between the ops that read their rows to their end, with all they hold.
-bool separatesAReadFromAWrite(AllRows barrier) {
+// row, or between two writes that can overwrite each other, with no barrier kept ahead of it
+// already between the two. The ops looked at are the ones of its block between the ops that
+// read their rows to their end, with all they hold.
+bool separatesConflictingOps(AllRows barrier) {
     Operation* const barrierOp = barrier.getOperation();
 
     llvm::SmallVector<FootprintOfOp, 16> readsAhead;
@@ -370,7 +407,9 @@ bool separatesAReadFromAWrite(AllRows barrier) {
         }
     }
 
-    return anyReadObservesAWrite(readsAhead, writesBehind) || anyReadObservesAWrite(readsBehind, writesAhead);
+    return anyReadObservesAWrite(readsAhead, writesBehind)
+        || anyReadObservesAWrite(readsBehind, writesAhead)
+        || anyWriteOverwritesAnother(writesAhead, writesBehind);
 }
 
 // Whether the rows @param barrier takes in are a step some op above it already holds whole:
@@ -451,8 +490,8 @@ struct RemoveUnobservedBarriers : public impl::RemoveUnobservedBarriersBase<Remo
             }
 
             EachRow eachRow = dyn_cast<EachRow>(op);
-            const bool isNeeded = eachRow ? splitsRowsThatObserveEachOther(eachRow)
-                                          : separatesAReadFromAWrite(cast<AllRows>(op)) && !takesInAStepHeldWhole(cast<AllRows>(op));
+            const bool isNeeded = eachRow ? splitsConflictingRows(eachRow)
+                                          : separatesConflictingOps(cast<AllRows>(op)) && !takesInAStepHeldWhole(cast<AllRows>(op));
             if (isNeeded) {
                 continue;
             }

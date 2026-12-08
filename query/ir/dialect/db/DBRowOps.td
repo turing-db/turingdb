@@ -273,7 +273,8 @@ def AllRows : TuringOp<"all_rows", [DeclareOpInterfaceMethods<ColumnCarrierOpInt
 
     The columns pass through unchanged in count, type and row order. Codegen emits one
     ahead of and behind every write clause and every CALL or WHEN that can write; the
-    remove_unobserved_barriers pass drops the ones no read can tell from their absence.
+    remove_unobserved_barriers pass drops the ones no read or write can tell from their
+    absence.
   }];
 
   let arguments = (ins Variadic<Column>:$columns);
@@ -304,7 +305,8 @@ def EachRow : TuringOp<"each_row", [DeclareOpInterfaceMethods<ColumnCarrierOpInt
     The columns pass through unchanged in count, type and row order. Codegen emits one
     ahead of every write clause and every body that carries its rows; the
     remove_unobserved_barriers pass drops it where no read behind it can observe a write
-    made for another row, and the rows then go through in batches.
+    made for another row and no two writes behind it can overwrite each other, and the
+    rows then go through in batches.
   }];
 
   let arguments = (ins Variadic<Column>:$columns);

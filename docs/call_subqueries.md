@@ -311,14 +311,22 @@ the rows on one at a time. The `remove_unobserved_barriers` pass then drops the 
 nothing can tell from their absence:
 
 - a `db.each_row`, when no read behind it can observe a write behind it made for another
-  row, and no two rows can write different values to one entity;
-- a `db.all_rows`, when it stands between no read and a write that read can observe.
+  row, and no two writes behind it can overwrite each other;
+- a `db.all_rows`, when it stands between no read and a write that read can observe, and
+  between no two writes that can overwrite each other.
 
 A read can observe a write when both touch the same thing (a property key, the nodes a scan
 finds, the edges a hop finds, a bound entity) and two rows can hold the same node or edge.
 Rows are known to hold different entities when their column comes straight from a scan of
 the nodes in the query's own block, or from a CREATE, through filters and cuts alone. Where
 that is not proved the rows are taken to repeat.
+
+Two writes made by two ops can overwrite each other when both write one property key, or
+one of them deletes, and two rows can hold the same node or edge. Creating nodes or edges
+commutes with every write but a delete. One op writes its rows in row order by itself, so a
+batch of `SET h.last = i` keeps the last row's value. `CALL (i, h) { WHEN i <> 2 THEN { SET
+h.last = i } ELSE { SET h.last = -i } }` over the rows 1, 2 and 3 of one node runs once per
+row and leaves 3.
 
 So `MATCH (n:L) SET n.c = n.c + 1` writes in batches, and
 `MATCH (n:L), (h:Hub) SET h.n = h.n + 1` applies its rows in turn and leaves `h.n` at the
