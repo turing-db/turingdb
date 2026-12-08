@@ -23,6 +23,8 @@ public:
         : _buffer(std::move(other._buffer)),
           _error(std::move(other._error)),
           _fd(other._fd),
+          _fileSize(other._fileSize),
+          _bytesRead(other._bytesRead),
           _reachedEnd(other._reachedEnd)
     {
         other._fd = -1;
@@ -36,6 +38,8 @@ public:
             _buffer = std::move(other._buffer);
             _error = std::move(other._error);
             _fd = other._fd;
+            _fileSize = other._fileSize;
+            _bytesRead = other._bytesRead;
             _reachedEnd = other._reachedEnd;
             other._fd = -1;
         }
@@ -59,6 +63,7 @@ public:
     const AlignedBuffer& getBuffer() const { return _buffer; }
     bool errorOccured() const { return _error.has_value(); }
     bool reachedEnd() const { return _reachedEnd; }
+    size_t getRemainingPageCount() const;
     const std::optional<Error>& error() const { return _error; }
 
     [[nodiscard]] AlignedBufferIterator begin() const { return _buffer.begin(); }
@@ -68,11 +73,14 @@ private:
     AlignedBuffer _buffer;
     std::optional<Error> _error;
     int _fd {-1};
+    size_t _fileSize {0};
+    size_t _bytesRead {0};
     bool _reachedEnd {false};
 
-    explicit FilePageReader(int fd, size_t pageSize)
+    explicit FilePageReader(int fd, size_t fileSize, size_t pageSize)
         : _buffer(pageSize),
-        _fd(fd)
+        _fd(fd),
+        _fileSize(fileSize)
     {
     }
 };

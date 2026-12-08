@@ -6,6 +6,7 @@
 #include "DumpConfig.h"
 #include "GraphDumpHelper.h"
 
+#include "CorruptEncodingException.h"
 #include "list/EncodedList.h"
 
 using namespace db;
@@ -37,7 +38,7 @@ DumpResult<std::unique_ptr<PropertyContainer>> ListPropertyContainerLoader::load
         return res.get_unexpected();
     }
 
-    [[maybe_unused]] const ValueType valueType = it.get<ValueType>();
+    const ValueType valueType = it.get<ValueType>();
     const uint64_t propCount = it.get<uint64_t>();
     const uint64_t totalBytes = it.get<uint64_t>();
     const uint64_t idPageCount = it.get<uint64_t>();
@@ -45,16 +46,19 @@ DumpResult<std::unique_ptr<PropertyContainer>> ListPropertyContainerLoader::load
     const uint64_t nullCount = it.get<uint64_t>();
     const uint64_t nullPageCount = it.get<uint64_t>();
 
-    std::unique_ptr<TypedPropertyContainer<types::List>> container = std::make_unique<TypedPropertyContainer<types::List>>();
-    container->_ids.resize(propCount);
+    if (valueType != ValueType::List) {
+        return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
+    }
 
-    if (auto res = GraphDumpHelper::loadPages(_reader, idPageCount, std::span {container->_ids}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+    std::unique_ptr<TypedPropertyContainer<types::List>> container = std::make_unique<TypedPropertyContainer<types::List>>();
+
+    if (auto res = GraphDumpHelper::loadPages(_reader, idPageCount, propCount, container->_ids, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
         return res.get_unexpected();
     }
 
-    std::vector<std::byte> stream(totalBytes);
+    std::vector<std::byte> stream;
 
-    if (auto res = GraphDumpHelper::loadPages(_reader, bytePageCount, std::span {stream}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+    if (auto res = GraphDumpHelper::loadPages(_reader, bytePageCount, totalBytes, stream, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
         return res.get_unexpected();
     }
 
@@ -62,7 +66,7 @@ DumpResult<std::unique_ptr<PropertyContainer>> ListPropertyContainerLoader::load
     size_t recordOffset = 0;
 
     for (size_t i = 0; i < propCount; i++) {
-        if (recordOffset + sizeof(uint64_t) > stream.size()) {
+        if (sizeof(uint64_t) > stream.size() - recordOffset) {
             return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
         }
 
@@ -70,19 +74,26 @@ DumpResult<std::unique_ptr<PropertyContainer>> ListPropertyContainerLoader::load
         memcpy(&length, stream.data() + recordOffset, sizeof(uint64_t));
         recordOffset += sizeof(uint64_t);
 
-        if (recordOffset + length > stream.size()) {
+        if (length > stream.size() - recordOffset) {
             return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
         }
 
         const EncodedList encoded(std::span<const std::byte> {stream.data() + recordOffset, length});
-        values.append(encoded.decodeInto(values));
+
+        try {
+            values.append(encoded.decodeInto(values));
+        } catch (const CorruptEncodingException&) {
+            return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
+        }
 
         recordOffset += length;
     }
 
-    container->_nullIds.resize(nullCount);
+    if (recordOffset != stream.size()) {
+        return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
+    }
 
-    if (auto res = GraphDumpHelper::loadPages(_reader, nullPageCount, std::span {container->_nullIds}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+    if (auto res = GraphDumpHelper::loadPages(_reader, nullPageCount, nullCount, container->_nullIds, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
         return res.get_unexpected();
     }
 

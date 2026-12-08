@@ -2,6 +2,10 @@
 
 #include <stdint.h>
 
+#include "FileResult.h"
+
+struct stat;
+
 namespace fs {
 
 enum class FileType : uint8_t {
@@ -28,6 +32,9 @@ struct FileInfo {
     [[nodiscard]] bool writable() const {
         return ((uint8_t)_access & (uint8_t)AccessRights::Write) != 0;
     }
+
+    [[nodiscard]] static FileInfo fromStat(const struct ::stat& status);
+    [[nodiscard]] static Result<FileInfo> of(int fd);
 };
 
 }

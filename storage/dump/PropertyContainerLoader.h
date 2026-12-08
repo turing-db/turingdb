@@ -42,28 +42,28 @@ public:
             return res.get_unexpected();
         }
 
-        [[maybe_unused]] const ValueType valueType = it.get<ValueType>();
+        const ValueType valueType = it.get<ValueType>();
         const uint64_t propCount = it.get<uint64_t>();
         const uint64_t idPageCount = it.get<uint64_t>();
         const uint64_t valuePageCount = it.get<uint64_t>();
         const uint64_t nullCount = it.get<uint64_t>();
         const uint64_t nullPageCount = it.get<uint64_t>();
 
+        if (valueType != T::_valueType) {
+            return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
+        }
+
         std::unique_ptr<TypedPropertyContainer<T>> container = std::make_unique<TypedPropertyContainer<T>>();
-        container->_ids.resize(propCount);
-        container->_values.resize(propCount);
 
-        if (auto res = GraphDumpHelper::loadPages(_reader, idPageCount, std::span {container->_ids}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+        if (auto res = GraphDumpHelper::loadPages(_reader, idPageCount, propCount, container->_ids, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
             return res.get_unexpected();
         }
 
-        if (auto res = GraphDumpHelper::loadPages(_reader, valuePageCount, std::span {container->_values}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+        if (auto res = GraphDumpHelper::loadPages(_reader, valuePageCount, propCount, container->_values, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
             return res.get_unexpected();
         }
 
-        container->_nullIds.resize(nullCount);
-
-        if (auto res = GraphDumpHelper::loadPages(_reader, nullPageCount, std::span {container->_nullIds}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+        if (auto res = GraphDumpHelper::loadPages(_reader, nullPageCount, nullCount, container->_nullIds, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
             return res.get_unexpected();
         }
 
@@ -121,7 +121,7 @@ public:
             return res.get_unexpected();
         }
 
-        [[maybe_unused]] const ValueType valueType = it.get<ValueType>();
+        const ValueType valueType = it.get<ValueType>();
         const uint64_t propCount = it.get<uint64_t>();
         const uint64_t idPageCount = it.get<uint64_t>();
         const uint64_t bucketPageCount = it.get<uint64_t>();
@@ -129,15 +129,18 @@ public:
         const uint64_t nullCount = it.get<uint64_t>();
         const uint64_t nullPageCount = it.get<uint64_t>();
 
+        if (valueType != ValueType::String) {
+            return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
+        }
+
         std::unique_ptr<TypedPropertyContainer<types::String>> container = std::make_unique<TypedPropertyContainer<types::String>>();
-        container->_ids.resize(propCount);
         auto& buckets = container->_values;
         buckets.clear();
 
         std::vector<std::vector<char>> rawBuckets;
         std::vector<std::vector<StringBucket::StringLimits>> rawLimits;
 
-        if (auto res = GraphDumpHelper::loadPages(_reader, idPageCount, std::span {container->_ids}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+        if (auto res = GraphDumpHelper::loadPages(_reader, idPageCount, propCount, container->_ids, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
             return res.get_unexpected();
         }
 
@@ -217,9 +220,7 @@ public:
             }
         }
 
-        container->_nullIds.resize(nullCount);
-
-        if (auto res = GraphDumpHelper::loadPages(_reader, nullPageCount, std::span {container->_nullIds}, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
+        if (auto res = GraphDumpHelper::loadPages(_reader, nullPageCount, nullCount, container->_nullIds, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
             return res.get_unexpected();
         }
 
@@ -227,6 +228,10 @@ public:
             if (!buckets.addBucket(std::move(rawBuckets[i]), std::move(rawLimits[i]))) {
                 return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
             }
+        }
+
+        if (buckets.size() != propCount) {
+            return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
         }
 
         // Reconstruct the entity ID -> index map; it is not dumped. Nulls go in after the

@@ -14,6 +14,7 @@
 #include "metadata/PropertyNull.h"
 #include "metadata/PropertyType.h"
 
+#include "CorruptEncodingException.h"
 #include "FatalException.h"
 
 using namespace db;
@@ -151,8 +152,15 @@ public:
     {
     }
 
+    MapView decode() {
+        const MapView map = decodeMap();
+        throwIfUnread();
+
+        return map;
+    }
+
     MapView decodeMap() {
-        const uint64_t count = read<uint64_t>();
+        const uint64_t count = readCount(MIN_ENTRY_SIZE);
 
         std::vector<MapContainer::MapKeyValuePair> entries;
         entries.reserve(count);
@@ -170,6 +178,31 @@ private:
     MapContainer& _container;
     size_t _offset {0};
 
+    static constexpr size_t MIN_ENTRY_SIZE = sizeof(uint64_t) + sizeof(CellTag);
+
+    [[noreturn]] static void throwCorrupt() {
+        throw CorruptEncodingException("Corrupt encoded map");
+    }
+
+    size_t getRemainingBytes() const {
+        return _bytes.size() - _offset;
+    }
+
+    void throwIfUnread() const {
+        if (getRemainingBytes() != 0) {
+            throwCorrupt();
+        }
+    }
+
+    uint64_t readCount(size_t itemSize) {
+        const uint64_t count = read<uint64_t>();
+        if (count > getRemainingBytes() / itemSize) {
+            throwCorrupt();
+        }
+
+        return count;
+    }
+
     template <typename T>
     T read() {
         T value {};
@@ -178,8 +211,8 @@ private:
     }
 
     void readBytes(void* destination, size_t size) {
-        if (_offset + size > _bytes.size()) {
-            throw FatalException("Truncated encoded map");
+        if (size > getRemainingBytes()) {
+            throwCorrupt();
         }
 
         memcpy(destination, _bytes.data() + _offset, size);
@@ -187,8 +220,8 @@ private:
     }
 
     std::span<const std::byte> readPayload(size_t size) {
-        if (_offset + size > _bytes.size()) {
-            throw FatalException("Truncated encoded map");
+        if (size > getRemainingBytes()) {
+            throwCorrupt();
         }
 
         const std::span<const std::byte> payload = _bytes.subspan(_offset, size);
@@ -210,7 +243,7 @@ private:
                 return read<types::Double::Primitive>();
             break;
             case CellTag::Bool:
-                return read<types::Bool::Primitive>();
+                return readBool();
             break;
             case CellTag::NodeID:
                 return read<NodeID>();
@@ -261,7 +294,18 @@ private:
             break;
         }
 
-        throw FatalException("Unknown type tag in encoded map");
+        throwCorrupt();
+    }
+
+    types::Bool::Primitive readBool() {
+        static_assert(sizeof(types::Bool::Primitive) == sizeof(uint8_t));
+
+        const uint8_t byte = read<uint8_t>();
+        if (byte > 1) {
+            throwCorrupt();
+        }
+
+        return types::Bool::Primitive {byte == 1};
     }
 
     types::String::Primitive decodeString() {
@@ -275,7 +319,7 @@ private:
     }
 
     types::Embedding::Primitive decodeEmbedding() {
-        const uint64_t count = read<uint64_t>();
+        const uint64_t count = readCount(sizeof(float));
         const std::span<const std::byte> payload = readPayload(count * sizeof(float));
 
         MapContainer::EmbeddingBuffer& embeddings = _container.getEmbeddings();
@@ -284,7 +328,7 @@ private:
     }
 
     PathView decodePath() {
-        const uint64_t count = read<uint64_t>();
+        const uint64_t count = readCount(sizeof(uint64_t));
         const std::span<const std::byte> payload = readPayload(count * sizeof(uint64_t));
 
         MapContainer::PathBuffer& paths = _container.getPaths();
@@ -339,7 +383,7 @@ EncodedMap& EncodedMap::operator=(EncodedMap&& other) noexcept {
 
 MapView EncodedMap::decodeInto(MapContainer& container) const {
     MapDecoder decoder(_bytes, container);
-    return decoder.decodeMap();
+    return decoder.decode();
 }
 
 bool db::operator==(const EncodedMap& lhs, const EncodedMap& rhs) {
