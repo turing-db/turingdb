@@ -17,6 +17,7 @@ target_link_libraries(turing_db_ir_common_s
         MLIRFuncDialect
         MLIRSideEffectInterfaces
         turing_db_ir_storagedialect_s
+        turing_db_procedures_s
 
     PUBLIC
         turing_db_query_common_s)

@@ -356,8 +356,8 @@ def CallProcedure : TuringOp<"call_procedure", [AttrSizedOperandSegments, Declar
     then one per column carried past the call:
 
       %id, %label = db.call_procedure("db.labels", {}, {}) yields ["id", "label"]
-                      : () -> (!db.column<none>, !db.column<none>)
-      db.output(%id, %label) : !db.column<none>, !db.column<none>
+                      : () -> (!db.column<!storage.label_id>, !db.column<!storage.string>)
+      db.output(%id, %label) : !db.column<!storage.label_id>, !db.column<!storage.string>
 
     `yields` names the return values the query asked
     for, one per leading result and in result order. A procedure's other return
@@ -365,8 +365,9 @@ def CallProcedure : TuringOp<"call_procedure", [AttrSizedOperandSegments, Declar
     procedure does not return, or a result count that disagrees with `yields` and
     the carry set, is rejected.
 
-    The result value types come from the procedure's declared return types, so they
-    are left typed none here and resolved during lowering.
+    Each yielded result carries the element type the procedure declares for that
+    return value, a nullable one where the procedure declares it nullable. Lowering
+    rejects a call whose result type differs.
 
     An argument-less call is a source: the procedure produces rows on its own and is
     driven until it declares itself finished, so it lowers to an nl.procedure_init

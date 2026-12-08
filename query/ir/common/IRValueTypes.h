@@ -17,6 +17,8 @@ enum class GraphImportFormat : uint64_t;
 
 namespace db {
 
+struct NamedProcedureType;
+
 // Map a stored property value type to the MLIR element type baked into the nullable value
 // chunk a property read carries. The element only has to round-trip back to this value type
 // during translation, so each kind takes a distinct builtin.
@@ -39,5 +41,9 @@ bool namesImportedPropertyTypes(mlir::storage::GraphImportFormat format, mlir::D
 // type its own elements carry, falling back to the type-erased !storage.any when they share
 // none, and any other source keeps its own element, its cells being the elements themselves
 mlir::Type unwoundElementType(mlir::MLIRContext* context, mlir::Type sourceElement);
+
+// The element type of the column a procedure's @param returnValue is read as: a nullable
+// of its declared type where the procedure declared it nullable
+mlir::Type procedureReturnElementType(mlir::OpBuilder& builder, const NamedProcedureType& returnValue);
 
 }

@@ -38,6 +38,7 @@ target_link_libraries(turing_db_ir_codegen_s
   turing_common_s
   turing_db_frontend_cypher_s
   turing_db_ast_s
+  turing_db_procedures_s
   turing_db_import_common_s
   turing_db_io_fs_s
   turing_vector_s

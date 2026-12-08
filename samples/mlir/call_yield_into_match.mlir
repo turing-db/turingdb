@@ -12,9 +12,9 @@ func.func @main() {
     db.yield %11#2, %11#0, %11#1 : !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>
   }
   %1 = db.constant(2 : i64)
-  %2:5 = db.call_procedure("gnn.neighbourhoodSample", {%0#0, %1}, {%0#2, %0#3, %0#1, %0#0}) yields ["tgt"] : (!db.column<!storage.node_id>, !db.column<i64>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
-  %3 = db.eq %2#3, %2#0 : (!db.column<!storage.node_id>, !db.column<none>) -> !db.column<!storage.bool>
-  %4:5 = db.filter(%3, {%2#1, %2#2, %2#3, %2#4, %2#0}) : (!db.column<!storage.bool>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<none>) -> (!db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<none>)
+  %2:5 = db.call_procedure("gnn.neighbourhoodSample", {%0#0, %1}, {%0#2, %0#3, %0#1, %0#0}) yields ["tgt"] : (!db.column<!storage.node_id>, !db.column<i64>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  %3 = db.eq %2#3, %2#0 : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
+  %4:5 = db.filter(%3, {%2#1, %2#2, %2#3, %2#4, %2#0}) : (!db.column<!storage.bool>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
   db.output(%4#3, %4#1) names ["n", "t"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>
   return
 }

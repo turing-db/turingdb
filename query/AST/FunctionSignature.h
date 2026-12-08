@@ -9,6 +9,8 @@
 
 namespace db {
 
+class Procedure;
+
 class FunctionReturnType {
 public:
     FunctionReturnType(EvaluatedType type)
@@ -78,7 +80,9 @@ public:
 
     bool isAggregate() const { return _isAggregate; }
 
-    bool isProcedure() const { return _isProcedure; }
+    bool isProcedure() const { return _procedure != nullptr; }
+
+    const Procedure* getProcedure() const { return _procedure; }
 
     // Whether the list this returns holds the values of its own argument, so a caller
     // reading an element back knows the type it has - collect, and nothing else today.
@@ -122,7 +126,7 @@ public:
 
     void setIsAggregate(bool aggregate) { _isAggregate = aggregate; }
 
-    void setIsProcedure(bool procedure) { _isProcedure = procedure; }
+    void setProcedure(const Procedure* procedure) { _procedure = procedure; }
 
     void setCollectsItsArgument(bool collects) { _collectsItsArgument = collects; }
 
@@ -141,9 +145,9 @@ private:
     ArgumentTypes _argumentTypes;
     std::vector<FunctionReturnType> _returnTypes;
     ListShape _returnedListShape;
+    const Procedure* _procedure {nullptr};
     size_t _requiredArgCount {0};
     bool _isAggregate {false};
-    bool _isProcedure {false};
     bool _collectsItsArgument {false};
     bool _unifiesItsArguments {false};
     bool _returnsItsArgumentShape {false};

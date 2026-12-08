@@ -18,14 +18,6 @@ def Column : TuringType<"Column", "column"> {
 
     let parameters = (ins "::mlir::Type":$type);
     let assemblyFormat = "`<` $type`>`";
-
-    // Add default constructor with unspecified type
-    // FIXME: Remove this
-    let extraClassDeclaration = [{
-        static ColumnType get(::mlir::MLIRContext* ctx) {
-            return get(ctx, ::mlir::NoneType::get(ctx));
-        }
-    }];
 }
 
 // Helper macro to define a strictly typed column
