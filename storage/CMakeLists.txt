@@ -42,6 +42,7 @@ set(storage_sources
         metadata/Duration.cpp
         metadata/EdgeBranchingCache.cpp
         metadata/EdgeTypeMap.cpp
+        metadata/PropertyType.cpp
         metadata/PropertyTypeMap.cpp
         metadata/LabelMap.cpp
         metadata/LabelSetMap.cpp

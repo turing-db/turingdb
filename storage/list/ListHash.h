@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <span>
 
 #include "CellView.h"
 #include "ListView.h"
@@ -16,5 +17,8 @@ size_t hashCell(CellView element);
 
 /// Hashes a number by its value, so an integer and a double that compare equal hash alike
 size_t hashNumber(double value);
+
+/// Hashes an embedding float by float, so two embeddings @ref EmbeddingEqual holds equal hash alike
+size_t hashEmbedding(std::span<const float> embedding);
 
 }

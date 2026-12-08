@@ -509,6 +509,7 @@ std::optional<bool> db::equalOrUnknown(const CellView lhs, const CellView rhs) {
     const bool bothMaps = lhsTag == CellTag::MapView && rhsTag == CellTag::MapView;
     const bool bothLists = lhsTag == CellTag::ListView && rhsTag == CellTag::ListView;
     const bool bothNumbers = isNumberTag(lhsTag) && isNumberTag(rhsTag);
+    const bool bothEmbeddings = lhsTag == CellTag::Embedding && rhsTag == CellTag::Embedding;
 
     if (holdsNull) {
         return std::nullopt;
@@ -518,6 +519,9 @@ std::optional<bool> db::equalOrUnknown(const CellView lhs, const CellView rhs) {
         return equalOrUnknown(valueOf<ListView>(lhs), valueOf<ListView>(rhs));
     } else if (bothNumbers) {
         return taggedComparisonOrder(lhs, rhs) == std::partial_ordering::equivalent;
+    } else if (bothEmbeddings) {
+        return EmbeddingIEEEEqual {}(valueOf<types::Embedding::Primitive>(lhs),
+                                     valueOf<types::Embedding::Primitive>(rhs));
     }
 
     return valuesEqual(lhs, rhs);

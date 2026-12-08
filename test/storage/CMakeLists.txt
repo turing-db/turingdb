@@ -26,6 +26,8 @@ add_turing_test(test_storage_point_distance PointDistanceTest.cpp)
 add_turing_test(test_storage_point_distance_symmetry PointDistanceSymmetryTest.cpp)
 add_turing_test(test_storage_mappropertycontainer MapPropertyContainerTest.cpp)
 add_turing_test(test_storage_property_hash_index_numeric_key PropertyHashIndexNumericKeyTest.cpp)
+add_turing_test(test_storage_property_hash_index_embedding_nan PropertyHashIndexEmbeddingNaNTest.cpp)
+add_turing_test(test_storage_property_hash_index_double_nan PropertyHashIndexDoubleNaNTest.cpp)
 
 # LocalMemory::clear() is the server's after-every-request reset: it must reclaim every
 # buffer a query writes into.
@@ -37,6 +39,7 @@ add_turing_test(test_storage_map_value_equality MapValueEqualityTest.cpp)
 add_turing_test(test_storage_map_entry_lookup MapEntryLookupTest.cpp)
 add_turing_test(test_storage_map_embedding_equality MapEmbeddingEqualityTest.cpp)
 add_turing_test(test_storage_nested_embedding_equality NestedEmbeddingEqualityTest.cpp)
+add_turing_test(test_storage_embedding_nan_equivalence EmbeddingNaNEquivalenceTest.cpp)
 add_turing_test(test_storage_map_property_comparator MapPropertyComparatorTest.cpp)
 add_turing_test(test_storage_map_double_comparator MapDoubleComparatorTest.cpp)
 add_turing_test(test_storage_labelset LabelSetTest.cpp)

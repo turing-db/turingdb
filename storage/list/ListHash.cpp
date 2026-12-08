@@ -1,6 +1,8 @@
 #include "ListHash.h"
 
 #include <math.h>
+#include <stdint.h>
+#include <bit>
 #include <functional>
 #include <limits>
 
@@ -34,6 +36,23 @@ size_t db::hashNumber(double value) {
     }
 
     return combine(static_cast<size_t>(CellTag::Double), hashValue(value));
+}
+
+size_t db::hashEmbedding(std::span<const float> embedding) {
+    size_t hash = embedding.size();
+
+    for (const float value : embedding) {
+        float normalized = value;
+        if (value == 0.0f) {
+            normalized = 0.0f;
+        } else if (std::isnan(value)) {
+            normalized = std::numeric_limits<float>::quiet_NaN();
+        }
+
+        hash = combine(hash, std::bit_cast<uint32_t>(normalized));
+    }
+
+    return hash;
 }
 
 size_t db::hashCell(CellView element) {
@@ -83,13 +102,8 @@ size_t db::hashCell(CellView element) {
         case CellTag::ValueType:
             return combine(seed, hashValue(element.getAs<ValueType>()));
         break;
-        case CellTag::Embedding: {
-            size_t hash = seed;
-            for (const float value : element.getAs<types::Embedding::Primitive>()) {
-                hash = combine(hash, hashValue(value));
-            }
-            return hash;
-        }
+        case CellTag::Embedding:
+            return combine(seed, hashEmbedding(element.getAs<types::Embedding::Primitive>()));
         break;
         case CellTag::ListView:
             return combine(seed, hashList(element.getAs<ListView>()));

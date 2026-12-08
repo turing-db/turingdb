@@ -31,84 +31,6 @@ size_t hashValue(const T& value) {
     return std::hash<T> {}(value);
 }
 
-size_t hashMapValue(MapEntryView entry) {
-    const CellTag tag = entry.getValue().getTag();
-    const size_t seed = static_cast<size_t>(tag);
-
-    switch (tag) {
-        case CellTag::Int:
-            return hashNumber(static_cast<double>(entry.getValue().getAs<types::Int64::Primitive>()));
-        break;
-        case CellTag::UInt:
-            return hashNumber(static_cast<double>(entry.getValue().getAs<types::UInt64::Primitive>()));
-        break;
-        case CellTag::Double:
-            return hashNumber(entry.getValue().getAs<types::Double::Primitive>());
-        break;
-        case CellTag::Bool:
-            return combine(seed, hashValue(entry.getValue().getAs<types::Bool::Primitive>()));
-        break;
-        case CellTag::String:
-            return combine(seed, hashValue(entry.getValue().getAs<types::String::Primitive>()));
-        break;
-        case CellTag::NodeID:
-            return combine(seed, hashValue(entry.getValue().getAs<NodeID>().getValue()));
-        break;
-        case CellTag::EdgeID:
-            return combine(seed, hashValue(entry.getValue().getAs<EdgeID>().getValue()));
-        break;
-        case CellTag::DateTime:
-            return combine(seed, hashValue(entry.getValue().getAs<types::DateTime::Primitive>()));
-        break;
-        case CellTag::Duration:
-            return combine(seed, hashValue(entry.getValue().getAs<types::Duration::Primitive>()));
-        break;
-        case CellTag::Point:
-            return combine(seed, hashValue(entry.getValue().getAs<types::Point::Primitive>()));
-        break;
-        case CellTag::LabelID:
-            return combine(seed, hashValue(entry.getValue().getAs<LabelID>().getValue()));
-        break;
-        case CellTag::EdgeTypeID:
-            return combine(seed, hashValue(entry.getValue().getAs<EdgeTypeID>().getValue()));
-        break;
-        case CellTag::PropertyTypeID:
-            return combine(seed, hashValue(entry.getValue().getAs<PropertyTypeID>().getValue()));
-        break;
-        case CellTag::ValueType:
-            return combine(seed, hashValue(entry.getValue().getAs<ValueType>()));
-        break;
-        case CellTag::Embedding: {
-            size_t hash = seed;
-            for (const float value : entry.getValue().getAs<types::Embedding::Primitive>()) {
-                hash = combine(hash, hashValue(value));
-            }
-            return hash;
-        }
-        break;
-        case CellTag::ListView:
-            return combine(seed, hashList(entry.getValue().getAs<ListView>()));
-        break;
-        case CellTag::MapView:
-            return combine(seed, hashMap(entry.getValue().getAs<MapView>()));
-        break;
-        case CellTag::Path: {
-            size_t hash = seed;
-            for (const uint64_t id : entry.getValue().getAs<PathView>().getIDs()) {
-                hash = combine(hash, hashValue(id));
-            }
-            return hash;
-        }
-        break;
-        case CellTag::Null:
-        case CellTag::INVALID:
-            return seed;
-        break;
-    }
-
-    return seed;
-}
-
 bool sameMapValue(MapEntryView lhs, MapEntryView rhs) {
     const CellTag tag = lhs.getValue().getTag();
     if (tag != rhs.getValue().getTag()) {
@@ -192,7 +114,7 @@ size_t db::hashMap(MapView map) {
 
     for (const MapEntryView entry : map) {
         hash = combine(hash, hashValue(entry.getKey()));
-        hash = combine(hash, hashMapValue(entry));
+        hash = combine(hash, hashCell(entry.getValue()));
     }
 
     return hash;
