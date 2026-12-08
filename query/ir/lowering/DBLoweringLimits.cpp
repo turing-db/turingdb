@@ -101,7 +101,8 @@ bool accumulatesThenEmits(mlir::Operation* operation) {
                      mlir::db::GroupAggregate,
                      mlir::db::Collect,
                      mlir::db::UnwindCollect,
-                     mlir::db::ShortestPath>(operation);
+                     mlir::db::ShortestPath,
+                     mlir::db::AllRows>(operation);
 }
 
 // Hands on the rows its regions yield: the body of a CALL, the branches of a WHEN

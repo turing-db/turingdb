@@ -255,6 +255,69 @@ def RemoveDuplicates : TuringOp<"remove_duplicates", [AttrSizedOperandSegments, 
 }
 
 /**
+* AllRows
+*/
+// NOT Pure: it is where the rows wait, so it is never merged with another or dropped as
+// unread.
+def AllRows : TuringOp<"all_rows", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
+  let summary = "Take in every row in flight, then hand them all on as one step";
+  let description = [{
+    The barrier between a write clause and the clauses around it. A pipeline breaker: it
+    hands no row on until the dataflow feeding it has run to its end, and then hands all
+    of them on at once. Ahead of a write, every read of the clauses before it is done for
+    every row before the write is made for any. Behind a write, a later clause reads the
+    write of every row:
+
+      %n1, %v1 = db.all_rows(%n, %v) : (!db.column<!storage.node_id>, !db.column<i64>) -> (!db.column<!storage.node_id>, !db.column<i64>)
+      db.set_node_property(%n1, "v", %v1) : ...
+
+    The columns pass through unchanged in count, type and row order. Codegen emits one
+    ahead of and behind every write clause and every CALL or WHEN that can write; the
+    remove_unobserved_barriers pass drops the ones no read can tell from their absence.
+  }];
+
+  let arguments = (ins Variadic<Column>:$columns);
+  let results   = (outs Variadic<Column>:$results);
+
+  let assemblyFormat = [{
+    `(` $columns `)` attr-dict `:` functional-type($columns, $results)
+  }];
+
+  let hasVerifier = 1;
+}
+
+/**
+* EachRow
+*/
+// NOT Pure: it sets the step of everything behind it.
+def EachRow : TuringOp<"each_row", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
+  let summary = "Hand the rows in flight on one at a time";
+  let description = [{
+    The ops behind it run once per row, each row after the one before, so a read made for
+    a row sees what the ops wrote for the rows before it. That is how a write clause
+    applies its rows in turn, and how a body that carries its rows runs once per row:
+
+      %e1, %hit1 = db.each_row(%e, %hit) : (!db.column<!storage.node_id>, !db.column<i64>) -> (!db.column<!storage.node_id>, !db.column<i64>)
+      %health = db.get_node_properties(%e1, "health") : ...
+      db.set_node_property(%e1, "health", %less) : ...
+
+    The columns pass through unchanged in count, type and row order. Codegen emits one
+    ahead of every write clause and every body that carries its rows; the
+    remove_unobserved_barriers pass drops it where no read behind it can observe a write
+    made for another row, and the rows then go through in batches.
+  }];
+
+  let arguments = (ins Variadic<Column>:$columns);
+  let results   = (outs Variadic<Column>:$results);
+
+  let assemblyFormat = [{
+    `(` $columns `)` attr-dict `:` functional-type($columns, $results)
+  }];
+
+  let hasVerifier = 1;
+}
+
+/**
 * DistinctSet
 */
 // NOT Pure: two seen-sets must never be CSE'd into one, and this op has no operands to

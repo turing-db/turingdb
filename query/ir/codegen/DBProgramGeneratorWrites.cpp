@@ -155,8 +155,43 @@ void DBProgramGenerator::rebindGroupedWrittenEntity(const VarDecl* decl,
     }
 }
 
+template <typename StepOp>
+void DBProgramGenerator::setTheStepOfTheRowsInFlight() {
+    CarrySet carrySet;
+    collectCarrySet(carrySet);
+
+    if (carrySet._columns.empty()) {
+        return;
+    }
+
+    llvm::SmallVector<mlir::Type> columnTypes;
+    for (const mlir::Value column : carrySet._columns) {
+        columnTypes.push_back(column.getType());
+    }
+
+    StepOp stepOp = _opBuilder.create<StepOp>(_opBuilder.getUnknownLoc(), columnTypes, carrySet._columns);
+
+    rebindCarrySet(stepOp.getResults(), /*firstColumn=*/0, carrySet);
+}
+
+void DBProgramGenerator::holdAllRowsInFlight() {
+    setTheStepOfTheRowsInFlight<mlir::db::AllRows>();
+}
+
+void DBProgramGenerator::handRowsOnOneAtATime() {
+    setTheStepOfTheRowsInFlight<mlir::db::EachRow>();
+}
+
 void DBProgramGenerator::generateUpdates(std::span<Stmt* const> stmts) {
     for (const Stmt* stmt : stmts) {
+        if (stmt->getKind() == Stmt::Kind::CALL_SUBQUERY) {
+            generateCallSubquery(static_cast<const CallSubqueryStmt*>(stmt));
+            continue;
+        }
+
+        holdAllRowsInFlight();
+        handRowsOnOneAtATime();
+
         switch (stmt->getKind()) {
             case Stmt::Kind::MERGE:
                 generateMergeStmt(static_cast<const MergeStmt*>(stmt));
@@ -178,15 +213,13 @@ void DBProgramGenerator::generateUpdates(std::span<Stmt* const> stmts) {
                 generateDeleteStmt(static_cast<const DeleteStmt*>(stmt));
             break;
 
-            case Stmt::Kind::CALL_SUBQUERY:
-                generateCallSubquery(static_cast<const CallSubqueryStmt*>(stmt));
-            break;
-
             default:
                 throw TuringException(fmt::format("Unsupported update statement of kind {}",
                                                   static_cast<int>(stmt->getKind())));
             break;
         }
+
+        holdAllRowsInFlight();
     }
 }
 

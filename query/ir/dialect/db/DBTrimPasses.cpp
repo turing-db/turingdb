@@ -81,9 +81,12 @@ void keepOneOf(llvm::SmallBitVector& keep, size_t begin, size_t end) {
 }
 
 // A sort orders by its keys and a grouping op groups by them whether or not anything reads
-// them; a group aggregate still has to reduce something and a collect to gather something.
+// them; a group aggregate still has to reduce something, a collect to gather something and
+// an op that sets the step of the rows to hold them.
 void keepRequiredColumns(Operation* op, llvm::SmallBitVector& keep) {
-    if (Sort sort = dyn_cast<Sort>(op)) {
+    if (isa<AllRows, EachRow>(op)) {
+        keepOneOf(keep, 0, keep.size());
+    } else if (Sort sort = dyn_cast<Sort>(op)) {
         for (const int64_t keyColumn : sort.getKeyColumns()) {
             keep.set(static_cast<unsigned>(keyColumn));
         }

@@ -744,12 +744,23 @@ def RowDrain : NLOp<"row_drain", [Pure]> {
 
     Its first step must find every row already collected, so place it after the loop
     nests that collect, in the block holding the nl.row_buffer.
+
+    `whole` yields every row in one step, whatever the chunk size: the step a db.all_rows
+    hands on.
+
+      %rows = nl.row_drain(%state) whole : !nl.iter<!nl.chunk<!storage.node_id>>
   }];
 
-  let arguments = (ins NLRowStateHandle:$state);
+  let arguments = (ins NLRowStateHandle:$state, UnitAttr:$whole);
   let results   = (outs NLIterator:$result);
 
-  let assemblyFormat = "`(` $state `)` attr-dict `:` qualified(type($result))";
+  let assemblyFormat = "`(` $state `)` (`whole` $whole^)? attr-dict `:` qualified(type($result))";
+
+  let builders = [
+    OpBuilder<(ins "::mlir::Type":$result, "::mlir::Value":$state), [{
+      build($_builder, $_state, result, state, ::mlir::UnitAttr());
+    }]>
+  ];
 }
 
 #endif // TURINGDB_NL_ROW_OPS

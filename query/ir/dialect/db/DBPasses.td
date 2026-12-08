@@ -252,6 +252,11 @@ def HoistRepeatedRegionInvariantOps : Pass<"hoist_repeated_region_invariant_ops"
     let dependentDialects = ["mlir::db::DB"];
 }
 
+def RemoveUnobservedBarriers : Pass<"remove_unobserved_barriers"> {
+    let summary = "Drop the db.all_rows ahead of a write no read of its stream can observe, and the one that takes in a step already held whole";
+    let dependentDialects = ["mlir::db::DB"];
+}
+
 def TrimUnreadColumns : Pass<"trim_unread_columns"> {
     let summary = "Drop the columns no later op reads from hops, filters, cuts, sorts, products, grouping ops, calls, CASEs, optional matches and the ops over the elements of a list, and the values computed per row that nothing reads";
     let dependentDialects = ["mlir::db::DB"];

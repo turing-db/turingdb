@@ -1062,6 +1062,17 @@ private:
     template <typename CutOp>
     CutOp createCut(const Expr* countExpr, std::string_view clauseName, mlir::ValueRange columns);
 
+    // The plain form of a write: a query answers as if each clause ran one row at a time, a
+    // body once per incoming row, and a clause after every row of the one before. So every
+    // update statement stands between two db.all_rows, and behind a db.each_row when it is
+    // a write clause or a body that carries its rows. The remove_unobserved_barriers pass
+    // drops the ones no read can tell from their absence.
+    void holdAllRowsInFlight();
+    void handRowsOnOneAtATime();
+
+    template <typename StepOp>
+    void setTheStepOfTheRowsInFlight();
+
     // Rebind them to an op's results, so later ops read what it produced. firstResult is
     // where its pass-through results start - zero for an op that only takes them (a
     // filter), past its own results for one that adds some (a call).

@@ -587,6 +587,7 @@ void NLTranslator::translateRowLoop(const IteratorConfig& config,
 
     NLRowLoopData* loopData = _program->allocFunctionData<NLRowLoopData>(state);
     loopData->setLimit(limit);
+    loopData->setYieldsEveryRowAtOnce(config._wholeRows);
 
     for (size_t columnIndex = 0; columnIndex < bufferCount; columnIndex++) {
         const mlir::Value loopVariable = loopBody.getArgument(static_cast<unsigned>(columnIndex));

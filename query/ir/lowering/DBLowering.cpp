@@ -465,6 +465,10 @@ void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
         lowerDistinctSet(distinctSet);
     } else if (mlir::db::Materialize materialize = mlir::dyn_cast<mlir::db::Materialize>(operation)) {
         lowerMaterialize(materialize);
+    } else if (mlir::db::AllRows allRows = mlir::dyn_cast<mlir::db::AllRows>(operation)) {
+        lowerAllRows(allRows);
+    } else if (mlir::db::EachRow eachRow = mlir::dyn_cast<mlir::db::EachRow>(operation)) {
+        lowerEachRow(eachRow);
     } else if (mlir::db::ScanMaterialized scan = mlir::dyn_cast<mlir::db::ScanMaterialized>(operation)) {
         lowerScanMaterialized(scan);
     } else if (mlir::db::OptionalMatch optionalMatch = mlir::dyn_cast<mlir::db::OptionalMatch>(operation)) {

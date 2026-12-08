@@ -332,6 +332,15 @@ void NLExecutor::runRowLoop(NLExecutionContext* context, NLFunctionData* data) {
     };
 
     NLStepBudget budget(limit, chunkSize);
+
+    if (loopData->yieldsEveryRowAtOnce()) {
+        if (totalRows > 0 && !budget.isSpent()) {
+            runIteration(0, totalRows);
+        }
+
+        return;
+    }
+
     for (size_t offset = 0; offset < totalRows && !budget.isSpent();) {
         const size_t stepRows = std::min(budget.nextStepRows(), totalRows - offset);
 
