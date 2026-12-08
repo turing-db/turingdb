@@ -68,3 +68,6 @@ add_turing_test(test_query_ir_conditional_row_order_across_chunks ConditionalRow
 
 # A WHEN branch that writes and returns nothing opens no source when no row takes it.
 add_turing_test(test_query_ir_conditional_untaken_writing_branch ConditionalUntakenWritingBranchTest.cpp)
+
+# A LIMIT behind a WHEN that carries its rows bounds the scan feeding it, in a CALL and in an OPTIONAL CALL.
+add_turing_test(test_query_ir_conditional_limit_over_scan ConditionalLimitOverScanTest.cpp)
