@@ -839,7 +839,7 @@ void DBLowering::lowerSubqueryExpression(SubqueryOp subquery) {
         answer = result.getResult();
     }
 
-    _valueMap[subquery.getResult()] = answer;
+    _valueMap[subquery.getResult()] = inputChunks.empty() ? rowAsConstant(answer) : answer;
 }
 
 mlir::Type DBLowering::columnType(mlir::Value column) {

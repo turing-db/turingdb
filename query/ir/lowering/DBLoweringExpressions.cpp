@@ -220,10 +220,7 @@ void DBLowering::lowerBroadcastConstant(mlir::db::BroadcastConstant broadcast) {
 }
 
 void DBLowering::lowerRowConstant(mlir::db::RowConstant rowConstant) {
-    const mlir::Value row = mapValue(rowConstant.getRow());
-
-    _builder.setInsertionPointAfterValue(row);
-    _valueMap[rowConstant.getResult()] = _builder.create<nl::RowConstant>(_builder.getUnknownLoc(), row).getResult();
+    _valueMap[rowConstant.getResult()] = rowAsConstant(mapValue(rowConstant.getRow()));
 }
 
 void DBLowering::lowerToNullable(mlir::db::ToNullable toNullable) {

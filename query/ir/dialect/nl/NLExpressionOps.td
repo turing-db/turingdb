@@ -75,6 +75,9 @@ def RowConstant : NLOp<"row_constant", [Pure, ConstantResult, SameOperandsAndRes
         ...
       }
 
+      A subquery or a pattern comprehension handed no row answers for the single empty
+      row, and its answer is read the same way.
+
       No row of any other step may reach the operand.
   }];
 

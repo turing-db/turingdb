@@ -106,7 +106,7 @@ void DBLowering::lowerPatternComprehension(mlir::db::PatternComprehension compre
     setInsertionInto(stepBlock);
     nl::RowListsResult lists = _builder.create<nl::RowListsResult>(loc, resultType, state, cardinality);
 
-    _valueMap[comprehension.getResult()] = lists.getResult();
+    _valueMap[comprehension.getResult()] = inputChunks.empty() ? rowAsConstant(lists.getResult()) : lists.getResult();
 }
 
 mlir::Value DBLowering::rowListsValueChunk(mlir::Value valueChunk, mlir::Value rows) {

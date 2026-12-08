@@ -1040,6 +1040,10 @@ private:
     // of its own to walk.
     mlir::Value rowAlignedChunk(mlir::Value chunk, mlir::Value cardinality);
 
+    // The single row @param row holds, read as the constant it is, standing for every row
+    // of whichever step reads it
+    mlir::Value rowAsConstant(mlir::Value row);
+
     mlir::Value nullableValueChunk(mlir::Value chunk);
 
     // A number held in type-erased cells - a range or slice bound, a percentile - is read as

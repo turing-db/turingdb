@@ -160,13 +160,17 @@ void DBLowering::lowerOnceOverConstants(mlir::Operation& operation) {
             continue;
         }
 
-        _builder.setInsertionPointAfterValue(row);
+        const mlir::Value constant = rowAsConstant(row);
+        _valueMap[result] = constant;
 
-        nl::RowConstant constant = _builder.create<nl::RowConstant>(_builder.getUnknownLoc(), row);
-        _valueMap[result] = constant.getResult();
-
-        moveAheadOfLoops(constant.getOperation());
+        moveAheadOfLoops(constant.getDefiningOp());
     }
+}
+
+mlir::Value DBLowering::rowAsConstant(mlir::Value row) {
+    _builder.setInsertionPointAfterValue(row);
+
+    return _builder.create<nl::RowConstant>(_builder.getUnknownLoc(), row).getResult();
 }
 
 void DBLowering::moveAheadOfLoops(mlir::Operation* computation) {
