@@ -268,10 +268,11 @@ private:
     fs::FilePageReader& _reader;
 };
 
-class ListPropertyContainerLoader {
+template <CollectionSupportedType T>
+class CollectionPropertyContainerLoader {
 public:
-    explicit ListPropertyContainerLoader(fs::FilePageReader& reader);
-    ~ListPropertyContainerLoader();
+    explicit CollectionPropertyContainerLoader(fs::FilePageReader& reader);
+    ~CollectionPropertyContainerLoader();
 
     [[nodiscard]] DumpResult<std::unique_ptr<PropertyContainer>> load();
 
@@ -279,15 +280,7 @@ private:
     fs::FilePageReader& _reader;
 };
 
-class MapPropertyContainerLoader {
-public:
-    explicit MapPropertyContainerLoader(fs::FilePageReader& reader);
-    ~MapPropertyContainerLoader();
-
-    [[nodiscard]] DumpResult<std::unique_ptr<PropertyContainer>> load();
-
-private:
-    fs::FilePageReader& _reader;
-};
+using ListPropertyContainerLoader = CollectionPropertyContainerLoader<types::List>;
+using MapPropertyContainerLoader = CollectionPropertyContainerLoader<types::Map>;
 
 }

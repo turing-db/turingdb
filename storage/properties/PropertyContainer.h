@@ -28,8 +28,9 @@ class TrivialPropertyContainerLoader;
 
 class StringPropertyContainerLoader;
 class EmbeddingPropertyContainerLoader;
-class ListPropertyContainerLoader;
-class MapPropertyContainerLoader;
+
+template <CollectionSupportedType T>
+class CollectionPropertyContainerLoader;
 
 class PropertyContainer {
 public:
@@ -496,7 +497,7 @@ public:
     void sort() override;
 
 private:
-    friend ListPropertyContainerLoader;
+    friend CollectionPropertyContainerLoader<types::List>;
     friend DataPartMerger;
 
     ListContainer _values;
@@ -591,7 +592,7 @@ public:
     void sort() override;
 
 private:
-    friend MapPropertyContainerLoader;
+    friend CollectionPropertyContainerLoader<types::Map>;
     friend DataPartMerger;
 
     MapContainer _values;

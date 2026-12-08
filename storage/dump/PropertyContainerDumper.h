@@ -291,26 +291,19 @@ private:
     fs::FilePageWriter& _writer;
 };
 
-class ListPropertyContainerDumper {
+template <CollectionSupportedType T>
+class CollectionPropertyContainerDumper {
 public:
-    explicit ListPropertyContainerDumper(fs::FilePageWriter& writer);
-    ~ListPropertyContainerDumper();
+    explicit CollectionPropertyContainerDumper(fs::FilePageWriter& writer);
+    ~CollectionPropertyContainerDumper();
 
-    [[nodiscard]] DumpResult<void> dump(const TypedPropertyContainer<types::List>& props);
+    [[nodiscard]] DumpResult<void> dump(const TypedPropertyContainer<T>& props);
 
 private:
     fs::FilePageWriter& _writer;
 };
 
-class MapPropertyContainerDumper {
-public:
-    explicit MapPropertyContainerDumper(fs::FilePageWriter& writer);
-    ~MapPropertyContainerDumper();
-
-    [[nodiscard]] DumpResult<void> dump(const TypedPropertyContainer<types::Map>& props);
-
-private:
-    fs::FilePageWriter& _writer;
-};
+using ListPropertyContainerDumper = CollectionPropertyContainerDumper<types::List>;
+using MapPropertyContainerDumper = CollectionPropertyContainerDumper<types::Map>;
 
 }

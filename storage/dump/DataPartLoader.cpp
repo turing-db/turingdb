@@ -234,6 +234,26 @@ DumpResult<WeakArc<DataPart>> DataPartLoader::load(DataPartID partID,
             return {};
         };
 
+        const auto storeCollectionContainer = [&]<CollectionSupportedType T>(PropertyManager& manager) -> DumpResult<void> {
+            CollectionPropertyContainerLoader<T> loader(reader.value());
+
+            auto props = loader.load();
+            if (!props) {
+                return props.get_unexpected();
+            }
+
+            auto* container = props.value().release();
+            manager._containers.emplace(pt->_id, static_cast<PropertyContainer*>(container));
+
+            if constexpr (std::is_same_v<T, types::List>) {
+                manager._lists.emplace(pt->_id, static_cast<PropertyContainer*>(container));
+            } else {
+                manager._maps.emplace(pt->_id, static_cast<PropertyContainer*>(container));
+            }
+
+            return {};
+        };
+
         switch (pt->_valueType) {
             case ValueType::UInt64: {
                 if (auto res = storeTrivialContainer.operator()<types::UInt64>(manager); !res) {
@@ -279,16 +299,9 @@ DumpResult<WeakArc<DataPart>> DataPartLoader::load(DataPartID partID,
                 break;
             }
             case ValueType::List: {
-                ListPropertyContainerLoader loader(reader.value());
-
-                auto props = loader.load();
-                if (!props) {
-                    return props.get_unexpected();
+                if (auto res = storeCollectionContainer.operator()<types::List>(manager); !res) {
+                    return res.get_unexpected();
                 }
-
-                auto* container = props.value().release();
-                manager._containers.emplace(pt->_id, static_cast<PropertyContainer*>(container));
-                manager._lists.emplace(pt->_id, static_cast<PropertyContainer*>(container));
                 break;
             }
             case ValueType::DateTime: {
@@ -310,16 +323,9 @@ DumpResult<WeakArc<DataPart>> DataPartLoader::load(DataPartID partID,
                 break;
             }
             case ValueType::Map: {
-                MapPropertyContainerLoader loader(reader.value());
-
-                auto props = loader.load();
-                if (!props) {
-                    return props.get_unexpected();
+                if (auto res = storeCollectionContainer.operator()<types::Map>(manager); !res) {
+                    return res.get_unexpected();
                 }
-
-                auto* container = props.value().release();
-                manager._containers.emplace(pt->_id, static_cast<PropertyContainer*>(container));
-                manager._maps.emplace(pt->_id, static_cast<PropertyContainer*>(container));
                 break;
             }
             case ValueType::Invalid:

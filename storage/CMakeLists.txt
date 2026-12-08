@@ -183,11 +183,9 @@ set(storage_sources
         dump/StringIndexerDumper.cpp
         dump/StringIndexerLoader.cpp
         dump/EmbeddingPropertyContainerDumper.cpp
-        dump/ListPropertyContainerDumper.cpp
-        dump/MapPropertyContainerDumper.cpp
+        dump/CollectionPropertyContainerDumper.cpp
         dump/EmbeddingPropertyContainerLoader.cpp
-        dump/ListPropertyContainerLoader.cpp
-        dump/MapPropertyContainerLoader.cpp
+        dump/CollectionPropertyContainerLoader.cpp
         dump/CommitJournalDumper.cpp
         dump/CommitJournalLoader.cpp
         dump/CommitMetaDataDumper.cpp

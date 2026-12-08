@@ -7,20 +7,24 @@
 #include "GraphDumpHelper.h"
 
 #include "CorruptEncodingException.h"
+#include "list/EncodedList.h"
 #include "map/EncodedMap.h"
 
 using namespace db;
 
-MapPropertyContainerLoader::MapPropertyContainerLoader(fs::FilePageReader& reader)
+template <CollectionSupportedType T>
+CollectionPropertyContainerLoader<T>::CollectionPropertyContainerLoader(fs::FilePageReader& reader)
     : _reader(reader)
 {
 }
 
-MapPropertyContainerLoader::~MapPropertyContainerLoader() {
+template <CollectionSupportedType T>
+CollectionPropertyContainerLoader<T>::~CollectionPropertyContainerLoader() {
 }
 
-DumpResult<std::unique_ptr<PropertyContainer>> MapPropertyContainerLoader::load() {
-    Profile profile("MapPropertyContainerLoader::load");
+template <CollectionSupportedType T>
+DumpResult<std::unique_ptr<PropertyContainer>> CollectionPropertyContainerLoader<T>::load() {
+    Profile profile("CollectionPropertyContainerLoader::load");
 
     _reader.nextPage();
 
@@ -46,11 +50,11 @@ DumpResult<std::unique_ptr<PropertyContainer>> MapPropertyContainerLoader::load(
     const uint64_t nullCount = it.get<uint64_t>();
     const uint64_t nullPageCount = it.get<uint64_t>();
 
-    if (valueType != ValueType::Map) {
+    if (valueType != T::_valueType) {
         return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
     }
 
-    std::unique_ptr<TypedPropertyContainer<types::Map>> container = std::make_unique<TypedPropertyContainer<types::Map>>();
+    std::unique_ptr<TypedPropertyContainer<T>> container = std::make_unique<TypedPropertyContainer<T>>();
 
     if (auto res = GraphDumpHelper::loadPages(_reader, idPageCount, propCount, container->_ids, DumpErrorType::COULD_NOT_READ_PROPS); !res) {
         return res.get_unexpected();
@@ -62,7 +66,7 @@ DumpResult<std::unique_ptr<PropertyContainer>> MapPropertyContainerLoader::load(
         return res.get_unexpected();
     }
 
-    MapContainer& values = container->_values;
+    auto& values = container->_values;
     size_t recordOffset = 0;
 
     for (size_t i = 0; i < propCount; i++) {
@@ -78,7 +82,7 @@ DumpResult<std::unique_ptr<PropertyContainer>> MapPropertyContainerLoader::load(
             return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
         }
 
-        const EncodedMap encoded(std::span<const std::byte> {stream.data() + recordOffset, length});
+        const typename T::OwningPrimitive encoded(std::span<const std::byte> {stream.data() + recordOffset, length});
 
         try {
             values.append(encoded.decodeInto(values));
@@ -115,3 +119,6 @@ DumpResult<std::unique_ptr<PropertyContainer>> MapPropertyContainerLoader::load(
 
     return {std::unique_ptr<PropertyContainer> {container.release()}};
 }
+
+template class db::CollectionPropertyContainerLoader<types::List>;
+template class db::CollectionPropertyContainerLoader<types::Map>;
