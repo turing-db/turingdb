@@ -624,6 +624,7 @@ void runFromTheEndSet(NLExecutionContext* context,
     explorator.setTargets(loopData->getTargets());
     const bool distinctEnds = loopData->isDistinctEnds();
     explorator.setDistinctEnds(distinctEnds);
+    explorator.setMemos(loopData->getMemos());
 
     if (context->getWriteBuffer()) {
         const PendingAdjacency& pendingAdjacency = context->getPendingAdjacency();
@@ -705,6 +706,7 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
     const bool distinctEnds = loopData->isDistinctEnds();
     explorator.setDistinctEnds(distinctEnds);
     explorator.setDistinctSeeds(loopData->hasDistinctSeeds());
+    explorator.setMemos(loopData->getMemos());
 
     const CommitWriteBuffer* writeBuffer = context->getWriteBuffer();
     if (writeBuffer) {

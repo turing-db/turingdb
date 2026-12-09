@@ -87,6 +87,10 @@ void ReversedPathExplorator::setDistinctEnds(bool distinct) {
     _explorator.setDistinctEnds(distinct);
 }
 
+void ReversedPathExplorator::setMemos(PathExplorator::Memos* memos) {
+    _explorator.setMemos(memos);
+}
+
 void ReversedPathExplorator::setTargetIndex(const PathTargetIndex* index) {
     _explorator.setTargetIndex(index);
 }

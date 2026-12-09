@@ -17,6 +17,7 @@
 #include "columns/ColumnVector.h"
 #include "iterators/PathDistanceIndex.h"
 #include "iterators/PathExplorationDir.h"
+#include "iterators/PathExplorator.h"
 #include "iterators/PathTargetIndex.h"
 #include "list/ListBuffer.h"
 #include "list/ListView.h"
@@ -197,6 +198,8 @@ public:
     void setDistinctSeeds() { _distinctSeeds = true; }
     bool hasDistinctSeeds() const { return _distinctSeeds; }
 
+    PathExplorator::Memos* getMemos() { return &_memos; }
+
 private:
     ColumnVector<PathRef>* _paths {nullptr};
     PathTrie* _trie {nullptr};
@@ -215,6 +218,7 @@ private:
     PathTargetIndex _targetIndex;
     bool _distinctEnds {false};
     bool _distinctSeeds {false};
+    PathExplorator::Memos _memos;
 };
 
 // The list a path handle expands to; the interpreter-side counterpart of the MLIR

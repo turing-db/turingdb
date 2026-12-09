@@ -51,6 +51,7 @@ public:
     void setIndices(ColumnVector<size_t>* indices) { _indices = indices; }
     void setTargets(ColumnNodeIDs* targets) { _targets = targets; }
     void setDistinctEnds(bool distinct);
+    void setMemos(PathExplorator::Memos* memos);
     void setTargetIndex(const PathTargetIndex* index);
     void setPendingAdjacency(const PendingAdjacency* adjacency, size_t edgeIDBound);
 

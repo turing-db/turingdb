@@ -703,7 +703,7 @@ void PathExplorator::fill(size_t maxCount) {
     }
 
     _replaysWalks = !_distinctSeeds && std::ranges::none_of(_steps, &Step::readsSeedRow);
-    _walks.clear();
+    _memos->_walks.clear();
     _walkInChunk = false;
 
     resizeOutputs(maxCount);
@@ -737,8 +737,8 @@ void PathExplorator::fill(size_t maxCount) {
 
 void PathExplorator::startSeed(size_t row) {
     if (_prunes) {
-        _emittedEnds.clear();
-        _expansions.clear();
+        _memos->_emittedEnds.clear();
+        _memos->_expansions.clear();
     }
 
     _seedRow = row;
@@ -766,7 +766,7 @@ void PathExplorator::startSeed(size_t row) {
         }
     }
 
-    if (_minHops == 0 && isEnd(row, seed) && (!_prunes || _emittedEnds.insert(seed.getValue()))) {
+    if (_minHops == 0 && isEnd(row, seed) && (!_prunes || _memos->_emittedEnds.insert(seed.getValue()))) {
         emit(row, seed, PathTrie::ROOT);
     }
 
@@ -803,7 +803,7 @@ void PathExplorator::step() {
         entry = _trie->append(_arena, _pathEntries.back(), edge, node, depth);
     }
 
-    if (emits && (!_prunes || _emittedEnds.insert(node.getValue()))) {
+    if (emits && (!_prunes || _memos->_emittedEnds.insert(node.getValue()))) {
         emit(_seedRow, node, entry);
         if (_paths) {
             _pinned = _trie->getArenaSize(_arena);
@@ -815,7 +815,7 @@ void PathExplorator::step() {
     }
 
     if (_remembersExpansions) {
-        const DependencyList* remembered = _expansions.find(expansionKey(node, _maxHops - depth));
+        const DependencyList* remembered = _memos->_expansions.find(expansionKey(node, _maxHops - depth));
 
         if (remembered && remembered->_count == 0) {
             return;
@@ -865,7 +865,7 @@ void PathExplorator::popFrame() {
         if (taint >= depth) {
             const std::span<const Dependency> dependencies(_dependencies.data() + frame._dependencyBegin,
                                                            _dependencies.size() - frame._dependencyBegin);
-            _expansions.remember(expansionKey(frame._node, frame._budget), dependencies);
+            _memos->_expansions.remember(expansionKey(frame._node, frame._budget), dependencies);
         }
 
         if (!_frames.empty()) {
@@ -1066,7 +1066,7 @@ bool PathExplorator::holdsDependencies(const DependencyList& dependencies, EdgeI
 }
 
 const PathExplorator::DependencyList* PathExplorator::findReusableExpansion(NodeID node, uint64_t depth, EdgeID arrival) const {
-    const DependencyList* dependencies = _expansions.find(expansionKey(node, _maxHops - depth));
+    const DependencyList* dependencies = _memos->_expansions.find(expansionKey(node, _maxHops - depth));
     if (!dependencies || !holdsDependencies(*dependencies, arrival)) {
         return nullptr;
     }
@@ -1085,7 +1085,7 @@ void PathExplorator::dependOnBlockedEdge(EdgeID edge, NodeID node, uint64_t dept
     }
 
     const bool emitsThere = depth >= _minHops && endsRepetition(depth) && isEnd(_seedRow, node);
-    const bool emitted = !emitsThere || _emittedEnds.contains(node.getValue());
+    const bool emitted = !emitsThere || _memos->_emittedEnds.contains(node.getValue());
     const bool expandsThere = depth < _maxHops;
     const DependencyList* covering = emitted && expandsThere ? findReusableExpansion(node, depth, edge) : nullptr;
 
@@ -1132,12 +1132,12 @@ void PathExplorator::rememberWalk() {
     }
 
     const NodeID seed = (*_input)[_seedRow];
-    _walks.remember(seed.getValue(), walkEndOf(_seedRow), _walkBegin, _written - _walkBegin);
+    _memos->_walks.remember(seed.getValue(), walkEndOf(_seedRow), _walkBegin, _written - _walkBegin);
 }
 
 bool PathExplorator::replayWalk(size_t seedRow, size_t maxCount) {
     const NodeID seed = (*_input)[seedRow];
-    const WalkMemo::Slot* walk = _walks.find(seed.getValue(), walkEndOf(seedRow));
+    const WalkMemo::Slot* walk = _memos->_walks.find(seed.getValue(), walkEndOf(seedRow));
     if (!walk || walk->_count > maxCount - _written) {
         return false;
     }

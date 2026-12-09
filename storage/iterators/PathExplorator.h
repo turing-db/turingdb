@@ -48,6 +48,9 @@ public:
                    uint64_t maxHops);
     ~PathExplorator();
 
+    PathExplorator(const PathExplorator&) = delete;
+    PathExplorator& operator=(const PathExplorator&) = delete;
+
     // The labels of a node, wherever it lives: a data part, or this change's buffer
     LabelSetHandle labelSetOf(NodeID node) const;
 
@@ -80,28 +83,7 @@ public:
     // How many edge records the walk has examined since the last reset
     size_t getCandidateCheckCount() const { return _candidateChecks; }
 
-private:
     static constexpr size_t MAX_DEPENDENCIES = 4;
-
-    struct Step : PathStep {
-        std::vector<uint64_t> _edgeTypeWords;
-
-        bool readsRepetition() const { return _hopFilter && _hopFilter->readsRepetition(); }
-        bool readsSeedRow() const { return _hopFilter && _hopFilter->readsSeedRow(); }
-    };
-
-    // The candidates of one node on the path, a range of the candidate stacks. The held edges
-    // its subtree's ends depend on start at _dependencyBegin on the dependency stack; _taint is
-    // the shallowest path position of the ones folded away past MAX_DEPENDENCIES
-    struct Frame {
-        size_t _candidateBegin {0};
-        size_t _candidateEnd {0};
-        size_t _next {0};
-        NodeID _node;
-        uint64_t _budget {0};
-        size_t _dependencyBegin {0};
-        size_t _taint {NO_TAINT};
-    };
 
     // An edge held at _position on the path that a subtree's ends depend on
     struct Dependency {
@@ -175,6 +157,38 @@ private:
         size_t _used {0};
 
         void grow();
+    };
+
+    // The hash tables of a walk, emptied in constant time between seeds and chunks. The loop
+    // running a walk over many chunks lends the explorator of each chunk the same ones, so
+    // they are allocated once for the query.
+    struct Memos {
+        KeySet _emittedEnds;
+        ExpansionMemo _expansions;
+        WalkMemo _walks;
+    };
+
+    void setMemos(Memos* memos) { _memos = memos; }
+
+private:
+    struct Step : PathStep {
+        std::vector<uint64_t> _edgeTypeWords;
+
+        bool readsRepetition() const { return _hopFilter && _hopFilter->readsRepetition(); }
+        bool readsSeedRow() const { return _hopFilter && _hopFilter->readsSeedRow(); }
+    };
+
+    // The candidates of one node on the path, a range of the candidate stacks. The held edges
+    // its subtree's ends depend on start at _dependencyBegin on the dependency stack; _taint is
+    // the shallowest path position of the ones folded away past MAX_DEPENDENCIES
+    struct Frame {
+        size_t _candidateBegin {0};
+        size_t _candidateEnd {0};
+        size_t _next {0};
+        NodeID _node;
+        uint64_t _budget {0};
+        size_t _dependencyBegin {0};
+        size_t _taint {NO_TAINT};
     };
 
     // The position of every edge on a path long enough to saturate the signature, one probe
@@ -312,8 +326,6 @@ private:
     bool _remembersExpansions {false};
     uint64_t _expansionSpan {0};
     bool _keysDepth {false};
-    KeySet _emittedEnds;
-    ExpansionMemo _expansions;
 
     // Off when no seed comes twice, or when a hop filter reads the seed's row, which the
     // walk memo does not key
@@ -321,8 +333,10 @@ private:
     // Set while the current walk started in the chunk being filled, at row _walkBegin of it
     bool _walkInChunk {false};
     size_t _walkBegin {0};
-    WalkMemo _walks;
     std::vector<Dependency> _dependencies;
+
+    Memos _ownMemos;
+    Memos* _memos {&_ownMemos};
 
     size_t _seedCursor {0};
     size_t _written {0};
