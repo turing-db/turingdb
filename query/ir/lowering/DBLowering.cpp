@@ -208,6 +208,8 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
 
     foldBroadcastsIntoOutputs(nlFunction);
 
+    eraseUnreadLayouts(nlFunction);
+
     // Run MLIR verifier on the nlFunction
     if (mlir::failed(mlir::verify(nlFunction))) {
         throw IRException("DBLowering produced an invalid nl function");
@@ -229,6 +231,8 @@ void DBLowering::lowerOperation(mlir::Operation& operation) {
         lowerOverReachingRows(operation);
     } else if (computesOnceOverConstants(operation)) {
         lowerOnceOverConstants(operation);
+    } else if (computesLazilyOverConstants(operation)) {
+        lowerLazilyOverConstants(operation);
     } else if (raisesOverConstants(operation)) {
         lowerOverReachingRows(operation);
     } else if (readsConstantsAsRows(operation)) {
@@ -957,19 +961,19 @@ void DBLowering::lowerBinaryOp(mlir::Operation& op, BinaryResultKind kind) {
 
 void DBLowering::lowerIn(mlir::db::InOp in) {
     const mlir::Value valueChunk = mapValue(in.getLhs());
-    const mlir::Value listChunk = mapValue(in.getRhs());
+    const mlir::Value list = laidOutConstant(mapValue(in.getRhs()));
 
     const bool looksUpRows = !yieldsConstantColumn(valueChunk, _constantColumns);
-    const bool holdsOneList = isListChunk(listChunk.getType()) && yieldsConstantColumn(listChunk, _constantColumns);
+    const bool holdsOneList = list && isListChunk(list.getType());
 
     if (!looksUpRows || !holdsOneList) {
         lowerBinaryOp<nl::In>(*in.getOperation(), BinaryResultKind::Membership);
         return;
     }
 
-    const mlir::Value table = buildMembershipTable(listChunk);
+    const mlir::Value table = buildMembershipTable(list);
 
-    const mlir::Type resultElement = binaryResultElement(BinaryResultKind::Membership, valueChunk.getType(), listChunk.getType());
+    const mlir::Type resultElement = binaryResultElement(BinaryResultKind::Membership, valueChunk.getType(), list.getType());
     const nl::ChunkType resultType = nl::ChunkType::get(_builder.getContext(), resultElement);
 
     setInsertionForBinaryOp(valueChunk, table);
@@ -981,7 +985,13 @@ void DBLowering::lowerIn(mlir::db::InOp in) {
 mlir::Value DBLowering::buildMembershipTable(mlir::Value listChunk) {
     mlir::Operation* const definition = listChunk.getDefiningOp();
 
-    if (definition) {
+    if (nl::LazyFill listFill = mlir::dyn_cast_or_null<nl::LazyFill>(definition)) {
+        nl::LazyFill tableFill = openLazyFill({listChunk}, listFill.getRows(), 1);
+        nl::MembershipTable table = _builder.create<nl::MembershipTable>(_builder.getUnknownLoc(), listChunk);
+        closeLazyFill(tableFill, {table.getTable()});
+
+        return tableFill.getResult(0);
+    } else if (definition) {
         _builder.setInsertionPointAfter(definition);
     } else {
         _builder.setInsertionPointToStart(ownerBlock(listChunk));

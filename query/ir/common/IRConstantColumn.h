@@ -12,7 +12,7 @@ class Value;
 namespace mlir::OpTrait {
 
 // An op such that const arguments => const results, as long as it cannot raise: one that
-// may is computed over the rows reaching it, which need not be any
+// may is computed in the first step a row reaches it, and no row need reach it
 template <typename ConcreteType>
 class ConstantThroughOperands
     : public TraitBase<ConcreteType, ConstantThroughOperands> {};

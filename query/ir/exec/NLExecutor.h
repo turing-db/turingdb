@@ -150,6 +150,13 @@ public:
     // Drive the pairs of a cross product, running the body once per chunk of them.
     static void runCrossProductLoop(NLExecutionContext* context, NLFunctionData* data);
 
+    // Empty a lazy slot; runs each time its block runs
+    static void runLazySlot(NLExecutionContext* context, NLFunctionData* data);
+
+    // Run a lazy fill's region in the first step of the slot's run its rows chunk holds a row
+    // in, and keep each row it yields as the constant it is
+    static void runLazyFill(NLExecutionContext* context, NLFunctionData* data);
+
     // Reset a limit counter to its budget; runs each time its block runs.
     static void runLimitInit(NLExecutionContext* context, NLFunctionData* data);
     static void runLimitRemaining(NLExecutionContext* context, NLFunctionData* data);

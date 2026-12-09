@@ -17,6 +17,7 @@
 #include "NLFunctionData.h"
 #include "NLLimitState.h"
 #include "NLColumnFunctions.h"
+#include "NLProgramExpressions.h"
 
 namespace db {
 
@@ -682,6 +683,68 @@ private:
     std::vector<NLCopiedColumn> _columns;
     std::vector<NLGatherFunction> _gathers;
     NLStmtContainer _stmts;
+};
+
+// Whether the nl.lazy_fill naming a slot has computed its values in this run of the slot's
+// block
+class NLLazyState {
+public:
+    bool isFilled() const { return _filled; }
+    void reset() { _filled = false; }
+    void fill() { _filled = true; }
+
+private:
+    bool _filled {false};
+};
+
+// nl.lazy_slot data: empties a slot each time its block runs
+class NLLazySlotData : public NLFunctionData {
+public:
+    NLLazySlotData(NLLazyState* state);
+
+    NLLazyState* getState() const { return _state; }
+
+private:
+    NLLazyState* _state {nullptr};
+};
+
+// One value an nl.lazy_fill keeps: the row its region yields, the constant column it is kept
+// in, and the read copying the one into the other
+class NLLazyValue {
+public:
+    NLLazyValue(const Column* row, Column* constant, NLUnaryFn read);
+
+    const Column* getRow() const { return _row; }
+    Column* getConstant() const { return _constant; }
+    NLUnaryFn getRead() const { return _read; }
+
+private:
+    const Column* _row {nullptr};
+    Column* _constant {nullptr};
+    NLUnaryFn _read {nullptr};
+};
+
+// nl.lazy_fill data: the slot, the chunk whose rows say whether a row reaches the op, the
+// statements of its region and the values they compute
+class NLLazyFillData : public NLFunctionData {
+public:
+    NLLazyFillData(NLLazyState* state, const Column* rows);
+    ~NLLazyFillData() override;
+
+    NLLazyState* getState() const { return _state; }
+    const Column* getRows() const { return _rows; }
+
+    NLStmtContainer* getStmts() { return &_stmts; }
+    const NLStmtContainer* getStmts() const { return &_stmts; }
+
+    const std::vector<NLLazyValue>& getValues() const { return _values; }
+    void addValue(const NLLazyValue& value) { _values.push_back(value); }
+
+private:
+    NLLazyState* _state {nullptr};
+    const Column* _rows {nullptr};
+    NLStmtContainer _stmts;
+    std::vector<NLLazyValue> _values;
 };
 
 }

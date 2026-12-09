@@ -331,6 +331,53 @@ void NLTranslator::translateRowConstant(nl::RowConstant rowConstant, NLStmtConta
     body->emplaceStmt(&NLExecutor::runUnary, data);
 }
 
+void NLTranslator::translateLazySlot(nl::LazySlot slot, NLStmtContainer* body) {
+    NLLazyState* state = _program->allocLazyState();
+    _lazyStates[slot.getState()] = state;
+
+    NLLazySlotData* data = _program->allocFunctionData<NLLazySlotData>(state);
+    body->emplaceStmt(&NLExecutor::runLazySlot, data);
+}
+
+void NLTranslator::translateLazyFill(nl::LazyFill fill, NLStmtContainer* body) {
+    const auto stateIt = _lazyStates.find(fill.getState());
+    if (stateIt == _lazyStates.end()) {
+        throw IRException("lazy slot handle must be produced by an nl.lazy_slot");
+    }
+
+    NLLazyFillData* data = _program->allocFunctionData<NLLazyFillData>(stateIt->second, getColumn(fill.getRows()));
+
+    mlir::Block& region = fill.getBody().front();
+
+    ColumnVector<uint64_t>* row = _memory->alloc<ColumnVector<uint64_t>>();
+    row->getRaw().assign(1, 0);
+    _valueSlots[region.getArgument(0)] = row;
+
+    translateBlock(region, data->getStmts());
+
+    nl::LazyYield yield = mlir::cast<nl::LazyYield>(region.back());
+    for (const auto [kept, yielded] : llvm::zip_equal(fill.getResults(), yield.getValues())) {
+        const mlir::Type yieldedType = yielded.getType();
+
+        if (mlir::isa<nl::MembershipTableType>(yieldedType)) {
+            NLMembershipTable* const table = _membershipTables.at(yielded);
+            _membershipTables[kept] = table;
+        } else if (isUntypedNullChunkType(yieldedType)) {
+            _valueSlots[kept] = _memory->alloc<ColumnConst<PropertyNull>>();
+        } else {
+            const Column* yieldedRow = getColumn(yielded);
+
+            Column* constant = nullptr;
+            const NLUnaryFn read = selectRowConstantForChunkType(yieldedType, yieldedRow, constant);
+            _valueSlots[kept] = constant;
+
+            data->addValue(NLLazyValue(yieldedRow, constant, read));
+        }
+    }
+
+    body->emplaceStmt(&NLExecutor::runLazyFill, data);
+}
+
 void NLTranslator::translateNot(nl::Not notOp, NLStmtContainer* body) {
     const mlir::Value operandValue = notOp.getOperand();
     const Column* operand = getColumn(operandValue);

@@ -312,6 +312,7 @@ private:
 
     llvm::DenseMap<mlir::Value, NLNodeSetState*> _nodeSetStates;
     llvm::DenseMap<mlir::Value, NLMembershipTable*> _membershipTables;
+    llvm::DenseMap<mlir::Value, NLLazyState*> _lazyStates;
     llvm::DenseMap<mlir::Value, NLShortestPathState*> _shortestPathStates;
 
     // nl.optional_buffer handle SSA value -> the runtime accumulator it produces, so
@@ -903,6 +904,8 @@ private:
     NLNodeSetState* nodeSetStateFor(mlir::Value handle) const;
 
     void translateMembershipTable(mlir::nl::MembershipTable table, NLStmtContainer* body);
+    void translateLazySlot(mlir::nl::LazySlot slot, NLStmtContainer* body);
+    void translateLazyFill(mlir::nl::LazyFill fill, NLStmtContainer* body);
     void translateInTable(mlir::nl::InTable inTable, NLStmtContainer* body);
 
     void translateShortestPathBuffer(mlir::nl::ShortestPathBuffer buffer, NLStmtContainer* body);

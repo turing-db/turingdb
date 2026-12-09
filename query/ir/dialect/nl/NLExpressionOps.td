@@ -378,7 +378,86 @@ def InTable : NLOp<"in_table", [Pure, RowAlignedWithFirstOperand]> {
   let results   = (outs NLChunk:$result);
   let hasVerifier = 1;
 
+  let extraClassDeclaration = [{
+    // The nl.membership_table that built the table, where it stands or kept by an
+    // nl.lazy_fill; null when neither built it
+    MembershipTable getBuiltTable();
+  }];
+
   let assemblyFormat = "$value `,` $table attr-dict `:` qualified(type($value)) `->` qualified(type($result))";
+}
+
+/**
+* LazySlot
+*/
+// NOT Pure: each nl.lazy_slot is a slot of its own, so two must never be CSE'd into one,
+// and emptying it each time its block runs is a side effect, as resetting an nl.count is.
+def LazySlot : NLOp<"lazy_slot", []> {
+  let summary = "Open an empty slot for the values an nl.lazy_fill computes";
+  let description = [{
+    Each run of the block holding it opens the slot empty, so the nl.lazy_fill naming it
+    computes again in the first step of that run a row reaches it. The result type is
+    buildable and omitted.
+
+      %slot = nl.lazy_slot
+  }];
+
+  let results = (outs NLLazyState:$state);
+  let assemblyFormat = "attr-dict";
+}
+
+/**
+* LazyFill
+*/
+// NOT Pure: it fills its slot, and its region may raise, so it runs exactly where it sits.
+// ConstantResult: what it hands back is one value standing for every row of the step.
+def LazyFill : NLOp<"lazy_fill", [ConstantResult]> {
+  let summary = "Compute values over constants in the first step a row reaches, and keep them";
+  let description = [{
+    The region computes over the one row its argument holds and yields one row of each
+    value. In the first step of a run whose rows chunk holds a row, the op runs the region
+    and keeps each row in the slot, read as the constant it is; a membership table is kept
+    as the region built it. Every later step of the run reads the kept values. A step with
+    no row runs nothing and leaves the slot empty, so the region raises only where a row
+    reaches the op, in the first step one does:
+
+      %slot = nl.lazy_slot
+      nl.for %i in %rows {
+        %list = nl.lazy_fill %slot, %i {
+        ^bb0(%row):
+          %from = nl.broadcast_constant %one, %row
+          %to = nl.broadcast_constant %n, %row
+          %range = nl.range %from, %to
+          nl.lazy_yield %range
+        }
+        ...
+      }
+  }];
+
+  // The slot, then a chunk of the step's rows, which says whether a row reaches the op
+  let arguments = (ins NLLazyStateHandle:$state, NLChunk:$rows);
+
+  // One kept value per value the region yields
+  let results = (outs Variadic<AnyTypeOf<[NLChunk, NLMembershipTableHandle]>>:$results);
+
+  // One block, whose one argument is the row it computes over, ending in an nl.lazy_yield
+  let regions = (region SizedRegion<1>:$body);
+
+  let assemblyFormat = [{
+    $state `,` $rows attr-dict `:` qualified(type($rows)) `->` `(` qualified(type($results)) `)` $body
+  }];
+  let hasVerifier = 1;
+}
+
+/**
+* LazyYield
+*/
+def LazyYield : NLOp<"lazy_yield", [Pure, Terminator, HasParent<"LazyFill">]> {
+  let summary = "Name the values an nl.lazy_fill's region computes over its one row";
+
+  let arguments = (ins Variadic<AnyTypeOf<[NLChunk, NLMembershipTableHandle]>>:$values);
+
+  let assemblyFormat = "( $values^ `:` qualified(type($values)) )? attr-dict";
 }
 
 def IndexOf : NLOp<"index_of", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {

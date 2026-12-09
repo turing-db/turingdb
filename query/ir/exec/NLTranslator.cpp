@@ -369,6 +369,10 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             translateMembershipTable(table, body);
         } else if (nl::InTable inTable = mlir::dyn_cast<nl::InTable>(operation)) {
             translateInTable(inTable, body);
+        } else if (nl::LazySlot lazySlot = mlir::dyn_cast<nl::LazySlot>(operation)) {
+            translateLazySlot(lazySlot, body);
+        } else if (nl::LazyFill lazyFill = mlir::dyn_cast<nl::LazyFill>(operation)) {
+            translateLazyFill(lazyFill, body);
         } else if (nl::IndexOf indexOf = mlir::dyn_cast<nl::IndexOf>(operation)) {
             translateBinaryOp<OP_INDEX_OF>(indexOf, body);
         } else if (nl::And andOp = mlir::dyn_cast<nl::And>(operation)) {
@@ -623,7 +627,7 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             translateProcedure(procedureOp, body);
         } else if (nl::Output output = mlir::dyn_cast<nl::Output>(operation)) {
             translateOutput(output, body);
-        } else if (mlir::isa<nl::Yield, nl::ComprehensionYield, nl::ReduceYield, nl::AllReduceYield, nl::UnwindYield, mlir::func::ReturnOp>(operation)) {
+        } else if (mlir::isa<nl::Yield, nl::ComprehensionYield, nl::ReduceYield, nl::AllReduceYield, nl::UnwindYield, nl::LazyYield, mlir::func::ReturnOp>(operation)) {
             // Structural terminators carry no behavior
         } else if (!_systemTranslator->translate(operation, body)) {
             throw IRException(fmt::format("NLTranslator cannot translate operation '{}'",

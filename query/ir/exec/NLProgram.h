@@ -397,6 +397,12 @@ public:
         return _membershipTables.back().get();
     }
 
+    NLLazyState* allocLazyState() {
+        _lazyStates.emplace_back(std::make_unique<NLLazyState>());
+
+        return _lazyStates.back().get();
+    }
+
     template <SupportedType T>
     NLShortestPathState* allocShortestPathState(ValueType valueType, PropertyTypeID propertyType) {
         _shortestPathStates.emplace_back(
@@ -521,6 +527,7 @@ private:
     std::vector<std::unique_ptr<NLGroupDistinctTally>> _groupDistinctTallies;
     std::vector<std::unique_ptr<NLNodeSetState>> _nodeSetStates;
     std::vector<std::unique_ptr<NLMembershipTable>> _membershipTables;
+    std::vector<std::unique_ptr<NLLazyState>> _lazyStates;
     std::vector<std::unique_ptr<NLShortestPathState>> _shortestPathStates;
     std::vector<std::unique_ptr<NLOptionalState>> _optionalStates;
     std::vector<std::unique_ptr<NLExistsState>> _existsStates;

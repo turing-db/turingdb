@@ -293,6 +293,39 @@ private:
     // Lowers @param operation with its constants laid out over the rows reaching it
     void lowerOverReachingRows(mlir::Operation& operation);
 
+    // Whether @param operation reads constants alone, as they are or laid out over the rows
+    // in flight, and may raise on them or reads what an nl.lazy_fill keeps: it is then
+    // computed in the first step of a run a row reaches it, and kept for the rest of the run
+    bool computesLazilyOverConstants(mlir::Operation& operation);
+
+    // Lowers @param operation into an nl.lazy_fill over the rows reaching it, and lays the
+    // values it keeps out over those rows, where the db program reads its results
+    void lowerLazilyOverConstants(mlir::Operation& operation);
+
+    // The constant @param chunk holds for every row: the chunk itself, or the constant an
+    // nl.broadcast_constant lays out over rows. Null for a chunk of rows.
+    mlir::Value laidOutConstant(mlir::Value chunk);
+
+    // The rows an op reading @param chunks is reached by: those a layout among them is laid
+    // out over, or the rows in flight
+    mlir::Value reachingRows(llvm::ArrayRef<mlir::Value> chunks);
+
+    // Opens an nl.lazy_slot ahead of the loops of the block each run of which binds
+    // @param constants anew, and an nl.lazy_fill of @param resultCount values over
+    // @param rows in the block binding them. The builder is left in its region, before a
+    // placeholder yield that closeLazyFill replaces with @param values.
+    mlir::nl::LazyFill openLazyFill(llvm::ArrayRef<mlir::Value> constants, mlir::Value rows, size_t resultCount);
+    void closeLazyFill(mlir::nl::LazyFill fill, llvm::ArrayRef<mlir::Value> values);
+
+    // The block each run of which binds @param constants anew: the deepest block binding one,
+    // the slot's block for a value an nl.lazy_fill keeps. A WHEN's block stands in for the
+    // blocks enclosing it, as it does for a computation over constants.
+    mlir::Block* lazyRunBlock(llvm::ArrayRef<mlir::Value> constants);
+
+    // Erases the nl.broadcast_constant ops nothing reads: the layouts a computation over
+    // constants was lowered through rather than over
+    void eraseUnreadLayouts(mlir::func::FuncOp nlFunction);
+
     // Whether @param operation reads the graph through constants alone where a write
     // lowered before it runs: computed once, ahead of the loops, it would read what the
     // graph held before the write

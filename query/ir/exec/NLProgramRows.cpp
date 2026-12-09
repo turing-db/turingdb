@@ -102,3 +102,24 @@ NLRowLoopData::NLRowLoopData(NLRowState* state)
     : _state(state)
 {
 }
+
+NLLazySlotData::NLLazySlotData(NLLazyState* state)
+    : _state(state)
+{
+}
+
+NLLazyValue::NLLazyValue(const Column* row, Column* constant, NLUnaryFn read)
+    : _row(row),
+    _constant(constant),
+    _read(read)
+{
+}
+
+NLLazyFillData::NLLazyFillData(NLLazyState* state, const Column* rows)
+    : _state(state),
+    _rows(rows)
+{
+}
+
+NLLazyFillData::~NLLazyFillData() {
+}

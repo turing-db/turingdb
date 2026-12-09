@@ -279,7 +279,7 @@ void NLTranslator::translateInTable(nl::InTable inTable, NLStmtContainer* body) 
         throw IRException("membership table handle must be produced by an nl.membership_table");
     }
 
-    nl::MembershipTable table = tableHandle.getDefiningOp<nl::MembershipTable>();
+    nl::MembershipTable table = inTable.getBuiltTable();
     const Column* values = getColumn(inTable.getValue());
     const Column* list = getColumn(table.getList());
 

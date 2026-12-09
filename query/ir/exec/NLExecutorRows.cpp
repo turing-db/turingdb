@@ -99,6 +99,29 @@ void NLExecutor::runAllRowsLoop(NLExecutionContext* context, NLFunctionData* dat
     }
 }
 
+void NLExecutor::runLazySlot(NLExecutionContext* context, NLFunctionData* data) {
+    const NLLazySlotData* slot = static_cast<const NLLazySlotData*>(data);
+    slot->getState()->reset();
+}
+
+void NLExecutor::runLazyFill(NLExecutionContext* context, NLFunctionData* data) {
+    const NLLazyFillData* fill = static_cast<const NLLazyFillData*>(data);
+    NLLazyState* const state = fill->getState();
+
+    const bool reached = fill->getRows()->size() > 0;
+    if (state->isFilled() || !reached) {
+        return;
+    }
+
+    runBody(context, fill->getStmts());
+
+    for (const NLLazyValue& value : fill->getValues()) {
+        value.getRead()(value.getConstant(), value.getRow());
+    }
+
+    state->fill();
+}
+
 void NLExecutor::runLimitInit(NLExecutionContext* context, NLFunctionData* data) {
     const NLLimitInitData* init = static_cast<NLLimitInitData*>(data);
     const Column* boundCount = init->getBoundCount();

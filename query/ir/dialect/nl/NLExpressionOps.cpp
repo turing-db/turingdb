@@ -157,9 +157,46 @@ LogicalResult MembershipTable::verify() {
     return success();
 }
 
+MembershipTable InTable::getBuiltTable() {
+    Value table = getTable();
+
+    if (LazyFill fill = table.getDefiningOp<LazyFill>()) {
+        Region& body = fill.getBody();
+        LazyYield yield = body.empty() || body.front().empty() ? LazyYield() : dyn_cast<LazyYield>(body.front().back());
+        const unsigned resultNumber = cast<OpResult>(table).getResultNumber();
+
+        const bool yieldsTheTable = yield && resultNumber < yield.getValues().size();
+        if (!yieldsTheTable) {
+            return MembershipTable();
+        }
+
+        table = yield.getValues()[resultNumber];
+    }
+
+    return table.getDefiningOp<MembershipTable>();
+}
+
 LogicalResult InTable::verify() {
-    if (!getTable().getDefiningOp<MembershipTable>()) {
+    if (!getBuiltTable()) {
         return emitOpError("requires the table an nl.membership_table builds");
+    }
+
+    return success();
+}
+
+LogicalResult LazyFill::verify() {
+    Block& body = getBody().front();
+
+    const bool takesOneRow = body.getNumArguments() == 1 && isa<ChunkType>(body.getArgument(0).getType());
+    if (!takesOneRow) {
+        return emitOpError("requires a region taking the one row it computes over");
+    }
+
+    LazyYield yield = body.empty() ? LazyYield() : dyn_cast<LazyYield>(body.back());
+    if (!yield) {
+        return emitOpError("requires a region ending in an nl.lazy_yield");
+    } else if (yield.getValues().getTypes() != getResultTypes()) {
+        return emitOpError("requires one result of each type its region yields");
     }
 
     return success();

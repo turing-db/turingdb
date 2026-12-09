@@ -236,6 +236,15 @@ def NLMembershipTable : NLType<"MembershipTable", "membership_table"> {
     }];
 }
 
+def NLLazyState : NLType<"LazyState", "lazy_state"> {
+    let summary = "A lazy value's slot handle";
+    let description = [{
+        Stands for the slot an nl.lazy_fill keeps what its region computed in, from the
+        first step a row reaches it to the end of the run. Produced by nl.lazy_slot, which
+        opens it empty each time its block runs. It is a handle, not a chunk.
+    }];
+}
+
 def NLProcedureState : NLType<"ProcedureState", "procedure_state"> {
     let summary = "A live procedure call handle";
     let description = [{
@@ -479,6 +488,13 @@ def NLMembershipTableHandle : Type<
         CPred<"::llvm::isa<::mlir::nl::MembershipTableType>($_self)">,
         "membership table handle", "::mlir::nl::MembershipTableType">,
     BuildableType<"::mlir::nl::MembershipTableType::get($_builder.getContext())">;
+
+// Constrains an operand to an !nl.lazy_state handle, and carries the recipe that lets
+// nl.lazy_fill omit the handle's type.
+def NLLazyStateHandle : Type<
+        CPred<"::llvm::isa<::mlir::nl::LazyStateType>($_self)">,
+        "lazy state handle", "::mlir::nl::LazyStateType">,
+    BuildableType<"::mlir::nl::LazyStateType::get($_builder.getContext())">;
 
 // Constrains an operand to an !nl.node_set_state handle
 def NLNodeSetStateHandle : Type<
