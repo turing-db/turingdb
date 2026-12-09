@@ -82,13 +82,15 @@ def OptionalCollect : NLOp<"optional_collect", [AttrSizedOperandSegments]> {
 // produces no side effect of its own - the emission happens in the driving
 // nl.for. Mirrors nl.sort: a source op whose loop does the work.
 def OptionalDrain : NLOp<"optional_drain", [Pure]> {
-  let summary = "Create a database iterator over an OPTIONAL MATCH's matched rows, then its missed ones";
+  let summary = "Create a database iterator over an OPTIONAL MATCH's matched and missed rows";
   let description = [{
     The emit phase of an OPTIONAL MATCH. Consumes a filled nl.optional_state and
-    produces an iterator whose steps yield first the rows the pattern matched, as
-    collected, and then one row per input row it missed: the input columns taken
-    from the step's own chunks and the pattern's own columns null - an invalid ID,
-    which reads as null through a property fetch.
+    produces an iterator whose steps yield the rows the pattern matched and one row per
+    input row it missed: the input columns taken from the step's own chunks and the
+    pattern's own columns null - an invalid ID, which reads as null through a property
+    fetch. The rows leave in the order of the input rows they answer for. With
+    `any_order`, the db op's, they leave as collected and then the missed ones, and the
+    accumulator keeps no row tag to order them by.
 
       %rows = nl.optional_drain(%state) : !nl.iter<!nl.chunk<!storage.node_id>, ...>
       nl.for %p, %e, %f in %rows : !nl.iter<...> { ... }
@@ -98,10 +100,10 @@ def OptionalDrain : NLOp<"optional_drain", [Pure]> {
     the accumulator.
   }];
 
-  let arguments = (ins NLOptionalStateHandle:$state);
+  let arguments = (ins NLOptionalStateHandle:$state, UnitAttr:$any_order);
   let results   = (outs NLIterator:$result);
 
-  let assemblyFormat = "`(` $state `)` attr-dict `:` qualified(type($result))";
+  let assemblyFormat = "`(` $state `)` (`any_order` $any_order^)? attr-dict `:` qualified(type($result))";
 }
 
 /**

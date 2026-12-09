@@ -11,7 +11,7 @@ include "StorageTypes.td"
 /**
 * Count
 */
-def Count : TuringOp<"count", [Pure, AggregateOpInterface]> {
+def Count : TuringOp<"count", [Pure, AggregateOpInterface, DeclareOpInterfaceMethods<RowOrderOpInterface, ["forwardsRowOrder"]>]> {
   let summary = "Count the non-null rows of a column as a single-row result";
   let description = [{
     The declarative counterpart of a Cypher RETURN count(x). Consumes the whole
@@ -59,7 +59,7 @@ def Count : TuringOp<"count", [Pure, AggregateOpInterface]> {
 /**
 * CountScanRows
 */
-def CountScanRows : TuringOp<"count_scan_rows", [Pure, AggregateOpInterface]> {
+def CountScanRows : TuringOp<"count_scan_rows", [Pure, AggregateOpInterface, DeclareOpInterfaceMethods<RowOrderOpInterface, ["forwardsRowOrder"]>]> {
   let summary = "Count the rows of whole node scans from the graph's node counts";
 
   let description = [{
@@ -152,7 +152,7 @@ def CountScanRows : TuringOp<"count_scan_rows", [Pure, AggregateOpInterface]> {
 //
 // db.min and db.max share the flag but the frontend never sets it: dropping repeated
 // values cannot move an extremum, so min(DISTINCT x) generates a plain db.min.
-class AggregateOp<string mnemonic> : TuringOp<mnemonic, [Pure, AggregateOpInterface]> {
+class AggregateOp<string mnemonic> : TuringOp<mnemonic, [Pure, AggregateOpInterface, DeclareOpInterfaceMethods<RowOrderOpInterface, ["forwardsRowOrder", "readsRowOrder"]>]> {
   let summary = "Reduce a column of property values to a single-row result";
 
   let arguments = (ins Column:$input, UnitAttr:$distinct);
@@ -180,7 +180,7 @@ def StDevP : AggregateOp<"stdevp">;
 /**
 * GroupAggregate
 */
-def GroupAggregate : TuringOp<"group_aggregate", [Pure, DeclareOpInterfaceMethods<AggregateOpInterface, ["getGroupingKeys"]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>]> {
+def GroupAggregate : TuringOp<"group_aggregate", [Pure, DeclareOpInterfaceMethods<AggregateOpInterface, ["getGroupingKeys"]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>, DeclareOpInterfaceMethods<RowOrderOpInterface, ["readsRowOrder"]>]> {
   let summary = "Group rows by a key tuple and reduce each group to one row";
   let description = [{
     The declarative counterpart of a Cypher aggregating RETURN / WITH with

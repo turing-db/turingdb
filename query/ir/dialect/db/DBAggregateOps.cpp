@@ -5,11 +5,24 @@
 #include "llvm/ADT/STLExtras.h"
 
 #include "StorageEnums.h"
+#include "DBColumnElement.h"
 
 using namespace mlir;
 using namespace mlir::db;
 
 namespace storage = mlir::storage;
+
+namespace {
+
+// A sum of integers or of durations is exact, so it is the same in any order. A sum of doubles
+// rounds at each step, and a column of none may hold doubles.
+bool sumsExactly(Value column) {
+    const Type element = ::db::declaredColumnElement(column);
+
+    return element && isa<IntegerType, storage::DurationType>(element);
+}
+
+}
 
 LogicalResult CountScanRows::verify() {
     if (getLabels().empty()) {
@@ -235,4 +248,96 @@ OperandRange GroupAggregate::getGroupingKeys() {
 
 OperandRange Collect::getGroupingKeys() {
     return getColumns().take_front(getKeyCount());
+}
+
+bool Count::forwardsRowOrder() {
+    return false;
+}
+
+bool CountScanRows::forwardsRowOrder() {
+    return false;
+}
+
+bool Sum::forwardsRowOrder() {
+    return false;
+}
+
+bool Sum::readsRowOrder() {
+    return !sumsExactly(getInput());
+}
+
+bool Min::forwardsRowOrder() {
+    return false;
+}
+
+bool Min::readsRowOrder() {
+    return false;
+}
+
+bool Max::forwardsRowOrder() {
+    return false;
+}
+
+bool Max::readsRowOrder() {
+    return false;
+}
+
+bool Avg::forwardsRowOrder() {
+    return false;
+}
+
+bool Avg::readsRowOrder() {
+    return true;
+}
+
+bool StDev::forwardsRowOrder() {
+    return false;
+}
+
+bool StDev::readsRowOrder() {
+    return true;
+}
+
+bool StDevP::forwardsRowOrder() {
+    return false;
+}
+
+bool StDevP::readsRowOrder() {
+    return true;
+}
+
+bool GroupAggregate::readsRowOrder() {
+    const size_t keyCount = getKeyCount();
+    const ArrayRef<int64_t> kinds = getKinds();
+    const OperandRange columns = getColumns();
+
+    for (size_t aggregate = 0; aggregate < kinds.size(); aggregate++) {
+        const Value input = columns[keyCount + aggregate];
+
+        switch (static_cast<storage::GroupAggregateKind>(kinds[aggregate])) {
+            case storage::GroupAggregateKind::Count:
+            case storage::GroupAggregateKind::CountDistinct:
+            case storage::GroupAggregateKind::CountRows:
+            case storage::GroupAggregateKind::Min:
+            case storage::GroupAggregateKind::Max:
+            break;
+            case storage::GroupAggregateKind::Sum:
+            case storage::GroupAggregateKind::SumDistinct:
+                if (!sumsExactly(input)) {
+                    return true;
+                }
+            break;
+            case storage::GroupAggregateKind::Avg:
+            case storage::GroupAggregateKind::AvgDistinct:
+            case storage::GroupAggregateKind::StDev:
+            case storage::GroupAggregateKind::StDevP:
+            case storage::GroupAggregateKind::StDevDistinct:
+            case storage::GroupAggregateKind::StDevPDistinct:
+            case storage::GroupAggregateKind::First:
+                return true;
+            break;
+        }
+    }
+
+    return false;
 }

@@ -12,4 +12,5 @@ add_turing_test(test_query_ir_optional_match OptionalMatchTest.cpp)
 target_include_directories(test_query_ir_optional_match PRIVATE ${IR_TEST_DIR})
 
 add_ir_tests(test_query_ir_optional_match_row_order OptionalMatchRowOrderTest.cpp)
+add_ir_tests(test_query_ir_optional_match_any_order OptionalMatchAnyOrderTest.cpp)
 add_ir_tests(test_query_ir_optional_call_row_order OptionalCallRowOrderTest.cpp)

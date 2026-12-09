@@ -36,6 +36,18 @@ void extendRowTag(ColumnVector<uint64_t>* tag, size_t rowCount) {
     std::iota(tagRaw.begin() + taggedRows, tagRaw.end(), uint64_t {taggedRows});
 }
 
+// The rows of the input rows nothing matched: their own values in the columns the pattern
+// joined onto, and null in the ones the pattern binds
+void layOutMissedRows(const std::vector<NLOptionalDrainLoopData::DrainColumn>& columns, std::span<const size_t> missed) {
+    for (const NLOptionalDrainLoopData::DrainColumn& column : columns) {
+        if (column._input) {
+            column._gather(column._input, missed, column._output);
+        } else {
+            column._fillNull(column._output, missed.size());
+        }
+    }
+}
+
 }
 
 void NLExecutor::runRowTags(NLExecutionContext* context, NLFunctionData* data) {
@@ -131,7 +143,9 @@ void NLExecutor::runOptionalCollect(NLExecutionContext* context, NLFunctionData*
         state->markMatched(row);
     }
 
-    state->appendTags(tag->getRaw());
+    if (!state->isAnyOrder()) {
+        state->appendTags(tag->getRaw());
+    }
 }
 
 void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionData* data) {
@@ -144,19 +158,42 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
     const NLLimitState* limit = loopData->getLimit();
 
     const std::vector<NLOptionalDrainLoopData::DrainColumn>& columns = loopData->columns();
-
-    // One row per input row nothing matched joins the matched rows in the buffers: its own
-    // values in the columns the pattern joined onto, and null in the ones the pattern binds.
-    // They view the step's own chunks, which stand until the drain is over.
     const std::vector<size_t>& missedRaw = state->missedRows().getRaw();
-    if (!missedRaw.empty()) {
-        for (const NLOptionalDrainLoopData::DrainColumn& column : columns) {
-            if (column._input) {
-                column._gather(column._input, missedRaw, column._output);
-            } else {
-                column._fillNull(column._output, missedRaw.size());
+
+    NLStepBudget budget(limit, chunkSize);
+
+    if (state->isAnyOrder()) {
+        const size_t matchedRows = state->getMatchedRowCount();
+        for (size_t offset = 0; offset < matchedRows && !budget.isSpent();) {
+            const size_t stepRows = std::min(budget.nextStepRows(), matchedRows - offset);
+
+            for (const NLOptionalDrainLoopData::DrainColumn& column : columns) {
+                column._copy(column._buffer, offset, stepRows, column._output);
             }
 
+            runBody(context, loopBody);
+            offset += stepRows;
+        }
+
+        const std::span<const size_t> missed {missedRaw};
+        for (size_t offset = 0; offset < missed.size() && !budget.isSpent();) {
+            const size_t stepRows = std::min(budget.nextStepRows(), missed.size() - offset);
+
+            layOutMissedRows(columns, missed.subspan(offset, stepRows));
+
+            runBody(context, loopBody);
+            offset += stepRows;
+        }
+
+        return;
+    }
+
+    // One row per input row nothing matched joins the matched rows in the buffers. They view
+    // the step's own chunks, which stand until the drain is over.
+    if (!missedRaw.empty()) {
+        layOutMissedRows(columns, missedRaw);
+
+        for (const NLOptionalDrainLoopData::DrainColumn& column : columns) {
             column._append(column._output, column._buffer);
         }
 
@@ -168,7 +205,6 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
     const std::span<const size_t> rowsInInputOrder = state->rowsInInputOrder();
     const size_t totalRows = state->getMatchedRowCount();
 
-    NLStepBudget budget(limit, chunkSize);
     for (size_t offset = 0; offset < totalRows && !budget.isSpent();) {
         const size_t stepRows = std::min(budget.nextStepRows(), totalRows - offset);
 

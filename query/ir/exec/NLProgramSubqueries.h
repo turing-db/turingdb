@@ -58,6 +58,11 @@ public:
     // the drain pays for the sweep once however many chunks it emits.
     const ColumnVector<size_t>& missedRows();
 
+    // No op past the OPTIONAL MATCH reads the order of its rows, so the collect keeps no row
+    // tag and the drain hands the matched rows on before the missed ones
+    void setAnyOrder() { _anyOrder = true; }
+    bool isAnyOrder() const { return _anyOrder; }
+
     // The row tags of the matched rows a collect has just appended to the buffers
     void appendTags(std::span<const uint64_t> tags) { _tagOrder.append(tags); }
 
@@ -85,6 +90,7 @@ private:
 
     NLRowTagOrder _tagOrder;
     std::vector<uint64_t> _missedTags;
+    bool _anyOrder {false};
 };
 
 // nl.optional_buffer data: empties an accumulator and lays the row tag out over this

@@ -699,7 +699,7 @@ void DBProgramGenerator::generateOptionalMatch(std::span<Stmt* const> stmt) {
 
     _opBuilder.setInsertionPointToEnd(outerBlock);
 
-    auto optionalMatch = _opBuilder.create<mlir::db::OptionalMatch>(loc, resultTypes, inputColumns);
+    auto optionalMatch = _opBuilder.create<mlir::db::OptionalMatch>(loc, resultTypes, inputColumns, mlir::UnitAttr());
     optionalMatch.getPattern().takeBody(pattern);
 
     llvm::SmallVector<PublishedColumn> published {yielded};

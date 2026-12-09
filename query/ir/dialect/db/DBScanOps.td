@@ -129,7 +129,7 @@ def ConstScanNodes : TuringOp<"const_scan_nodes", [Pure]> {
 /**
 * FetchNodes
 */
-def FetchNodes : TuringOp<"fetch_nodes", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>]> {
+def FetchNodes : TuringOp<"fetch_nodes", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>, RowOrderOpInterface]> {
   let summary = "Produce for each row the node its ID cell names, dropping the rows naming none";
 
   let description = [{
@@ -203,7 +203,7 @@ def ConstScanEdges : TuringOp<"const_scan_edges", [Pure, DeclareOpInterfaceMetho
 /**
 * FetchEdges
 */
-def FetchEdges : TuringOp<"fetch_edges", [Pure, DeclareOpInterfaceMethods<OpAsmOpInterface, ["getAsmResultNames"]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>]> {
+def FetchEdges : TuringOp<"fetch_edges", [Pure, DeclareOpInterfaceMethods<OpAsmOpInterface, ["getAsmResultNames"]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>, RowOrderOpInterface]> {
   let summary = "Produce for each row the edge its ID cell names, dropping the rows naming none";
 
   let description = [{

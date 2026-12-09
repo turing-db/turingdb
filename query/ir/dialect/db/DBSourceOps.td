@@ -203,7 +203,7 @@ def VectorSearch : TuringOp<"vector_search", [Pure, AttrSizedOperandSegments]> {
 /**
 * Unwind
 */
-def Unwind : TuringOp<"unwind", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>]> {
+def Unwind : TuringOp<"unwind", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>, RowOrderOpInterface]> {
   let summary = "Produce one row per element of a value computed for each input row";
 
   let description = [{
@@ -247,7 +247,7 @@ def Unwind : TuringOp<"unwind", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOp
 /**
 * UnwindRange
 */
-def UnwindRange : TuringOp<"unwind_range", [MayRaise, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ConditionallySpeculatable>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
+def UnwindRange : TuringOp<"unwind_range", [MayRaise, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ConditionallySpeculatable>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>, RowOrderOpInterface]> {
   let summary = "Produce one row per integer a row's range bounds span, without building the list";
 
   let description = [{
@@ -296,7 +296,7 @@ def UnwindRange : TuringOp<"unwind_range", [MayRaise, AttrSizedOperandSegments, 
 /**
 * UnwindComputed
 */
-def UnwindComputed : TuringOp<"unwind_computed", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "collectCarriedColumns"]>]> {
+def UnwindComputed : TuringOp<"unwind_computed", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "collectCarriedColumns"]>, RowOrderOpInterface]> {
   let summary = "Produce one row per element of a value its region computes for each input row";
 
   let description = [{

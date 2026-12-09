@@ -85,6 +85,29 @@ def DistinctValuesOpInterface : OpInterface<"DistinctValuesOpInterface"> {
   ];
 }
 
+def RowOrderOpInterface : OpInterface<"RowOrderOpInterface"> {
+  let cppNamespace = "::mlir::db";
+
+  let description = [{
+    An op stating what it does with the order of the rows it reads. An op without the
+    interface may read that order: a LIMIT keeps the first rows, a collect lists them in turn
+    and an output hands them on as they come.
+  }];
+
+  let methods = [
+    InterfaceMethod<
+      "Whether the rows of the op's results come in an order that follows the order of the rows it reads",
+      "bool", "forwardsRowOrder",
+      (ins), [{}],
+      [{ return true; }]>,
+    InterfaceMethod<
+      "Whether a value the op computes depends on the order of the rows it reads",
+      "bool", "readsRowOrder",
+      (ins), [{}],
+      [{ return false; }]>
+  ];
+}
+
 def AggregateOpInterface : OpInterface<"AggregateOpInterface"> {
   let cppNamespace = "::mlir::db";
 

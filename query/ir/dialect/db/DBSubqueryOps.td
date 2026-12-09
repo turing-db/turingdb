@@ -62,7 +62,7 @@ def PatternComprehension : TuringOp<"pattern_comprehension", [Pure, DeclareOpInt
 /**
 * OptionalMatch
 */
-def OptionalMatch : TuringOp<"optional_match", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet"]>]> {
+def OptionalMatch : TuringOp<"optional_match", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet"]>, RowOrderOpInterface]> {
   let summary = "Match a pattern against the rows in flight, keeping the rows it does not match";
 
   let description = [{
@@ -102,11 +102,15 @@ def OptionalMatch : TuringOp<"optional_match", [Pure, DeclareOpInterfaceMethods<
     variable is, so the padding carries its result rather than the list or path.
     trim_unread_columns drops a variable nothing past the op reads.
 
+    The rows leave in the order of the input rows they answer for. `any_order` says no op
+    past this one reads that order, as a count does not, so they may leave as the pattern
+    matched them and then the rows it missed. The mark_unread_row_order pass sets it.
+
     Reading the graph is deterministic and the op writes nothing, so it is Pure -
     which says nothing about the row count, and this op changes it.
   }];
 
-  let arguments = (ins Variadic<Column>:$input_columns);
+  let arguments = (ins Variadic<Column>:$input_columns, UnitAttr:$any_order);
 
   // One per column the region yields: the input columns as the pattern left
   // them, then the variables the pattern binds.
@@ -116,7 +120,7 @@ def OptionalMatch : TuringOp<"optional_match", [Pure, DeclareOpInterfaceMethods<
   let regions = (region SizedRegion<1>:$pattern);
 
   let assemblyFormat = [{
-    `(` $input_columns `)` $pattern attr-dict `:` functional-type($input_columns, results)
+    `(` $input_columns `)` (`any_order` $any_order^)? $pattern attr-dict `:` functional-type($input_columns, results)
   }];
 
   let hasVerifier = 1;

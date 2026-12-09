@@ -297,6 +297,7 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             IteratorConfig config;
             config._kind = IteratorKind::OptionalDrain;
             config._optionalState = optionalStateFor(optionalDrain.getState());
+            config._anyOrder = optionalDrain.getAnyOrder();
             _iteratorConfigs[optionalDrain.getResult()] = config;
         } else if (nl::RowDrain rowDrain = mlir::dyn_cast<nl::RowDrain>(operation)) {
             IteratorConfig config;

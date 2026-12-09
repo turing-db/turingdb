@@ -85,6 +85,10 @@ void NLTranslator::translateOptionalDrainLoop(const IteratorConfig& config,
         throw IRException("nl.optional_drain loop must bind one variable per collected column");
     }
 
+    if (config._anyOrder) {
+        state->setAnyOrder();
+    }
+
     NLOptionalDrainLoopData* loopData = _program->allocFunctionData<NLOptionalDrainLoopData>(state);
     loopData->setLimit(limit);
 

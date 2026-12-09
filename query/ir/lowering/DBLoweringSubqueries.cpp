@@ -229,7 +229,7 @@ void DBLowering::lowerOptionalMatch(mlir::db::OptionalMatch optionalMatch) {
 
     const nl::IteratorType iteratorType = nl::IteratorType::get(_builder.getContext(), chunkTypes);
     setInsertionInto(stepBlock);
-    nl::OptionalDrain drain = _builder.create<nl::OptionalDrain>(loc, iteratorType, state);
+    nl::OptionalDrain drain = _builder.create<nl::OptionalDrain>(loc, iteratorType, state, optionalMatch.getAnyOrderAttr());
 
     buildLoopForSource(drain.getResult(), optionalMatchOp);
 }
@@ -505,7 +505,7 @@ void DBLowering::lowerOptionalSubquery(mlir::db::CallSubquery call,
     // where it yielded nothing
     const nl::IteratorType iteratorType = nl::IteratorType::get(_builder.getContext(), chunkTypes);
     setInsertionInto(bodyRoot);
-    nl::OptionalDrain drain = _builder.create<nl::OptionalDrain>(loc, iteratorType, state);
+    nl::OptionalDrain drain = _builder.create<nl::OptionalDrain>(loc, iteratorType, state, mlir::UnitAttr());
 
     buildLoopForSource(drain.getResult(), call.getOperation());
 }

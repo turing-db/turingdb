@@ -340,7 +340,8 @@ keeps streaming: nothing reads what it writes.
 `nl.optional_collect` and `nl.optional_drain`: the body's yielded chunks are collected
 against the tag, and the drain pads each input row nothing came back for with null in the
 RETURN columns. It hands the rows on in the order of the input rows, a padded row where its
-input row stands. An OPTIONAL MATCH drains the same way.
+input row stands. An OPTIONAL MATCH drains the same way, unless no op past it reads the order
+of its rows, as a count does not: then its matched rows leave first and the padded ones after.
 
 ## 4. Phases
 

@@ -223,6 +223,11 @@ def FuseExploreDistinctEnds : Pass<"fuse_explore_distinct_ends"> {
     let dependentDialects = ["mlir::db::DB"];
 }
 
+def MarkUnreadRowOrder : Pass<"mark_unread_row_order"> {
+    let summary = "Mark an OPTIONAL MATCH whose row order no op past it reads, as a count does not, so it hands its rows on in any order";
+    let dependentDialects = ["mlir::db::DB"];
+}
+
 def MarkDistinctSeeds : Pass<"mark_distinct_seeds"> {
     let summary = "Mark a path exploration whose seeds no two rows share, as a scan of nodes produces them, so it remembers no walk to replay";
     let dependentDialects = ["mlir::db::DB"];

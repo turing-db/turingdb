@@ -120,6 +120,7 @@ private:
 
         // The accumulator an OptionalDrain iterator drains; null for the other kinds.
         NLOptionalState* _optionalState {nullptr};
+        bool _anyOrder {false};
 
         // The accumulator a RowDrain iterator drains; null for the other kinds.
         NLRowState* _rowState {nullptr};

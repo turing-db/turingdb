@@ -129,7 +129,7 @@ OptionalMatch mlir::db::rebuildOptionalMatch(OptionalMatch optional, llvm::Array
     }
 
     builder.setInsertionPoint(optional);
-    OptionalMatch rebuilt = builder.create<OptionalMatch>(optional.getLoc(), resultTypes, optional.getInputColumns());
+    OptionalMatch rebuilt = builder.create<OptionalMatch>(optional.getLoc(), resultTypes, optional.getInputColumns(), optional.getAnyOrderAttr());
     rebuilt->setAttrs(optional->getAttrDictionary());
     rebuilt.getPattern().takeBody(optional.getPattern());
 

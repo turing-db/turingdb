@@ -157,7 +157,7 @@ def Skip : TuringOp<"skip", [Pure, AttrSizedOperandSegments, KeepsRowsByPosition
 /**
 * Sort
 */
-def Sort : TuringOp<"sort", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "keepsRowsAtMostOnce"]>]> {
+def Sort : TuringOp<"sort", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "keepsRowsAtMostOnce"]>, RowOrderOpInterface]> {
   let summary = "Reorder the rows of a column set by one or more key columns";
   let description = [{
     The declarative counterpart of a Cypher RETURN ... ORDER BY. Takes the whole
@@ -571,7 +571,7 @@ def Conditional : TuringOp<"conditional", [DeclareOpInterfaceMethods<ColumnCarri
   }];
 }
 
-def FilterOp : TuringOp<"filter", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "keepsRowsAtMostOnce"]>]> {
+def FilterOp : TuringOp<"filter", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "keepsRowsAtMostOnce"]>, RowOrderOpInterface]> {
   let summary = "Keep only the rows where the mask is true, filtering carried columns alongside";
 
   let description = [{

@@ -10,7 +10,7 @@ include "DBTypes.td"
 /**
 * CrossProduct
 */
-def CrossProduct : TuringOp<"cross_product", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRowSource", "getYieldedResultOffset"]>]> {
+def CrossProduct : TuringOp<"cross_product", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRowSource", "getYieldedResultOffset"]>, RowOrderOpInterface]> {
   let summary = "Cross every row of one column dataflow with every row of another";
 
   let description = [{
@@ -65,7 +65,7 @@ def CrossProduct : TuringOp<"cross_product", [Pure, DeclareOpInterfaceMethods<Co
 /**
 * HashJoin
 */
-def HashJoin : TuringOp<"hash_join", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRowSource", "getYieldedResultOffset"]>]> {
+def HashJoin : TuringOp<"hash_join", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRowSource", "getYieldedResultOffset"]>, RowOrderOpInterface]> {
   let summary = "Cross two column dataflows, keeping the rows their key columns agree on";
 
   let description = [{

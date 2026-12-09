@@ -95,6 +95,7 @@ add_mlir_library(turing_db_ir_dbdialect_s
   DBRerootPasses.cpp
   DBRowCone.cpp
   DBRowEstimator.cpp
+  DBRowOrderPasses.cpp
   DBScanFusionPasses.cpp
   DBStagePlanner.cpp
   DBStructuralHash.cpp
