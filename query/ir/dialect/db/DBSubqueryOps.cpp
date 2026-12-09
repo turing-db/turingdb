@@ -421,6 +421,10 @@ bool ExistsSubquery::getRegionCarrySet(Region& region, RegionCarrySet& carrySet)
     return true;
 }
 
+Value ExistsSubquery::getCardinalityColumn() {
+    return firstRowHoldingColumn(getInputColumns());
+}
+
 void CountSubquery::collectCarriedColumns(Value value, llvm::SmallVectorImpl<Value>& carried) {
     collectCarriedArgument(value, getInputColumns(), carried);
 }
@@ -430,6 +434,10 @@ bool CountSubquery::getRegionCarrySet(Region& region, RegionCarrySet& carrySet) 
     return true;
 }
 
+Value CountSubquery::getCardinalityColumn() {
+    return firstRowHoldingColumn(getInputColumns());
+}
+
 void CollectSubquery::collectCarriedColumns(Value value, llvm::SmallVectorImpl<Value>& carried) {
     collectCarriedArgument(value, getInputColumns(), carried);
 }
@@ -437,4 +445,8 @@ void CollectSubquery::collectCarriedColumns(Value value, llvm::SmallVectorImpl<V
 bool CollectSubquery::getRegionCarrySet(Region& region, RegionCarrySet& carrySet) {
     carrySet = RegionCarrySet {._count = getInputColumns().size()};
     return true;
+}
+
+Value CollectSubquery::getCardinalityColumn() {
+    return firstRowHoldingColumn(getInputColumns());
 }

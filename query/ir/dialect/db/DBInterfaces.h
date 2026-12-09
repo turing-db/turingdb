@@ -37,6 +37,10 @@ Value carrySetRowSource(Operation* op, OpResult result);
 // Appends the row source of @param value where it is a result that has one
 void collectRowSource(Value value, llvm::SmallVectorImpl<Value>& carried);
 
+// The first of @param columns that holds rows rather than one value for every row, null where
+// none does
+Value firstRowHoldingColumn(ValueRange columns);
+
 // The carry set, or the carry set into its regions, of an op that does not size its
 // operand segments
 MutableOperandRange unsegmentedCarrySet(Operation* op);

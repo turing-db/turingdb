@@ -105,28 +105,36 @@ void keepRequiredColumns(Operation* op, llvm::SmallBitVector& keep) {
     }
 }
 
-// An op standing for a relation is sized by a row-carrying column of it during lowering, so
-// one has to survive whenever the op had one.
-void keepRowCarryingColumn(ValueRange columns, size_t firstIndex, llvm::SmallBitVector& keep) {
-    std::optional<size_t> firstRowCarrying;
+bool keepsARowHoldingColumn(ValueRange columns, size_t firstIndex, const llvm::SmallBitVector& keep) {
     for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
-        if (::db::yieldsConstantColumn(columns[columnIndex])) {
-            continue;
-        }
-
-        if (keep[firstIndex + columnIndex]) {
-            return;
-        }
-
-        if (!firstRowCarrying) {
-            firstRowCarrying = columnIndex;
+        if (keep[firstIndex + columnIndex] && !::db::yieldsConstantColumn(columns[columnIndex])) {
+            return true;
         }
     }
 
-    if (firstRowCarrying) {
-        keep.set(firstIndex + *firstRowCarrying);
+    return false;
+}
+
+// An op standing for a relation is sized by a row-carrying column of it during lowering, so
+// one has to survive whenever the op had one.
+void keepRowCarryingColumn(ValueRange columns, size_t firstIndex, llvm::SmallBitVector& keep) {
+    if (keepsARowHoldingColumn(columns, firstIndex, keep)) {
+        return;
+    }
+
+    const Value rowHolding = firstRowHoldingColumn(columns);
+    if (rowHolding) {
+        keep.set(firstIndex + static_cast<size_t>(llvm::find(columns, rowHolding) - columns.begin()));
     } else if (!columns.empty()) {
         keepOneOf(keep, firstIndex, firstIndex + columns.size());
+    }
+}
+
+// An op stating the column it is sized by keeps that column, unless it keeps another one
+// holding rows: once the others are gone, that one is the column it states
+void keepCardinalityColumn(ValueRange columns, Value cardinality, llvm::SmallBitVector& keep) {
+    if (!keepsARowHoldingColumn(columns, 0, keep)) {
+        keep.set(static_cast<size_t>(llvm::find(columns, cardinality) - columns.begin()));
     }
 }
 
@@ -363,7 +371,10 @@ void trimRegionCarrySet(Operation* op) {
         }
     }
 
-    if (sizesItsRowsByItsRegionCarrySet(op)) {
+    const Value cardinality = carrier.getCardinalityColumn();
+    if (cardinality) {
+        keepCardinalityColumn(carried, cardinality, keep);
+    } else if (sizesItsRowsByItsRegionCarrySet(op)) {
         keepRowCarryingColumn(carried, 0, keep);
     }
 

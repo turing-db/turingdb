@@ -474,7 +474,7 @@ def Union : TuringOp<"union", [NoTerminator, DeclareOpInterfaceMethods<ColumnCar
 /**
 * Conditional
 */
-def Conditional : TuringOp<"conditional", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet"]>]> {
+def Conditional : TuringOp<"conditional", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getCardinalityColumn"]>]> {
   let summary = "Run the first branch whose condition is true, or the default one";
   let description = [{
     The declarative counterpart of Cypher's WHEN ... THEN ... ELSE. The regions alternate

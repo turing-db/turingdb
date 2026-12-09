@@ -435,6 +435,10 @@ bool Conditional::getRegionCarrySet(Region& region, RegionCarrySet& carrySet) {
     return true;
 }
 
+Value Conditional::getCardinalityColumn() {
+    return firstRowHoldingColumn(getInputColumns());
+}
+
 void Output::build(OpBuilder& builder, OperationState& state, ValueRange columns) {
     Output::build(builder, state, columns, ArrayAttr());
 }

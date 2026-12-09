@@ -814,7 +814,8 @@ private:
     mlir::Value lowerBlockOverRows(mlir::Block& block, mlir::Value cardinality);
 
     // The rows of @param chunks for which @param mask holds: the cut mask first, which
-    // counts them whether or not there are chunks, then the chunks
+    // counts them whether or not there are chunks, then the chunks. A constant holds for
+    // every row, so it is handed back as it is.
     void filterCaseRows(mlir::Value mask, llvm::ArrayRef<mlir::Value> chunks, llvm::SmallVectorImpl<mlir::Value>& filtered);
 
     // The chunks @param isRead marks cut down to the rows @param mask holds for, the others

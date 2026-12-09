@@ -37,6 +37,11 @@ def ColumnCarrierOpInterface : OpInterface<"ColumnCarrierOpInterface"> {
       (ins "::mlir::Region&":$region, "::mlir::db::RegionCarrySet&":$carrySet), [{}],
       [{ return false; }]>,
     InterfaceMethod<
+      "The column of the carry set into the op's regions that the op's rows come from: it answers once for each of its rows. Null where every column the op carries holds one value for every row, or where it carries none",
+      "::mlir::Value", "getCardinalityColumn",
+      (ins), [{}],
+      [{ return {}; }]>,
+    InterfaceMethod<
       "Set `resultOffset` to the result the first column `region` yields comes out as, each next one coming out as the next result with the rows the region left it; false where the op pads or merges what its regions yield",
       "bool", "getYieldedResultOffset",
       (ins "::mlir::Region&":$region, "size_t&":$resultOffset), [{}],

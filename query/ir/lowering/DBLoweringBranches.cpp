@@ -176,7 +176,8 @@ void DBLowering::lowerRowAlignedConditional(mlir::db::Conditional conditional) {
         reaching.push_back(mapValue(column));
     }
 
-    mlir::Value reachingCardinality = reaching.front();
+    const mlir::Value cardinalityColumn = conditional.getCardinalityColumn();
+    mlir::Value reachingCardinality = cardinalityColumn ? mapValue(cardinalityColumn) : reaching.front();
 
     const mlir::MutableArrayRef<mlir::Region> regions = conditional.getBranches();
     const size_t conditionCount = regions.size() / 2;
@@ -318,7 +319,14 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
     }
 
     llvm::SmallVector<mlir::Value, 8> reaching(outerChunks.begin(), outerChunks.end());
-    mlir::Value reachingCardinality = reaching.empty() ? mlir::Value() : reaching.front();
+
+    const mlir::Value cardinalityColumn = conditional.getCardinalityColumn();
+    mlir::Value reachingCardinality;
+    if (cardinalityColumn) {
+        reachingCardinality = mapValue(cardinalityColumn);
+    } else if (!reaching.empty()) {
+        reachingCardinality = reaching.front();
+    }
 
     // A WHEN carrying its scope runs over the step binding the rows it reads, as the body of
     // a CALL carrying its scope does, so its loops and its buffer start again for each step
@@ -428,11 +436,19 @@ void DBLowering::lowerConditionalBranch(mlir::Region& branch,
 
     setInsertionInto(deepestOwnerBlock(taken, root));
 
+    // The loop walks the rows the branch takes, and a constant holds for each of them
+    llvm::SmallVector<mlir::Value, 8> takenRowChunks;
+    for (const mlir::Value chunk : taken) {
+        if (!yieldsConstantColumn(chunk, _constantColumns)) {
+            takenRowChunks.push_back(chunk);
+        }
+    }
+
     mlir::Value takenRows;
     if (carriesScope) {
-        takenRows = _builder.create<nl::AllRows>(loc, taken).getResult();
+        takenRows = _builder.create<nl::AllRows>(loc, takenRowChunks).getResult();
     } else {
-        takenRows = _builder.create<nl::EachRow>(loc, taken).getResult();
+        takenRows = _builder.create<nl::EachRow>(loc, takenRowChunks).getResult();
     }
 
     nl::For branchLoop = _builder.create<nl::For>(loc, takenRows, mlir::Value());
@@ -441,9 +457,15 @@ void DBLowering::lowerConditionalBranch(mlir::Region& branch,
     llvm::SmallVector<mlir::Value, 4> branchColumns;
     collectRegionColumns(branch, readColumns, branchColumns);
 
+    unsigned argumentIndex = 1;
     for (size_t columnIndex = 0; columnIndex < branchColumns.size(); columnIndex++) {
-        const unsigned argumentIndex = static_cast<unsigned>(columnIndex + 1);
-        _valueMap[branchColumns[columnIndex]] = branchRoot->getArgument(argumentIndex);
+        const mlir::Value takenChunk = taken[columnIndex + 1];
+        if (yieldsConstantColumn(takenChunk, _constantColumns)) {
+            _valueMap[branchColumns[columnIndex]] = takenChunk;
+        } else {
+            _valueMap[branchColumns[columnIndex]] = branchRoot->getArgument(argumentIndex);
+            argumentIndex++;
+        }
     }
 
     _rootBlock = branchRoot;

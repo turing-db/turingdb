@@ -695,7 +695,16 @@ void DBLowering::lowerSubqueryExpression(SubqueryOp subquery) {
     // for, so it is emptied once per chunk of them - and the body's nest and the read of
     // the answers both go there, the read after the nest.
     mlir::Block* const stepBlock = deepestOwnerBlock(inputChunks, _rootBlock);
-    const mlir::Value cardinality = inputChunks.empty() ? mlir::Value() : inputChunks.front();
+
+    // The subquery answers once for each row of the column it states it is sized by. With
+    // none, every input holds one value for every row, and it answers once for them all.
+    const mlir::Value cardinalityColumn = subquery.getCardinalityColumn();
+    const mlir::Value cardinality = cardinalityColumn ? mapValue(cardinalityColumn) : mlir::Value();
+
+    llvm::SmallVector<mlir::Value, 1> cardinalityChunks;
+    if (cardinality) {
+        cardinalityChunks.push_back(cardinality);
+    }
 
     setInsertionInto(stepBlock);
 
@@ -707,36 +716,50 @@ void DBLowering::lowerSubqueryExpression(SubqueryOp subquery) {
         state = buffer.getState();
         tag = buffer.getTag();
     } else if constexpr (countsRows) {
-        nl::CountSubqueryBuffer buffer = _builder.create<nl::CountSubqueryBuffer>(loc, inputChunks);
+        nl::CountSubqueryBuffer buffer = _builder.create<nl::CountSubqueryBuffer>(loc, cardinalityChunks);
         state = buffer.getState();
         tag = buffer.getTag();
     } else {
-        nl::ExistsBuffer buffer = _builder.create<nl::ExistsBuffer>(loc, inputChunks);
+        nl::ExistsBuffer buffer = _builder.create<nl::ExistsBuffer>(loc, cardinalityChunks);
         state = buffer.getState();
         tag = buffer.getTag();
     }
 
     // A body run one row at a time is handed the step's rows a row at a time, each with its
     // tag, so what it holds is answered for under that row and the answers are read over the
-    // whole step. A body carrying the scope, and one over the single empty row, run in the
-    // step block as they otherwise would.
+    // whole step. An input holding one value for every row is handed to it as it is. A body
+    // carrying the scope, and one over the single empty row, run in the step block as they
+    // otherwise would.
     const bool bodyRunsPerRow = runsPerRow(subquery);
-    const bool perRow = bodyRunsPerRow && !inputChunks.empty();
+    const bool perRow = bodyRunsPerRow && cardinality;
 
     mlir::Block* bodyRoot = stepBlock;
     llvm::SmallVector<mlir::Value, 4> bodyChunks(inputChunks.begin(), inputChunks.end());
     mlir::Value rowTag;
 
     if (perRow) {
-        llvm::SmallVector<mlir::Value, 4> rowChunks(inputChunks.begin(), inputChunks.end());
+        llvm::SmallVector<mlir::Value, 4> rowChunks;
+        for (const mlir::Value chunk : inputChunks) {
+            if (!yieldsConstantColumn(chunk, _constantColumns)) {
+                rowChunks.push_back(chunk);
+            }
+        }
+
         rowChunks.push_back(tag);
 
         nl::EachRow eachRow = _builder.create<nl::EachRow>(loc, rowChunks);
         nl::For rowLoop = _builder.create<nl::For>(loc, eachRow.getResult(), mlir::Value());
         bodyRoot = rowLoop.getBody();
 
-        bodyChunks.assign(bodyRoot->args_begin(), bodyRoot->args_begin() + inputChunks.size());
-        rowTag = bodyRoot->getArgument(static_cast<unsigned>(inputChunks.size()));
+        unsigned rowArgument = 0;
+        for (mlir::Value& chunk : bodyChunks) {
+            if (!yieldsConstantColumn(chunk, _constantColumns)) {
+                chunk = bodyRoot->getArgument(rowArgument);
+                rowArgument++;
+            }
+        }
+
+        rowTag = bodyRoot->getArgument(rowArgument);
     }
 
     // The body reads this step's rows through its block arguments, and the row tag through
@@ -840,7 +863,7 @@ void DBLowering::lowerSubqueryExpression(SubqueryOp subquery) {
         answer = result.getResult();
     }
 
-    _valueMap[subquery.getResult()] = inputChunks.empty() ? rowAsConstant(answer) : answer;
+    _valueMap[subquery.getResult()] = cardinality ? answer : rowAsConstant(answer);
 }
 
 mlir::Type DBLowering::columnType(mlir::Value column) {

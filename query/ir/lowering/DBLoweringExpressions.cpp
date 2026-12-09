@@ -789,7 +789,11 @@ void DBLowering::filterCaseRows(mlir::Value mask,
                                 llvm::ArrayRef<mlir::Value> chunks,
                                 llvm::SmallVectorImpl<mlir::Value>& filtered) {
     llvm::SmallVector<mlir::Value, 8> columns {mask};
-    columns.append(chunks.begin(), chunks.end());
+    for (const mlir::Value chunk : chunks) {
+        if (!yieldsConstantColumn(chunk, _constantColumns)) {
+            columns.push_back(chunk);
+        }
+    }
 
     llvm::SmallVector<mlir::Type, 8> types;
     for (const mlir::Value column : columns) {
@@ -801,7 +805,17 @@ void DBLowering::filterCaseRows(mlir::Value mask,
     nl::Filter filter = _builder.create<nl::Filter>(_builder.getUnknownLoc(), types, mask, columns);
 
     const mlir::ResultRange results = filter.getResults();
-    filtered.assign(results.begin(), results.end());
+    filtered.assign({results.front()});
+
+    size_t resultIndex = 1;
+    for (const mlir::Value chunk : chunks) {
+        if (yieldsConstantColumn(chunk, _constantColumns)) {
+            filtered.push_back(chunk);
+        } else {
+            filtered.push_back(results[static_cast<unsigned>(resultIndex)]);
+            resultIndex++;
+        }
+    }
 }
 
 void DBLowering::lowerNot(mlir::db::NotOp notOp) {

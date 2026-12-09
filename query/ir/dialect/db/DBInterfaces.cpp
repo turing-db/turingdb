@@ -2,6 +2,8 @@
 
 #include "DBInterfaces.cpp.inc"
 
+#include "IRConstantColumn.h"
+
 #include "BioAssert.h"
 
 using namespace mlir;
@@ -41,6 +43,12 @@ void mlir::db::collectRowSource(Value value, llvm::SmallVectorImpl<Value>& carri
     if (const Value rowSource = carrier.getRowSource(result)) {
         carried.push_back(rowSource);
     }
+}
+
+Value mlir::db::firstRowHoldingColumn(ValueRange columns) {
+    const auto rowHolding = llvm::find_if(columns, [](Value column) { return !::db::yieldsConstantColumn(column); });
+
+    return rowHolding == columns.end() ? Value() : *rowHolding;
 }
 
 MutableOperandRange mlir::db::unsegmentedCarrySet(Operation* op) {
