@@ -611,25 +611,22 @@ void DBLowering::visitProducer(mlir::Value column,
                                      || mlir::isa<mlir::db::Materialize>(definingOp);
     const bool breaksPipeline = accumulatesTheRelation || reducesToOneRow(definingOp);
 
-    frame._reachedALoop = opensLoop || isCrossProduct || isHashJoin || emitsThroughLoop;
-
-    // A loop's budget only stops it from taking another step, so bounding one never trims
-    // the step it is in. A cross product's or a hash join's budget cuts the rows it pairs,
-    // which stands only while every row it makes reaches the output: an op below the cut
-    // that drops rows - a filter, a skip, a dedup - would leave it discarding rows that
-    // would have survived, and the cut short of its count. So either keeps the handle only
-    // on a path that drops nothing; its factor loops take it either way.
-    // Declining the handle is not the same as reaching no loop: a cross product is still a
-    // producer the walk found, so reachedALoop stands and the cut keeps its nest.
-    const bool boundsCrossProduct = isCrossProduct && !rowsDroppedBeforeTheCut;
-    const bool boundsHashJoin = isHashJoin && !rowsDroppedBeforeTheCut;
-    const bool takesTheHandle = opensLoop || boundsCrossProduct || boundsHashJoin || emitsThroughLoop;
+    const bool pairsRows = isCrossProduct || isHashJoin;
+    const bool takesTheHandle = opensLoop || pairsRows || emitsThroughLoop;
+    frame._reachedALoop = takesTheHandle;
 
     // The first limit, in program order, to claim a producer wins, so a loop
     // shared by two limits' nests carries the outer one and never two handles. A loop
     // whose rows a write takes before the cut runs to its end whatever the cut needs.
     if (takesTheHandle && !feedsAWriteAheadOf(definingOp, limitOwner)) {
         _loopLimits.try_emplace(definingOp, limitOwner);
+
+        // A cross product or a hash join cuts its steps to what the budget still needs. Behind
+        // an op that drops rows that can leave the budget unspent step after step.
+        const bool claimedByThisCut = _loopLimits.lookup(definingOp) == limitOwner;
+        if (pairsRows && rowsDroppedBeforeTheCut && claimedByThisCut) {
+            _wholeStepLoops.insert(definingOp);
+        }
     }
 
     if (breaksPipeline) {

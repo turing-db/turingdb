@@ -145,6 +145,7 @@ void DBLowering::buildLoopForSource(mlir::Value iterator, mlir::Operation* dbOp)
     // (lowered after the limit) is never in the map and stays unbounded.
     const mlir::Value limitHandle = stepLoopLimitHandle(dbOp);
     nl::For forLoop = _builder.create<nl::For>(_builder.getUnknownLoc(), iterator, limitHandle);
+    forLoop.setWholeSteps(limitHandle && _wholeStepLoops.contains(dbOp));
 
     // The loop binds one variable per chunk the iterator produces, in the same
     // order as the db op's result columns: a scan binds its single node chunk;

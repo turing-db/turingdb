@@ -171,6 +171,7 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
     _innermostCardinality = mlir::Value();
     _limitHandles.clear();
     _loopLimits.clear();
+    _wholeStepLoops.clear();
     _optionalMatchLimits.clear();
     _sortTopK.clear();
     _fusedLimits.clear();

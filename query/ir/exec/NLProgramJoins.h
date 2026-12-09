@@ -36,10 +36,14 @@ public:
     }
 
     // The governing limit counter, or null for an unbounded loop. The loop stops
-    // once it reaches zero and a step lays out at most that many pairs; it never
-    // mutates the counter (the nl.limit_update in the body does).
+    // once it reaches zero and, unless it keeps whole steps, a step lays out at most
+    // that many pairs; it never mutates the counter (the nl.limit_update in the body
+    // does).
     NLLimitState* getLimit() const { return _limit; }
     void setLimit(NLLimitState* limit) { _limit = limit; }
+
+    bool keepsWholeSteps() const { return _keepsWholeSteps; }
+    void setKeepsWholeSteps(bool keepsWholeSteps) { _keepsWholeSteps = keepsWholeSteps; }
 
     NLStmtContainer* getStmts() { return &_stmts; }
     const NLStmtContainer* getStmts() const { return &_stmts; }
@@ -48,6 +52,7 @@ private:
     Columns _outerColumns;
     Columns _innerColumns;
     NLLimitState* _limit {nullptr};
+    bool _keepsWholeSteps {false};
     NLStmtContainer _stmts;
 };
 
@@ -190,11 +195,15 @@ public:
     void addProbeColumn(const NLCarriedColumn& column) { _probeColumns.push_back(column); }
     void addBuildColumn(const NLCarriedColumn& column) { _buildColumns.push_back(column); }
 
-    // The governing limit counter, or null for an unbounded probe. When set, only
-    // getRemaining() matched pairs are laid out; it never mutates the counter (the
-    // following nl.limit_update does).
+    // The governing limit counter, or null for an unbounded probe. When set, the probe
+    // stops once it reaches zero and, unless it keeps whole steps, lays out only
+    // getRemaining() matched pairs; it never mutates the counter (the following
+    // nl.limit_update does).
     NLLimitState* getLimit() const { return _limit; }
     void setLimit(NLLimitState* limit) { _limit = limit; }
+
+    bool keepsWholeSteps() const { return _keepsWholeSteps; }
+    void setKeepsWholeSteps(bool keepsWholeSteps) { _keepsWholeSteps = keepsWholeSteps; }
 
     // The probe key chunk and the build key buffer it is matched against: the hash is the
     // probe chunk type's, the equality compares that type to the build key's.
@@ -229,6 +238,7 @@ private:
     const Column* _buildKey {nullptr};
     NLJoinKeyFunctions _keyFunctions;
     NLLimitState* _limit {nullptr};
+    bool _keepsWholeSteps {false};
 
     // This step's key hashes, one per row of the probe chunk
     std::vector<uint64_t> _hashScratch;

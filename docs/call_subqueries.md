@@ -294,6 +294,12 @@ nodes and returns 1 row. And a cross product or a distinct exploration hands row
 order that moves with the steps it is fed, so the scans, unwinds and drains of a limit whose
 rows reach one keep whole chunks (`nl.limit(3) whole_steps`).
 
+The pair loop of a cross product or a hash join cuts its step to exactly what the budget
+still needs. Behind a filter, a skip or a dedup that can leave the budget unspent step after
+step, so there the loop keeps whole chunks and the budget only stops it
+(`nl.for %a, %b in %pairs limit %h whole_steps`): `MATCH (a:A), (b:B) WHERE a.v + b.v > 100
+RETURN a.v, b.v LIMIT 5` over 70,000 nodes on each side stops after one step of 65,536 pairs.
+
 ### When a write is seen
 
 A query answers as if each clause ran one row at a time, in row order, and a CALL body or

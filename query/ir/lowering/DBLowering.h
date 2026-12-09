@@ -238,6 +238,10 @@ private:
     // body again, which makes new handles.
     llvm::DenseMap<mlir::Operation*, mlir::Operation*> _loopLimits;  // db producer -> db.limit or db.optional_match
 
+    // The cross products and hash joins whose rows reach their cut through an op that
+    // drops rows: their handle stops them, but does not cut their steps
+    llvm::DenseSet<mlir::Operation*> _wholeStepLoops;
+
     // The cut every row of an optional match reaches. Its pattern's loops are bounded by
     // what that cut still admits at each step.
     llvm::DenseMap<mlir::Operation*, mlir::Operation*> _optionalMatchLimits;  // db.optional_match -> db.limit
@@ -910,7 +914,7 @@ private:
     // Returns whether the walk reached a loop at all: a column computed from constants
     // alone is produced by none, which is what sends the handle to the driving relation.
     // @param rowsDroppedBeforeTheCut is set once the walk has passed an op that
-    // drops rows, which bars the handle from a cross product below it.
+    // drops rows, which keeps a cross product or a hash join below it on whole steps.
     bool assignProducerLoops(mlir::Value column,
                              mlir::Operation* limitOwner,
                              bool rowsDroppedBeforeTheCut,

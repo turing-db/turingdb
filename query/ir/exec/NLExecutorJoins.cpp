@@ -354,10 +354,12 @@ void NLExecutor::runCrossProductLoop(NLExecutionContext* context, NLFunctionData
     const NLLimitState* limit = loopData->getLimit();
     const NLStmtContainer* loopBody = loopData->getStmts();
 
-    // Walk the pairs a chunk at a time. Under a limit the step is cut to what the
-    // budget can still emit - the pairs come out in (outer, inner) order, so the
-    // step's prefix is exactly what the nl.limit_update/nl.output below can take,
-    // and the loop stops once the budget is spent, as a scan's loop does.
+    // Walk the pairs a chunk at a time. Under a limit the loop stops once the budget is
+    // spent, as a scan's loop does, and unless it keeps whole steps the step is cut to
+    // what the budget can still emit - the pairs come out in (outer, inner) order, so the
+    // step's prefix is exactly what the nl.limit_update/nl.output below can take.
+    const bool cutsSteps = limit && !loopData->keepsWholeSteps();
+
     size_t position = 0;
     while (position < productRowCount) {
         const size_t remaining = limit ? limit->getRemaining() : productRowCount;
@@ -366,7 +368,7 @@ void NLExecutor::runCrossProductLoop(NLExecutionContext* context, NLFunctionData
         }
 
         const size_t chunkRowCount = std::min(chunkSize, productRowCount - position);
-        const size_t rowCount = std::min(chunkRowCount, remaining);
+        const size_t rowCount = cutsSteps ? std::min(chunkRowCount, remaining) : chunkRowCount;
 
         for (const NLCrossColumn& column : outerColumns) {
             const NLBroadcastFunction broadcast = column.getBroadcast();
@@ -465,13 +467,15 @@ void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionDat
     size_t match = NLHashJoinIndex::noRow;
     bool inGroup = false;
 
+    const bool cutsSteps = limit && !probe->keepsWholeSteps();
+
     while (probeRow < rowCount) {
         const size_t remaining = limit ? limit->getRemaining() : chunkSize;
         if (remaining == 0) {
             return;
         }
 
-        const size_t stepBudget = std::min(chunkSize, remaining);
+        const size_t stepBudget = cutsSteps ? std::min(chunkSize, remaining) : chunkSize;
         size_t pairCount = 0;
 
         while (probeRow < rowCount && pairCount < stepBudget) {

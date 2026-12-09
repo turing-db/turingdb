@@ -29,11 +29,20 @@ def For : NLOp<"for", [SingleBlockImplicitTerminator<"Yield">]> {
     nl.for %chunk in %nodes limit %h : !nl.iter<!nl.chunk<!storage.node_id>> {
         ...
     }
+
+    A loop over the pairs of an nl.cross_product or an nl.hash_join_probe also cuts
+    each step to what the budget still needs. `whole_steps` keeps such a loop on
+    chunks: the budget stops it, but does not cut its steps. Lowering sets it where
+    the pairs reach the limit through an op that can drop rows, such as a filter.
+
+    nl.for %a, %b in %pairs limit %h whole_steps : !nl.iter<...> {
+        ...
+    }
   }];
 
   // The optional limit handle is the only variable-length operand, so MLIR can
   // tell it apart from the iterator without operand-segment sizes.
-  let arguments = (ins NLIterator:$iterator, Optional<NLLimitStateHandle>:$limit);
+  let arguments = (ins NLIterator:$iterator, Optional<NLLimitStateHandle>:$limit, UnitAttr:$whole_steps);
   let regions = (region SizedRegion<1>:$bodyRegion);
   let hasCustomAssemblyFormat = 1;
   let hasVerifier = 1;

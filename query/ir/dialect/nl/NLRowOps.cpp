@@ -246,6 +246,10 @@ ParseResult For::parse(OpAsmParser& parser, OperationState& result) {
         return failure();
     }
 
+    if (succeeded(parser.parseOptionalKeyword("whole_steps"))) {
+        result.addAttribute(getWholeStepsAttrName(result.name), parser.getBuilder().getUnitAttr());
+    }
+
     if (parser.parseColon()) {
         return failure();
     }
@@ -314,12 +318,16 @@ void For::print(OpAsmPrinter& printer) {
         printer << " limit " << limit;
     }
 
+    if (getWholeSteps()) {
+        printer << " whole_steps";
+    }
+
     printer << " : " << iterator.getType() << " ";
 
     // The loop variables are already printed in the loop header, and the
     // implicit nl.yield terminator carries nothing: elide both.
     printer.printRegion(getBodyRegion(), /*printEntryBlockArgs=*/false, /*printBlockTerminators=*/false);
-    printer.printOptionalAttrDict((*this)->getAttrs());
+    printer.printOptionalAttrDict((*this)->getAttrs(), {getWholeStepsAttrName()});
 }
 
 LogicalResult For::verify() {
@@ -338,6 +346,13 @@ LogicalResult For::verify() {
                                                  << " must have the iterator chunk type "
                                                  << chunkTypes[chunkIndex];
         }
+    }
+
+    const bool loopsOverPairs = isa_and_nonnull<CrossProduct, HashJoinProbe>(getIterator().getDefiningOp());
+    if (getWholeSteps() && !getLimit()) {
+        return emitOpError("keeps whole steps under no limit");
+    } else if (getWholeSteps() && !loopsOverPairs) {
+        return emitOpError("keeps whole steps over an iterator that is not an nl.cross_product or an nl.hash_join_probe");
     }
 
     return success();
