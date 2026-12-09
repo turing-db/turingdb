@@ -764,6 +764,11 @@ private:
     template <typename NLOp>
     void lowerBinaryOp(mlir::Operation& op, BinaryResultKind kind);
 
+    // IN against a list that holds one value for every row probes a table of it, built
+    // where the list is computed rather than in each step that reads it
+    void lowerIn(mlir::db::InOp in);
+    mlir::Value buildMembershipTable(mlir::Value listChunk);
+
     // The result chunk element type for a binary op of this kind over these operand
     // chunk types: a promoted numeric or an i1, wrapped nullable as the kind dictates.
     mlir::Type binaryResultElement(BinaryResultKind kind, mlir::Type lhsType, mlir::Type rhsType);

@@ -144,3 +144,23 @@ LogicalResult RowConstant::verify() {
 
     return success();
 }
+
+LogicalResult MembershipTable::verify() {
+    const Value list = getList();
+
+    if (!isa<storage::ListType>(valueElementOf(list.getType()))) {
+        return emitOpError("requires a chunk of lists, got ") << list.getType();
+    } else if (!::db::yieldsConstantColumn(list)) {
+        return emitOpError("requires a list that holds one value for every row");
+    }
+
+    return success();
+}
+
+LogicalResult InTable::verify() {
+    if (!getTable().getDefiningOp<MembershipTable>()) {
+        return emitOpError("requires the table an nl.membership_table builds");
+    }
+
+    return success();
+}

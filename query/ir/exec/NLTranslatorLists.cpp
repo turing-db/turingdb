@@ -260,6 +260,44 @@ void NLTranslator::translatePercentile(mlir::Operation* operation, NLStmtContain
     }
 }
 
+void NLTranslator::translateMembershipTable(nl::MembershipTable table, NLStmtContainer* body) {
+    const Column* list = getColumn(table.getList());
+
+    NLMembershipTable* state = _program->allocMembershipTable();
+    _membershipTables[table.getTable()] = state;
+
+    NLMembershipTableData* data = _program->allocFunctionData<NLMembershipTableData>(list,
+                                                                                      state,
+                                                                                      NLExecutor::selectMembershipTableBuild(list));
+    body->emplaceStmt(&NLExecutor::runMembershipTable, data);
+}
+
+void NLTranslator::translateInTable(nl::InTable inTable, NLStmtContainer* body) {
+    const mlir::Value tableHandle = inTable.getTable();
+    const auto tableIt = _membershipTables.find(tableHandle);
+    if (tableIt == _membershipTables.end()) {
+        throw IRException("membership table handle must be produced by an nl.membership_table");
+    }
+
+    nl::MembershipTable table = tableHandle.getDefiningOp<nl::MembershipTable>();
+    const Column* values = getColumn(inTable.getValue());
+    const Column* list = getColumn(table.getList());
+
+    Column* result = nullptr;
+    NLInTableProbeFn probe = nullptr;
+    const NLBinaryFn scan = NLExecutor::selectInTable(values, list, _memory, result, probe);
+    bindKernelResult(inTable.getResult(), result);
+
+    NLInTableData* data = _program->allocFunctionData<NLInTableData>(values,
+                                                                      list,
+                                                                      tableIt->second,
+                                                                      result,
+                                                                      probe,
+                                                                      scan,
+                                                                      _program->allocStepBuffers());
+    body->emplaceStmt(&NLExecutor::runInTable, data);
+}
+
 void NLTranslator::translateRange(nl::Range range, NLStmtContainer* body) {
     const mlir::Value resultValue = range.getResult();
 

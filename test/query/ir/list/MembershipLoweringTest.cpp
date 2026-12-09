@@ -21,8 +21,9 @@
 using namespace db;
 using namespace turing::test;
 
-// A membership test over a typed list keeps the typed db.in and nl.in it is built as, and one
-// over a type-erased cell reads the cell column as it stands.
+// A membership test over a typed list keeps the typed db.in it is built as, and the typed
+// nl.in_table and nl.membership_table it lowers to, and one over a type-erased cell reads the
+// cell column as it stands.
 class MembershipLoweringTest : public TuringTest {
 public:
     void initialize() override {
@@ -81,10 +82,8 @@ TEST_F(MembershipLoweringTest, keepsTheTypedMembershipOfAPropertyInAList) {
                     "db.in",
                     QUERY,
                     "(!db.column<!storage.nullable<i64>>, !db.column<!storage.list<i64>>) -> !db.column<!storage.bool>");
-    expectSignature("nl",
-                    "nl.in",
-                    QUERY,
-                    "(!nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.list<i64>>) -> !nl.chunk<!storage.nullable<i1>>");
+    expectSignature("nl", "nl.membership_table", QUERY, "!nl.chunk<!storage.list<i64>>");
+    expectSignature("nl", "nl.in_table", QUERY, "!nl.chunk<!storage.nullable<i64>> -> !nl.chunk<!storage.nullable<i1>>");
 }
 
 TEST_F(MembershipLoweringTest, keepsTheTypedMembershipOfAStringInAList) {
@@ -94,10 +93,11 @@ TEST_F(MembershipLoweringTest, keepsTheTypedMembershipOfAStringInAList) {
                     "db.in",
                     QUERY,
                     "(!db.column<!storage.string>, !db.column<!storage.list<!storage.string>>) -> !db.column<!storage.bool>");
+    expectSignature("nl", "nl.membership_table", QUERY, "!nl.chunk<!storage.list<!storage.string>>");
     expectSignature("nl",
-                    "nl.in",
+                    "nl.in_table",
                     QUERY,
-                    "(!nl.chunk<!storage.nullable<!storage.string>>, !nl.chunk<!storage.list<!storage.string>>) -> !nl.chunk<!storage.nullable<i1>>");
+                    "!nl.chunk<!storage.nullable<!storage.string>> -> !nl.chunk<!storage.nullable<i1>>");
 }
 
 TEST_F(MembershipLoweringTest, readsTheCellColumnOfAMembershipInACell) {

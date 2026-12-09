@@ -365,6 +365,10 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             translateBinaryOp<OP_CONTAINS>(containsOp, body);
         } else if (nl::In inOp = mlir::dyn_cast<nl::In>(operation)) {
             translateBinaryOp<OP_IN>(inOp, body);
+        } else if (nl::MembershipTable table = mlir::dyn_cast<nl::MembershipTable>(operation)) {
+            translateMembershipTable(table, body);
+        } else if (nl::InTable inTable = mlir::dyn_cast<nl::InTable>(operation)) {
+            translateInTable(inTable, body);
         } else if (nl::IndexOf indexOf = mlir::dyn_cast<nl::IndexOf>(operation)) {
             translateBinaryOp<OP_INDEX_OF>(indexOf, body);
         } else if (nl::And andOp = mlir::dyn_cast<nl::And>(operation)) {

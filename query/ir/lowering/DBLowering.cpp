@@ -552,8 +552,8 @@ void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
         lowerBinaryOp<nl::EndsWith>(operation, BinaryResultKind::Boolean);
     } else if (mlir::isa<mlir::db::ContainsOp>(operation)) {
         lowerBinaryOp<nl::Contains>(operation, BinaryResultKind::Boolean);
-    } else if (mlir::isa<mlir::db::InOp>(operation)) {
-        lowerBinaryOp<nl::In>(operation, BinaryResultKind::Membership);
+    } else if (mlir::db::InOp in = mlir::dyn_cast<mlir::db::InOp>(operation)) {
+        lowerIn(in);
     } else if (mlir::isa<mlir::db::IndexOf>(operation)) {
         lowerBinaryOp<nl::IndexOf>(operation, BinaryResultKind::Position);
     } else if (mlir::isa<mlir::db::AndOp>(operation)) {
@@ -930,6 +930,43 @@ void DBLowering::lowerBinaryOp(mlir::Operation& op, BinaryResultKind kind) {
 
     NLOp nlOp = _builder.create<NLOp>(_builder.getUnknownLoc(), resultType, lhsChunk, rhsChunk);
     _valueMap[op.getResult(0)] = nlOp.getResult();
+}
+
+void DBLowering::lowerIn(mlir::db::InOp in) {
+    const mlir::Value valueChunk = mapValue(in.getLhs());
+    const mlir::Value listChunk = mapValue(in.getRhs());
+
+    const bool looksUpRows = !yieldsConstantColumn(valueChunk, _constantColumns);
+    const bool holdsOneList = isListChunk(listChunk.getType()) && yieldsConstantColumn(listChunk, _constantColumns);
+
+    if (!looksUpRows || !holdsOneList) {
+        lowerBinaryOp<nl::In>(*in.getOperation(), BinaryResultKind::Membership);
+        return;
+    }
+
+    const mlir::Value table = buildMembershipTable(listChunk);
+
+    const mlir::Type resultElement = binaryResultElement(BinaryResultKind::Membership, valueChunk.getType(), listChunk.getType());
+    const nl::ChunkType resultType = nl::ChunkType::get(_builder.getContext(), resultElement);
+
+    setInsertionForBinaryOp(valueChunk, table);
+
+    nl::InTable lookup = _builder.create<nl::InTable>(_builder.getUnknownLoc(), resultType, valueChunk, table);
+    _valueMap[in.getResult()] = lookup.getResult();
+}
+
+mlir::Value DBLowering::buildMembershipTable(mlir::Value listChunk) {
+    mlir::Operation* const definition = listChunk.getDefiningOp();
+
+    if (definition) {
+        _builder.setInsertionPointAfter(definition);
+    } else {
+        _builder.setInsertionPointToStart(ownerBlock(listChunk));
+    }
+
+    nl::MembershipTable table = _builder.create<nl::MembershipTable>(_builder.getUnknownLoc(), listChunk);
+
+    return table.getTable();
 }
 
 template <typename NLOp>

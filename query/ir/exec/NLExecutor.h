@@ -378,6 +378,19 @@ public:
     static NLBinaryFn selectBinary(const Column* lhs, const Column* rhs,
                                    LocalMemory* memory, Column*& result);
 
+    static void runMembershipTable(NLExecutionContext* context, NLFunctionData* data);
+    static void runInTable(NLExecutionContext* context, NLFunctionData* data);
+
+    static NLMembershipTableBuildFn selectMembershipTableBuild(const Column* list);
+
+    // The IN that scans @param list, as selectBinary<OP_IN> gives it, and in @param probe the
+    // lookup of @param values in a table of that list, null where no table holds them
+    static NLBinaryFn selectInTable(const Column* values,
+                                    const Column* list,
+                                    LocalMemory* memory,
+                                    Column*& result,
+                                    NLInTableProbeFn& probe);
+
     // Index a list whose cells all hold values of @param kind, reading each one out as that
     // kind. selectBinary<OP_INDEX> is the sibling for a list naming no one type.
     static NLBinaryFn selectValueListIndex(NLChunkKind kind, const Column* lhs, const Column* rhs,

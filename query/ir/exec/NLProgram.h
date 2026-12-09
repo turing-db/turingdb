@@ -23,6 +23,7 @@
 
 #include "NLFunctionData.h"
 #include "NLLimitState.h"
+#include "NLMembershipTable.h"
 #include "NLColumnFunctions.h"
 #include "NLProgramScans.h"
 #include "NLProgramHops.h"
@@ -390,6 +391,12 @@ public:
         return _nodeSetStates.back().get();
     }
 
+    NLMembershipTable* allocMembershipTable() {
+        _membershipTables.emplace_back(std::make_unique<NLMembershipTable>());
+
+        return _membershipTables.back().get();
+    }
+
     template <SupportedType T>
     NLShortestPathState* allocShortestPathState(ValueType valueType, PropertyTypeID propertyType) {
         _shortestPathStates.emplace_back(
@@ -513,6 +520,7 @@ private:
     std::vector<std::unique_ptr<NLCollectState>> _collectStates;
     std::vector<std::unique_ptr<NLGroupDistinctTally>> _groupDistinctTallies;
     std::vector<std::unique_ptr<NLNodeSetState>> _nodeSetStates;
+    std::vector<std::unique_ptr<NLMembershipTable>> _membershipTables;
     std::vector<std::unique_ptr<NLShortestPathState>> _shortestPathStates;
     std::vector<std::unique_ptr<NLOptionalState>> _optionalStates;
     std::vector<std::unique_ptr<NLExistsState>> _existsStates;

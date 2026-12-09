@@ -341,10 +341,11 @@ template <typename ResCol, typename LhsCol, typename RhsCol>
 concept HashesListMembership = std::same_as<ResCol, ColumnOptVector<CustomBool>>
                             && HashedMember<ElementOf<LhsCol>>
                             && std::same_as<ElementOf<RhsCol>, ListView>
-                            && !(IS_CONSTANT_COLUMN<LhsCol> && IS_CONSTANT_COLUMN<RhsCol>);
+                            && !IS_CONSTANT_COLUMN<RhsCol>;
 
-// A list a run of rows shares - a constant, or one view carried along the rows - is hashed, and
-// the rows of the run probe it. A list too short to hash, or one a single row holds, is scanned.
+// A list carried along the rows is hashed for each run of rows that holds it, and the rows of
+// the run probe it. A list too short to hash, or one a single row holds, is scanned. A list
+// that holds one value for every row is hashed by nl.membership_table instead.
 template <typename ResCol, typename LhsCol, typename RhsCol>
     requires HashesListMembership<ResCol, LhsCol, RhsCol>
 struct BinaryOpKernel<OP_IN, ResCol, LhsCol, RhsCol> {
@@ -353,46 +354,6 @@ struct BinaryOpKernel<OP_IN, ResCol, LhsCol, RhsCol> {
         const LhsCol* values = static_cast<const LhsCol*>(lhs);
         const RhsCol* lists = static_cast<const RhsCol*>(rhs);
 
-        if constexpr (IS_CONSTANT_COLUMN<RhsCol>) {
-            probeOneList(answers, values, lists);
-        } else {
-            probeListRuns(answers, values, lists);
-        }
-    }
-
-    // Every row reads the one list the column holds, so whether to hash it is decided once
-    static void probeOneList(ResCol* answers, const LhsCol* values, const RhsCol* lists) {
-        const auto& list = constantOperand(lists);
-        const size_t rowCount = NullableOperands::rowCount(values, lists);
-
-        const bool hashes = rowCount > 1
-                         && holdsAValue(list)
-                         && TypeUtils::unwrap(list).size() >= ListMembership::MIN_HASHED_SIZE;
-        if (!hashes) {
-            BinaryOpExecutor<In>::apply(answers, values, lists);
-            return;
-        }
-
-        ListMembership membership;
-        membership.build(TypeUtils::unwrap(list));
-
-        resizeForRowWrites(answers, rowCount);
-
-        for (size_t row = 0; row < rowCount; row++) {
-            const auto value = operandRow(values, row);
-
-            if (holdsAValue(value)) {
-                writeRow(answers, row, membership.find(TypeUtils::unwrap(value)));
-            } else {
-                writeRow(answers, row, std::optional<CustomBool> {});
-            }
-        }
-
-        finishRowWrites(answers);
-    }
-
-    // A list is hashed on the second consecutive row that holds it
-    static void probeListRuns(ResCol* answers, const LhsCol* values, const RhsCol* lists) {
         const size_t rowCount = NullableOperands::rowCount(values, lists);
         resizeForRowWrites(answers, rowCount);
 
@@ -439,6 +400,63 @@ struct BinaryOpKernel<OP_IN, ResCol, LhsCol, RhsCol> {
     }
 };
 
+template <typename ListCol>
+void buildMembershipTable(const Column* list, NLMembershipTable* table) {
+    const auto& value = constantOperand(static_cast<const ListCol*>(list));
+
+    if (holdsAValue(value)) {
+        table->build(TypeUtils::unwrap(value));
+    } else {
+        table->clear();
+    }
+}
+
+void clearMembershipTable(const Column* list, NLMembershipTable* table) {
+    table->clear();
+}
+
+struct MembershipTableBuildSelector {
+    NLMembershipTableBuildFn _build {&clearMembershipTable};
+
+    template <typename ListCol>
+    void operator()(const ListCol*) {
+        constexpr bool HOLDS_ONE_LIST = std::same_as<ListCol, ColumnConst<ListView>>
+                                     || std::same_as<ListCol, ColumnConst<std::optional<ListView>>>;
+
+        if constexpr (HOLDS_ONE_LIST) {
+            _build = &buildMembershipTable<ListCol>;
+        }
+    }
+};
+
+template <typename ResCol, typename LhsCol, typename RhsCol>
+concept ProbesAMembershipTable = std::same_as<ResCol, ColumnOptVector<CustomBool>>
+                              && HashedMember<ElementOf<LhsCol>>
+                              && !IS_CONSTANT_COLUMN<LhsCol>
+                              && IS_CONSTANT_COLUMN<RhsCol>
+                              && std::same_as<ElementOf<RhsCol>, ListView>;
+
+template <typename ResCol, typename LhsCol>
+void probeMembershipTable(Column* result, const Column* values, const ListMembership& membership) {
+    ResCol* answers = static_cast<ResCol*>(result);
+    const LhsCol* typedValues = static_cast<const LhsCol*>(values);
+
+    const size_t rowCount = typedValues->size();
+    resizeForRowWrites(answers, rowCount);
+
+    for (size_t row = 0; row < rowCount; row++) {
+        const auto value = operandRow(typedValues, row);
+
+        if (holdsAValue(value)) {
+            writeRow(answers, row, membership.find(TypeUtils::unwrap(value)));
+        } else {
+            writeRow(answers, row, std::optional<CustomBool> {});
+        }
+    }
+
+    finishRowWrites(answers);
+}
+
 template <ColumnOperator Op, typename ResCol, typename LhsCol, typename RhsCol>
 void applyBinaryOp(Column* result, const Column* lhs, const Column* rhs, NLStepBuffers* mem) {
     BinaryOpKernel<Op, ResCol, LhsCol, RhsCol>::run(result, lhs, rhs, mem);
@@ -460,6 +478,22 @@ struct BinaryOpSelector {
 
         _result = _memory->alloc<ResColType>();
         _fn = &applyBinaryOp<Op, ResColType, LhsCol, RhsCol>;
+    }
+};
+
+struct InTableSelector {
+    BinaryOpSelector<OP_IN> _scan;
+    NLInTableProbeFn _probe {nullptr};
+
+    template <typename LhsCol, typename RhsCol>
+        requires OptionallyInvokable<In, ColumnOperand<LhsCol>, ColumnOperand<RhsCol>>
+    void operator()(const LhsCol* values, const RhsCol* list) {
+        _scan(values, list);
+
+        using ResCol = typename ColumnCombination<In, LhsCol, RhsCol>::ResultColumnType;
+        if constexpr (ProbesAMembershipTable<ResCol, LhsCol, RhsCol>) {
+            _probe = &probeMembershipTable<ResCol, LhsCol>;
+        }
     }
 };
 
@@ -973,6 +1007,27 @@ void NLExecutor::runBinary(NLExecutionContext*, NLFunctionData* data) {
     binary->getFn()(binary->getResult(), binary->getLhs(), binary->getRhs(), stepBuffers);
 }
 
+void NLExecutor::runMembershipTable(NLExecutionContext*, NLFunctionData* data) {
+    const NLMembershipTableData* tableData = static_cast<NLMembershipTableData*>(data);
+    tableData->getBuild()(tableData->getList(), tableData->getTable());
+}
+
+void NLExecutor::runInTable(NLExecutionContext*, NLFunctionData* data) {
+    const NLInTableData* inTable = static_cast<NLInTableData*>(data);
+    const NLMembershipTable* table = inTable->getTable();
+    const NLInTableProbeFn probe = inTable->getProbe();
+
+    if (probe && table->isHashed()) {
+        probe(inTable->getResult(), inTable->getValues(), table->getMembership());
+        return;
+    }
+
+    NLStepBuffers* const stepBuffers = inTable->getStepBuffers();
+    stepBuffers->clear();
+
+    inTable->getScan()(inTable->getResult(), inTable->getValues(), inTable->getList(), stepBuffers);
+}
+
 void NLExecutor::runUnary(NLExecutionContext*, NLFunctionData* data) {
     const NLUnaryData* unary = static_cast<NLUnaryData*>(data);
     unary->getFn()(unary->getResult(), unary->getOperand());
@@ -1288,6 +1343,31 @@ NLBinaryFn NLExecutor::selectBinary(const Column* lhs,
 
     result = selector._result;
     return selector._fn;
+}
+
+NLMembershipTableBuildFn NLExecutor::selectMembershipTableBuild(const Column* list) {
+    MembershipTableBuildSelector selector;
+    ColumnSingleDispatcher<InternalKind::Types::Tuple, MembershipTableBuildSelector>::dispatch(list, selector);
+
+    return selector._build;
+}
+
+NLBinaryFn NLExecutor::selectInTable(const Column* values,
+                                     const Column* list,
+                                     LocalMemory* memory,
+                                     Column*& result,
+                                     NLInTableProbeFn& probe) {
+    using Pairs = PairRestrictions<OP_IN>;
+
+    InTableSelector selector {._scan = {._memory = memory}};
+    ColumnDoubleDispatcher<typename Pairs::Allowed,
+                           InTableSelector,
+                           typename Pairs::Excluded>::dispatch(values, list, selector);
+
+    result = selector._scan._result;
+    probe = selector._probe;
+
+    return selector._scan._fn;
 }
 
 NLFillNullFunction NLExecutor::selectFillNullFunction(NLChunkKind kind) {

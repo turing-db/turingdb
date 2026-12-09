@@ -3,6 +3,7 @@ set(exec_sources
     NLGroupHashTable.cpp
     NLSerializedKey.cpp
     NLHashJoinIndex.cpp
+    NLMembershipTable.cpp
     NLOutputSink.cpp
     NLExecutionContext.cpp
     NLWriteProperties.cpp

@@ -79,6 +79,76 @@ private:
     NLStepBuffers* _stepBuffers {nullptr};
 };
 
+class NLMembershipTable;
+class ListMembership;
+
+// Builds a membership table of the one list a constant column holds, or leaves it empty
+using NLMembershipTableBuildFn = void (*)(const Column* list, NLMembershipTable* table);
+
+// nl.membership_table data: the column holding the list, the table built of it and the
+// build that reads the list out of the column
+class NLMembershipTableData : public NLFunctionData {
+public:
+    NLMembershipTableData(const Column* list, NLMembershipTable* table, NLMembershipTableBuildFn build)
+        : _list(list),
+        _table(table),
+        _build(build)
+    {
+    }
+
+    const Column* getList() const { return _list; }
+    NLMembershipTable* getTable() const { return _table; }
+    NLMembershipTableBuildFn getBuild() const { return _build; }
+
+private:
+    const Column* _list {nullptr};
+    NLMembershipTable* _table {nullptr};
+    NLMembershipTableBuildFn _build {nullptr};
+};
+
+// Looks every row of a value column up in a membership table
+using NLInTableProbeFn = void (*)(Column* result, const Column* values, const ListMembership& membership);
+
+// nl.in_table data: the values, the list the table was built of, the table, the result, the
+// probe that reads the table, and the IN that scans the list where the table is empty. The
+// probe is null for values no table holds, a list or a map for one.
+class NLInTableData : public NLFunctionData {
+public:
+    NLInTableData(const Column* values,
+                  const Column* list,
+                  const NLMembershipTable* table,
+                  Column* result,
+                  NLInTableProbeFn probe,
+                  NLBinaryFn scan,
+                  NLStepBuffers* stepBuffers)
+        : _values(values),
+        _list(list),
+        _table(table),
+        _result(result),
+        _probe(probe),
+        _scan(scan),
+        _stepBuffers(stepBuffers)
+    {
+    }
+
+    const Column* getValues() const { return _values; }
+    const Column* getList() const { return _list; }
+    const NLMembershipTable* getTable() const { return _table; }
+    Column* getResult() const { return _result; }
+    NLInTableProbeFn getProbe() const { return _probe; }
+    NLBinaryFn getScan() const { return _scan; }
+    NLStepBuffers* getStepBuffers() const { return _stepBuffers; }
+
+private:
+    const Column* _values {nullptr};
+    const Column* _list {nullptr};
+    const NLMembershipTable* _table {nullptr};
+    Column* _result {nullptr};
+    NLInTableProbeFn _probe {nullptr};
+    NLBinaryFn _scan {nullptr};
+    NLStepBuffers* _stepBuffers {nullptr};
+};
+
 // Unary function to execute
 using NLUnaryFn = void (*)(Column* result, const Column* operand);
 

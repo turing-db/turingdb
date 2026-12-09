@@ -226,6 +226,16 @@ def NLNodeSetState : NLType<"NodeSetState", "node_set_state"> {
     }];
 }
 
+def NLMembershipTable : NLType<"MembershipTable", "membership_table"> {
+    let summary = "A list membership table handle";
+    let description = [{
+        Stands for the elements of one list in a hash table, which nl.in_table looks values
+        up in. Produced by nl.membership_table where the list is computed, so the table is
+        built once each time the list is: once per query for a list computed once, once per
+        outer row for a list computed for each outer row. It is a handle, not a chunk.
+    }];
+}
+
 def NLProcedureState : NLType<"ProcedureState", "procedure_state"> {
     let summary = "A live procedure call handle";
     let description = [{
@@ -462,6 +472,13 @@ def NLShortestPathStateHandle : Type<
         CPred<"::llvm::isa<::mlir::nl::ShortestPathStateType>($_self)">,
         "shortest path state handle", "::mlir::nl::ShortestPathStateType">,
     BuildableType<"::mlir::nl::ShortestPathStateType::get($_builder.getContext())">;
+
+// Constrains an operand to an !nl.membership_table handle, and carries the recipe that
+// lets nl.in_table omit the handle's type.
+def NLMembershipTableHandle : Type<
+        CPred<"::llvm::isa<::mlir::nl::MembershipTableType>($_self)">,
+        "membership table handle", "::mlir::nl::MembershipTableType">,
+    BuildableType<"::mlir::nl::MembershipTableType::get($_builder.getContext())">;
 
 // Constrains an operand to an !nl.node_set_state handle
 def NLNodeSetStateHandle : Type<

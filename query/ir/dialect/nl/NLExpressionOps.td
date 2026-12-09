@@ -346,6 +346,41 @@ def In : NLOp<"in", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> 
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
+def MembershipTable : NLOp<"membership_table", [Pure]> {
+  let summary = "Hash the elements of a list that holds one value for every row";
+  let description = [{
+      Builds the table nl.in_table looks values up in, where the list is computed, so the
+      loops that read the list below it do not hash it again:
+
+      %list = nl.row_constant %range : !nl.chunk<!storage.nullable<!storage.list<i64>>>
+      %table = nl.membership_table %list : !nl.chunk<!storage.nullable<!storage.list<i64>>>
+
+      A null list, or one too short to be worth hashing, leaves the table empty, and
+      nl.in_table then scans the list as nl.in does.
+  }];
+
+  let arguments = (ins NLChunk:$list);
+  let results   = (outs NLMembershipTable:$table);
+  let hasVerifier = 1;
+
+  let assemblyFormat = "$list attr-dict `:` qualified(type($list))";
+}
+
+def InTable : NLOp<"in_table", [Pure, RowAlignedWithFirstOperand]> {
+  let summary = "Row-wise test of whether each chunk value is an element of a hashed list";
+  let description = [{
+      nl.in against the list an nl.membership_table hashed, looked up in its table:
+
+      %r = nl.in_table %x, %table : !nl.chunk<i64> -> !nl.chunk<!storage.nullable<i1>>
+  }];
+
+  let arguments = (ins NLChunk:$value, NLMembershipTableHandle:$table);
+  let results   = (outs NLChunk:$result);
+  let hasVerifier = 1;
+
+  let assemblyFormat = "$value `,` $table attr-dict `:` qualified(type($value)) `->` qualified(type($result))";
+}
+
 def IndexOf : NLOp<"index_of", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise position of the first element of a list equal to a value, or -1";
   let description = [{
