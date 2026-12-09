@@ -634,6 +634,16 @@ bool PathExplorator::canReachTargetWithin(NodeID node, uint64_t hops) const {
     return _target.canReachWithin(node, hops);
 }
 
+void PathExplorator::clearOutputs() {
+    _indices->clear();
+    if (_targets) {
+        _targets->clear();
+    }
+    if (_paths) {
+        _paths->clear();
+    }
+}
+
 void PathExplorator::resizeOutputs(size_t count) {
     _indices->resize(count);
     if (_targets) {
@@ -706,7 +716,7 @@ void PathExplorator::fill(size_t maxCount) {
     _memos->_walks.clear();
     _walkInChunk = false;
 
-    resizeOutputs(maxCount);
+    clearOutputs();
     _written = 0;
 
     const size_t inputSize = _input->size();
@@ -731,7 +741,6 @@ void PathExplorator::fill(size_t maxCount) {
         }
     }
 
-    resizeOutputs(_written);
     _valid = hasWork();
 }
 
@@ -1109,14 +1118,14 @@ void PathExplorator::dependOn(const DependencyList& dependencies, EdgeID arrival
 }
 
 void PathExplorator::emit(size_t seedRow, NodeID target, PathRef path) {
-    (*_indices)[_written] = seedRow;
+    _indices->push_back(seedRow);
 
     if (_targets) {
-        (*_targets)[_written] = target;
+        _targets->push_back(target);
     }
 
     if (_paths) {
-        (*_paths)[_written] = path;
+        _paths->push_back(path);
     }
 
     _written++;
@@ -1144,6 +1153,7 @@ bool PathExplorator::replayWalk(size_t seedRow, size_t maxCount) {
 
     const size_t begin = walk->_begin;
     const size_t count = walk->_count;
+    resizeOutputs(_written + count);
 
     std::fill_n(_indices->begin() + _written, count, seedRow);
 
@@ -1188,7 +1198,7 @@ void PathExplorator::releasePathEntry() {
 }
 
 void PathExplorator::fillDistinct(size_t maxCount) {
-    resizeOutputs(maxCount);
+    clearOutputs();
     _written = 0;
 
     while (_written < maxCount) {
@@ -1213,7 +1223,6 @@ void PathExplorator::fillDistinct(size_t maxCount) {
         }
     }
 
-    resizeOutputs(_written);
     _valid = hasWork();
 }
 

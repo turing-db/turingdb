@@ -355,6 +355,7 @@ private:
     bool endsRepetition(uint64_t depth) const;
     bool isEnd(size_t seedRow, NodeID node) const;
     bool canReachTargetWithin(NodeID node, uint64_t hops) const;
+    void clearOutputs();
     void resizeOutputs(size_t count);
 
     uint64_t expansionKey(NodeID node, uint64_t budget) const;

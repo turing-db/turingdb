@@ -117,15 +117,14 @@ void ReversedPathExplorator::startWalkRow() {
 
 void ReversedPathExplorator::fill(size_t maxCount) {
     std::vector<size_t>& indices = _indices->getRaw();
-    indices.resize(maxCount);
+    indices.clear();
 
     std::vector<NodeID>* targets = _targets ? &_targets->getRaw() : nullptr;
     if (targets) {
-        targets->resize(maxCount);
+        targets->clear();
     }
 
-    size_t written = 0;
-    while (written < maxCount) {
+    while (indices.size() < maxCount) {
         if (_walkRow == _walkIndices.size()) {
             if (!_explorator.isValid()) {
                 break;
@@ -141,12 +140,11 @@ void ReversedPathExplorator::fill(size_t maxCount) {
         }
 
         const NodeID end = _ends[_walkIndices[_walkRow]];
-        for (; _seedRowCursor < _seedRowEnd && written < maxCount; _seedRowCursor++) {
-            indices[written] = _seedRows[_seedRowCursor]._row;
+        for (; _seedRowCursor < _seedRowEnd && indices.size() < maxCount; _seedRowCursor++) {
+            indices.push_back(_seedRows[_seedRowCursor]._row);
             if (targets) {
-                (*targets)[written] = end;
+                targets->push_back(end);
             }
-            written++;
         }
 
         if (_seedRowCursor == _seedRowEnd) {
@@ -155,10 +153,5 @@ void ReversedPathExplorator::fill(size_t maxCount) {
                 startWalkRow();
             }
         }
-    }
-
-    indices.resize(written);
-    if (targets) {
-        targets->resize(written);
     }
 }

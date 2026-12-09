@@ -70,7 +70,7 @@ public:
     // Takes the next @param chunkSize integers, or what is left of them, with the row each
     // one came from. @param values is null where nothing reads the integers.
     void fillChunk(size_t chunkSize, ColumnOptVector<types::Int64::Primitive>* values, std::vector<size_t>& rows) {
-        rows.resize(chunkSize);
+        rows.clear();
         if (values) {
             values->clear();
         }
@@ -91,7 +91,7 @@ public:
                 }
             }
 
-            std::fill_n(rows.begin() + filled, count, _row);
+            rows.resize(filled + count, _row);
             filled += count;
 
             if (finishesRow) {
@@ -101,8 +101,6 @@ public:
                 _position += count;
             }
         }
-
-        rows.resize(filled);
     }
 
 private:
