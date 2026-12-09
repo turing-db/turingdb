@@ -21,6 +21,7 @@ class NLOutputSink;
 class NLPendingEdgeIndex;
 class NLSystemContext;
 class NLWrittenValues;
+class PartDirectory;
 class PendingAdjacency;
 
 // What every handler of a running NLProgram reads the world through: the graph it runs
@@ -69,6 +70,10 @@ public:
     // another loop indexes the write buffer once for the program rather than once per chunk
     PendingAdjacency& getPendingAdjacency() const { return *_pendingAdjacency; }
 
+    // The data parts of the view, built on the first request, so the walks of a program look
+    // nodes up in one directory rather than one per chunk
+    const PartDirectory* getPartDirectory();
+
 private:
     const GraphView* _view {nullptr};
     NLOutputSink* _sink {nullptr};
@@ -79,6 +84,7 @@ private:
     std::unique_ptr<NLWrittenValues> _writtenValues;
     std::unique_ptr<NLPendingEdgeIndex> _pendingEdges;
     std::unique_ptr<PendingAdjacency> _pendingAdjacency;
+    std::unique_ptr<PartDirectory> _partDirectory;
 };
 
 }

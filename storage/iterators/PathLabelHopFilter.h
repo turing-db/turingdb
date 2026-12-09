@@ -10,7 +10,6 @@
 
 namespace db {
 
-class GraphView;
 class PendingAdjacency;
 
 // The hop predicate of a pattern that asks each hop's end node for labels and nothing else,
@@ -18,7 +17,7 @@ class PendingAdjacency;
 // no hop passes.
 class PathLabelHopFilter : public PathHopFilter {
 public:
-    PathLabelHopFilter(const GraphView& view,
+    PathLabelHopFilter(const PartDirectory* parts,
                        const LabelSet& labels,
                        bool matchable,
                        const PendingAdjacency* pendingAdjacency);
@@ -29,7 +28,7 @@ public:
                   std::span<EdgeID> candidateEdges) override;
 
 private:
-    PartDirectory _parts;
+    const PartDirectory* _parts {nullptr};
     LabelSetHandle _labels;
     bool _matchable {true};
     const PendingAdjacency* _pendingAdjacency {nullptr};

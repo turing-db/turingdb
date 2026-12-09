@@ -95,7 +95,9 @@ TEST_F(PathExploratorStepOutputTest, walkHoldsOnlyTheRowsItWrote) {
     ColumnVector<PathRef> paths;
     PathTrie trie;
 
-    PathExplorator explorator(view, &input, 1, 1);
+    const PartDirectory parts(view);
+    PathExplorator::Workspace workspace;
+    PathExplorator explorator(view, &parts, &workspace, &input, 1, 1);
     explorator.addStep(PathStep {._direction = PathExplorationDir::FORWARD});
     explorator.setIndices(&indices);
     explorator.setTargets(&targets);
@@ -120,7 +122,9 @@ TEST_F(PathExploratorStepOutputTest, distinctWalkHoldsOnlyTheRowsItWrote) {
     ColumnVector<size_t> indices;
     ColumnNodeIDs targets;
 
-    PathExplorator explorator(view, &input, 1, 2);
+    const PartDirectory parts(view);
+    PathExplorator::Workspace workspace;
+    PathExplorator explorator(view, &parts, &workspace, &input, 1, 2);
     explorator.addStep(PathStep {._direction = PathExplorationDir::FORWARD});
     explorator.setIndices(&indices);
     explorator.setTargets(&targets);
@@ -149,7 +153,9 @@ TEST_F(PathExploratorStepOutputTest, walkFromTheEndSetHoldsOnlyTheRowsItWrote) {
     ColumnVector<size_t> indices;
     ColumnNodeIDs targets;
 
-    ReversedPathExplorator explorator(view, &input, endNodes, nullptr, body, 1, 1);
+    const PartDirectory parts(view);
+    PathExplorator::Workspace workspace;
+    ReversedPathExplorator explorator(view, &parts, &workspace, &input, endNodes, nullptr, body, 1, 1);
     explorator.setIndices(&indices);
     explorator.setTargets(&targets);
     explorator.fill(ChunkConfig::CHUNK_SIZE);

@@ -198,7 +198,14 @@ public:
     void setDistinctSeeds() { _distinctSeeds = true; }
     bool hasDistinctSeeds() const { return _distinctSeeds; }
 
-    PathExplorator::Memos* getMemos() { return &_memos; }
+    PathExplorator::Workspace* getWorkspace() { return &_workspace; }
+
+    // The body the walk follows and the hop filters its steps read, built for the first chunk
+    // and kept for the query
+    bool hasWalkedBody() const { return !_walkedBody.empty(); }
+    std::span<const PathStep> getWalkedBody() const { return _walkedBody; }
+    void addWalkedStep(const PathStep& step) { _walkedBody.push_back(step); }
+    std::vector<std::unique_ptr<PathHopFilter>>& getHopFilters() { return _hopFilters; }
 
 private:
     ColumnVector<PathRef>* _paths {nullptr};
@@ -218,7 +225,9 @@ private:
     PathTargetIndex _targetIndex;
     bool _distinctEnds {false};
     bool _distinctSeeds {false};
-    PathExplorator::Memos _memos;
+    PathExplorator::Workspace _workspace;
+    std::vector<PathStep> _walkedBody;
+    std::vector<std::unique_ptr<PathHopFilter>> _hopFilters;
 };
 
 // The list a path handle expands to; the interpreter-side counterpart of the MLIR

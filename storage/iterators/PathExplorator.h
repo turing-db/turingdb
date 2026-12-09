@@ -42,7 +42,15 @@ class PathExplorator {
 public:
     static constexpr size_t NO_TAINT = SIZE_MAX;
 
+    // The storage a walk works in: the stacks of its depth-first walk, its memos and the state of
+    // its level and cycle searches. An explorator walks one chunk, and the loop running a walk
+    // over many chunks hands each of them the same workspace, so it is allocated once for the
+    // query. An explorator holds the stacks for its life, since it reads them on every step.
+    struct Workspace;
+
     PathExplorator(const GraphView& view,
+                   const PartDirectory* parts,
+                   Workspace* workspace,
                    const ColumnNodeIDs* inputNodeIDs,
                    uint64_t minHops,
                    uint64_t maxHops);
@@ -83,7 +91,28 @@ public:
     // How many edge records the walk has examined since the last reset
     size_t getCandidateCheckCount() const { return _candidateChecks; }
 
+private:
     static constexpr size_t MAX_DEPENDENCIES = 4;
+
+    struct Step : PathStep {
+        std::vector<uint64_t> _edgeTypeWords;
+
+        bool readsRepetition() const { return _hopFilter && _hopFilter->readsRepetition(); }
+        bool readsSeedRow() const { return _hopFilter && _hopFilter->readsSeedRow(); }
+    };
+
+    // The candidates of one node on the path, a range of the candidate stacks. The held edges
+    // its subtree's ends depend on start at _dependencyBegin on the dependency stack; _taint is
+    // the shallowest path position of the ones folded away past MAX_DEPENDENCIES
+    struct Frame {
+        size_t _candidateBegin {0};
+        size_t _candidateEnd {0};
+        size_t _next {0};
+        NodeID _node;
+        uint64_t _budget {0};
+        size_t _dependencyBegin {0};
+        size_t _taint {NO_TAINT};
+    };
 
     // An edge held at _position on the path that a subtree's ends depend on
     struct Dependency {
@@ -159,38 +188,6 @@ public:
         void grow();
     };
 
-    // The hash tables of a walk, emptied in constant time between seeds and chunks. The loop
-    // running a walk over many chunks lends the explorator of each chunk the same ones, so
-    // they are allocated once for the query.
-    struct Memos {
-        KeySet _emittedEnds;
-        ExpansionMemo _expansions;
-        WalkMemo _walks;
-    };
-
-    void setMemos(Memos* memos) { _memos = memos; }
-
-private:
-    struct Step : PathStep {
-        std::vector<uint64_t> _edgeTypeWords;
-
-        bool readsRepetition() const { return _hopFilter && _hopFilter->readsRepetition(); }
-        bool readsSeedRow() const { return _hopFilter && _hopFilter->readsSeedRow(); }
-    };
-
-    // The candidates of one node on the path, a range of the candidate stacks. The held edges
-    // its subtree's ends depend on start at _dependencyBegin on the dependency stack; _taint is
-    // the shallowest path position of the ones folded away past MAX_DEPENDENCIES
-    struct Frame {
-        size_t _candidateBegin {0};
-        size_t _candidateEnd {0};
-        size_t _next {0};
-        NodeID _node;
-        uint64_t _budget {0};
-        size_t _dependencyBegin {0};
-        size_t _taint {NO_TAINT};
-    };
-
     // The position of every edge on a path long enough to saturate the signature, one probe
     // away; a shorter path is scanned. Edges leave in the order they came, so a pop only ever
     // empties the last slot of its probe chain, and a slot counts only while its stamp is the
@@ -212,6 +209,21 @@ private:
         size_t find(std::span<const EdgeID> path, EdgeID edge) const;
         void rebuild(std::span<const EdgeID> path);
         void place(EdgeID edge, size_t position);
+    };
+
+    // The depth-first walk leaving the seed of row _seedRow: the edges and nodes it stands on,
+    // and the candidates of every node it descended through
+    struct Stacks {
+        std::vector<EdgeID> _pathEdges;
+        // The node at each depth of the walk, kept only for a body of several steps
+        std::vector<NodeID> _pathNodes;
+        PathEdgeTable _pathEdgeTable;
+        std::vector<PathRef> _pathEntries;
+        std::vector<uint64_t> _pathSignatures;
+        std::vector<Frame> _frames;
+        std::vector<NodeID> _candidateNodes;
+        std::vector<EdgeID> _candidateEdges;
+        std::vector<Dependency> _dependencies;
     };
 
     // The multi-source search of the distinct mode: one bit per seed of the current batch in
@@ -266,6 +278,9 @@ private:
         std::vector<NodeID> _next;
         std::unordered_map<uint64_t, bool> _seeds;
         std::unordered_map<uint64_t, ComponentNode> _components;
+        // The pending edges the seeds and components were searched over: a chunk walking more
+        // of them searches again
+        size_t _edgeIDBound {0};
         std::vector<ComponentFrame> _frames;
         std::vector<NodeID> _candidateNodes;
         std::vector<EdgeID> _candidateEdges;
@@ -293,15 +308,12 @@ private:
     bool _distinctSeeds {false};
     size_t _lookahead {1};
 
-    PartDirectory _parts;
+    const PartDirectory* _parts {nullptr};
     const Tombstones* _tombstones {nullptr};
     bool _filterTombstones {false};
 
-    Reachability _reach;
-    CycleSearch _cycleSearch;
+    Workspace* _workspace {nullptr};
 
-    // The depth-first walk leaving the seed of row _seedRow: the edges and nodes it stands
-    // on, and the candidates of every node it descended through
     bool _active {false};
     size_t _seedRow {0};
     size_t _arena {0};
@@ -309,15 +321,7 @@ private:
     size_t _pinned {0};
     NodeID _targetNode;
     PathTargetHandle _target;
-    std::vector<EdgeID> _pathEdges;
-    // The node at each depth of the walk, kept only for a body of several steps
-    std::vector<NodeID> _pathNodes;
-    PathEdgeTable _pathEdgeTable;
-    std::vector<PathRef> _pathEntries;
-    std::vector<uint64_t> _pathSignatures;
-    std::vector<Frame> _frames;
-    std::vector<NodeID> _candidateNodes;
-    std::vector<EdgeID> _candidateEdges;
+    Stacks _stacks;
 
     // Set while the walk only owes its caller the set of nodes it ends on, which lets a
     // subtree that no held edge constrained stand in for every later arrival at its node
@@ -333,10 +337,6 @@ private:
     // Set while the current walk started in the chunk being filled, at row _walkBegin of it
     bool _walkInChunk {false};
     size_t _walkBegin {0};
-    std::vector<Dependency> _dependencies;
-
-    Memos _ownMemos;
-    Memos* _memos {&_ownMemos};
 
     size_t _seedCursor {0};
     size_t _written {0};
@@ -415,6 +415,17 @@ private:
     void appendReachCandidates(std::span<const EdgeRecord> edges);
     void appendPendingReachCandidates(NodeID node);
     void finishBatch();
+};
+
+struct PathExplorator::Workspace {
+    Stacks _stacks;
+
+    KeySet _emittedEnds;
+    ExpansionMemo _expansions;
+    WalkMemo _walks;
+
+    Reachability _reach;
+    CycleSearch _cycleSearch;
 };
 
 static_assert(NonRootChunkWriter<PathExplorator>);

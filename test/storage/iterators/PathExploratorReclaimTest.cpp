@@ -109,7 +109,9 @@ protected:
         ColumnVector<PathRef> paths;
         PathTrie trie;
 
-        PathExplorator explorator(view, &input, 1, maxHops);
+        const PartDirectory parts(view);
+        PathExplorator::Workspace workspace;
+        PathExplorator explorator(view, &parts, &workspace, &input, 1, maxHops);
 
         explorator.addStep(PathStep {._direction = PathExplorationDir::FORWARD});
         explorator.setIndices(&indices);
@@ -172,7 +174,9 @@ TEST_F(PathExploratorReclaimTest, exploratorsSharingATrieKeepTheirOwnEntries) {
     ColumnVector<size_t> outerIndices;
     ColumnNodeIDs outerTargets;
     ColumnVector<PathRef> outerPaths;
-    PathExplorator outer(view, &input, 1, 3);
+    const PartDirectory parts(view);
+    PathExplorator::Workspace outerWorkspace;
+    PathExplorator outer(view, &parts, &outerWorkspace, &input, 1, 3);
     outer.addStep(PathStep {._direction = PathExplorationDir::FORWARD});
     outer.setIndices(&outerIndices);
     outer.setTargets(&outerTargets);
@@ -185,7 +189,8 @@ TEST_F(PathExploratorReclaimTest, exploratorsSharingATrieKeepTheirOwnEntries) {
         ColumnVector<size_t> innerIndices;
         ColumnNodeIDs innerTargets;
         ColumnVector<PathRef> innerPaths;
-        PathExplorator inner(view, &input, 1, 2);
+        PathExplorator::Workspace innerWorkspace;
+        PathExplorator inner(view, &parts, &innerWorkspace, &input, 1, 2);
         inner.addStep(PathStep {._direction = PathExplorationDir::FORWARD});
         inner.setIndices(&innerIndices);
         inner.setTargets(&innerTargets);

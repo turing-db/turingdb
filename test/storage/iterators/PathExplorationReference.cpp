@@ -182,7 +182,9 @@ size_t turing::test::collectPaths(const GraphView& view,
     PathTrie trie;
     ListBuffer<> buffer;
 
-    PathExplorator explorator(view, &input, minHops, maxHops);
+    const PartDirectory parts(view);
+    PathExplorator::Workspace workspace;
+    PathExplorator explorator(view, &parts, &workspace, &input, minHops, maxHops);
 
     explorator.addStep(PathStep {._direction = direction, ._edgeTypes = options.getEdgeTypes(), ._hopFilter = options._hopFilter});
     explorator.setIndices(&indices);

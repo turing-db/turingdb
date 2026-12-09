@@ -458,6 +458,39 @@ private:
     std::vector<size_t> _frameEnds;
 };
 
+void buildWalkedBody(NLExecutionContext* context, NLExplorePathsLoopData* loopData) {
+    const PartDirectory* parts = context->getPartDirectory();
+    const PendingAdjacency* pendingAdjacency = context->getWriteBuffer() ? &context->getPendingAdjacency() : nullptr;
+    std::vector<std::unique_ptr<PathHopFilter>>& hopFilters = loopData->getHopFilters();
+
+    const size_t stepCount = loopData->getStepCount();
+    for (size_t step = 0; step < stepCount; step++) {
+        const NLExploreStep* exploreStep = loopData->getStep(step);
+
+        PathStep bodyStep;
+        bodyStep._direction = exploreStep->getDirection();
+
+        if (exploreStep->filtersByType()) {
+            bodyStep._edgeTypes = exploreStep->getEdgeTypes();
+        }
+
+        PathHopFilter* hopFilter = nullptr;
+        if (exploreStep->filtersByHopLabels()) {
+            hopFilter = hopFilters.emplace_back(std::make_unique<PathLabelHopFilter>(parts,
+                                                                                     exploreStep->getHopLabels(),
+                                                                                     exploreStep->areHopLabelsMatchable(),
+                                                                                     pendingAdjacency)).get();
+        }
+
+        if (exploreStep->hasHopFilter()) {
+            hopFilter = hopFilters.emplace_back(std::make_unique<NLHopFilter>(context, exploreStep, hopFilter)).get();
+        }
+
+        bodyStep._hopFilter = hopFilter;
+        loopData->addWalkedStep(bodyStep);
+    }
+}
+
 // The direction and edge types every step of the body follows together: what a walk can reach
 // over them bounds what the body reaches, so the pruning indexes are built over them
 PathExplorationDir combinedDirection(const NLExplorePathsLoopData* loopData) {
@@ -516,6 +549,7 @@ void sampledBodyOf(std::span<const PathStep> walkedBody, std::vector<PathStep>& 
 // first time the seeds seen over all its chunks make the enumeration costlier than the
 // index; null until then
 const PathDistanceIndex* pruningIndexFor(const GraphView& view,
+                                         const PartDirectory& parts,
                                          NLExplorePathsLoopData* loopData,
                                          uint64_t maxHops,
                                          const PathDistanceIndex::SeedExpansion& expansion) {
@@ -528,7 +562,6 @@ const PathDistanceIndex* pruningIndexFor(const GraphView& view,
     combinedEdgeTypes(loopData, edgeTypes);
 
     const PathExplorationDir direction = combinedDirection(loopData);
-    const PartDirectory parts(view);
     const double walkChecks = PathDistanceIndex::estimatedEnumerationChecks(parts, expansion, loopData->getSeedsSeen(), maxHops);
     const bool built = index->buildWithin(view, loopData->getEndLabels(), direction, edgeTypes, maxHops, walkChecks);
 
@@ -614,6 +647,8 @@ void runFromTheEndSet(NLExecutionContext* context,
     const LabelSet* endLabels = loopData->filtersByEndLabels() ? &loopData->getEndLabels() : nullptr;
 
     ReversedPathExplorator explorator(view,
+                                      context->getPartDirectory(),
+                                      loopData->getWorkspace(),
                                       loopData->getInput(),
                                       endNodes,
                                       endLabels,
@@ -624,7 +659,6 @@ void runFromTheEndSet(NLExecutionContext* context,
     explorator.setTargets(loopData->getTargets());
     const bool distinctEnds = loopData->isDistinctEnds();
     explorator.setDistinctEnds(distinctEnds);
-    explorator.setMemos(loopData->getMemos());
 
     if (context->getWriteBuffer()) {
         const PendingAdjacency& pendingAdjacency = context->getPendingAdjacency();
@@ -695,7 +729,8 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
     const uint64_t maxHops = loopData->isMatchable() ? edgesOfRepetitions(loopData->getMaxHops(), stepCount) : 0;
 
     const GraphView& view = *context->getView();
-    PathExplorator explorator(view, inputNodeIDs, minHops, maxHops);
+    const PartDirectory* parts = context->getPartDirectory();
+    PathExplorator explorator(view, parts, loopData->getWorkspace(), inputNodeIDs, minHops, maxHops);
     explorator.setIndices(loopData->getIndices());
     explorator.setTargets(loopData->getTargets());
 
@@ -706,7 +741,6 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
     const bool distinctEnds = loopData->isDistinctEnds();
     explorator.setDistinctEnds(distinctEnds);
     explorator.setDistinctSeeds(loopData->hasDistinctSeeds());
-    explorator.setMemos(loopData->getMemos());
 
     const CommitWriteBuffer* writeBuffer = context->getWriteBuffer();
     if (writeBuffer) {
@@ -721,29 +755,12 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
     // hold, so only a pending edge puts the two pruning indexes below out of date.
     const bool walksPendingEdges = writeBuffer && writeBuffer->numPendingEdges() > 0;
 
-    std::vector<std::optional<NLHopFilter>> hopRegionFilters(stepCount);
-    std::vector<std::optional<PathLabelHopFilter>> hopLabelFilters(stepCount);
-    std::vector<PathStep> walkedBody(stepCount);
-    for (size_t step = 0; step < stepCount; step++) {
-        const NLExploreStep* exploreStep = loopData->getStep(step);
-        PathStep& bodyStep = walkedBody[step];
-        bodyStep._direction = exploreStep->getDirection();
+    if (!loopData->hasWalkedBody()) {
+        buildWalkedBody(context, loopData);
+    }
 
-        if (exploreStep->filtersByType()) {
-            bodyStep._edgeTypes = exploreStep->getEdgeTypes();
-        }
-
-        PathHopFilter* hopFilter = nullptr;
-        if (exploreStep->filtersByHopLabels()) {
-            const PendingAdjacency* pendingAdjacency = writeBuffer ? &context->getPendingAdjacency() : nullptr;
-            hopFilter = &hopLabelFilters[step].emplace(view, exploreStep->getHopLabels(), exploreStep->areHopLabelsMatchable(), pendingAdjacency);
-        }
-
-        if (exploreStep->hasHopFilter()) {
-            hopFilter = &hopRegionFilters[step].emplace(context, exploreStep, hopFilter);
-        }
-
-        bodyStep._hopFilter = hopFilter;
+    const std::span<const PathStep> walkedBody = loopData->getWalkedBody();
+    for (const PathStep& bodyStep : walkedBody) {
         explorator.addStep(bodyStep);
     }
 
@@ -771,15 +788,14 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
     // the walk does rather than what the average node carrying the type does
     std::vector<PathStep> body;
     PathDistanceIndex::SeedExpansion expansion;
-    const PartDirectory parts(view);
     if (weighsTheEndSet || (prunes && readsSample)) {
         sampledBodyOf(walkedBody, body);
-        PathDistanceIndex::sampleSeedExpansion(parts, body, inputNodeIDs->getRaw(), expansion);
+        PathDistanceIndex::sampleSeedExpansion(*parts, body, inputNodeIDs->getRaw(), expansion);
     }
 
     if (weighsTheEndSet) {
         PathDistanceIndex::SeedExpansion fromEnds;
-        if (ReversedPathExplorator::isCheaper(parts, body, expansion, inputNodeIDs->size(), endNodes, maxHops, fromEnds)) {
+        if (ReversedPathExplorator::isCheaper(*parts, body, expansion, inputNodeIDs->size(), endNodes, maxHops, fromEnds)) {
             runFromTheEndSet(context, loopData, body, endNodes, minHops, maxHops, walksPendingEdges, fromEnds);
             return;
         }
@@ -792,7 +808,7 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
     if (filtersByEndLabels) {
         explorator.setEndLabels(&loopData->getEndLabels());
         if (prunes && !everyHopEnds) {
-            explorator.setDistanceIndex(pruningIndexFor(view, loopData, maxHops, expansion));
+            explorator.setDistanceIndex(pruningIndexFor(view, *parts, loopData, maxHops, expansion));
         }
     }
 

@@ -5,6 +5,7 @@
 #include "TuringConfig.h"
 #include "VectorDatabase.h"
 
+#include "iterators/PartDirectory.h"
 #include "versioning/CommitWriteBuffer.h"
 #include "versioning/PendingAdjacency.h"
 
@@ -33,6 +34,14 @@ NLExecutionContext::NLExecutionContext(const GraphView* view,
 }
 
 NLExecutionContext::~NLExecutionContext() {
+}
+
+const PartDirectory* NLExecutionContext::getPartDirectory() {
+    if (!_partDirectory) {
+        _partDirectory = std::make_unique<PartDirectory>(*_view);
+    }
+
+    return _partDirectory.get();
 }
 
 vec::VectorDatabase* NLExecutionContext::getVectorDatabase() const {

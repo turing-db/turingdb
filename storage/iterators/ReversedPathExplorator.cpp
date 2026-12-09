@@ -22,13 +22,15 @@ void reverseBody(ReversedPathExplorator::Body body, std::vector<PathStep>& rever
 }
 
 ReversedPathExplorator::ReversedPathExplorator(const GraphView& view,
+                                               const PartDirectory* parts,
+                                               PathExplorator::Workspace* workspace,
                                                const ColumnNodeIDs* inputNodeIDs,
                                                std::span<const NodeID> endNodeSet,
                                                const LabelSet* endLabels,
                                                Body body,
                                                uint64_t minHops,
                                                uint64_t maxHops)
-    : _explorator(view, &_ends, minHops, maxHops)
+    : _explorator(view, parts, workspace, &_ends, minHops, maxHops)
 {
     _explorator.setDistinctSeeds(true);
 
@@ -85,10 +87,6 @@ bool ReversedPathExplorator::isCheaper(const PartDirectory& parts,
 
 void ReversedPathExplorator::setDistinctEnds(bool distinct) {
     _explorator.setDistinctEnds(distinct);
-}
-
-void ReversedPathExplorator::setMemos(PathExplorator::Memos* memos) {
-    _explorator.setMemos(memos);
 }
 
 void ReversedPathExplorator::setTargetIndex(const PathTargetIndex* index) {

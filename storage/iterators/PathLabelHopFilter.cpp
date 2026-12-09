@@ -2,15 +2,14 @@
 
 #include "datapart/NodeContainer.h"
 #include "versioning/PendingAdjacency.h"
-#include "views/GraphView.h"
 
 using namespace db;
 
-PathLabelHopFilter::PathLabelHopFilter(const GraphView& view,
+PathLabelHopFilter::PathLabelHopFilter(const PartDirectory* parts,
                                        const LabelSet& labels,
                                        bool matchable,
                                        const PendingAdjacency* pendingAdjacency)
-    : _parts(view),
+    : _parts(parts),
     _labels(labels),
     _matchable(matchable),
     _pendingAdjacency(pendingAdjacency)
@@ -55,14 +54,14 @@ size_t PathLabelHopFilter::filter(std::span<PathHopFrame> frames,
 }
 
 LabelSetHandle PathLabelHopFilter::labelSetOf(NodeID node) const {
-    if (node.getValue() >= _parts.getAllocatedNodeCount()) {
+    if (node.getValue() >= _parts->getAllocatedNodeCount()) {
         return _pendingAdjacency ? _pendingAdjacency->labelSetOf(node) : LabelSetHandle {};
     }
 
-    const size_t owner = _parts.ownerIndex(node);
-    if (owner == _parts.size()) {
+    const size_t owner = _parts->ownerIndex(node);
+    if (owner == _parts->size()) {
         return {};
     }
 
-    return _parts.get(owner)._nodes->getNodeLabelSet(node);
+    return _parts->get(owner)._nodes->getNodeLabelSet(node);
 }

@@ -276,7 +276,11 @@ protected:
         PathTrie trie;
         ListBuffer<> buffer;
 
+        const PartDirectory parts(view);
+        PathExplorator::Workspace workspace;
         PathExplorator explorator(view,
+                                  &parts,
+                                  &workspace,
                                   _seeds,
                                   edgeBound(minRepetitions, stepCount),
                                   edgeBound(maxRepetitions, stepCount));
@@ -561,7 +565,9 @@ TEST_F(PathExploratorBodyTest, readsOneHopOfEachRepetition) {
     PathTrie trie;
     ListBuffer<> buffer;
 
-    PathExplorator explorator(view, &_input, 0, 3 * stepCount);
+    const PartDirectory parts(view);
+    PathExplorator::Workspace workspace;
+    PathExplorator explorator(view, &parts, &workspace, &_input, 0, 3 * stepCount);
 
     explorator.addStep(PathStep {._direction = PathExplorationDir::FORWARD});
     explorator.addStep(PathStep {._direction = PathExplorationDir::BOTH});

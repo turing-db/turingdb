@@ -28,6 +28,8 @@ public:
     using Body = std::span<const PathStep>;
 
     ReversedPathExplorator(const GraphView& view,
+                           const PartDirectory* parts,
+                           PathExplorator::Workspace* workspace,
                            const ColumnNodeIDs* inputNodeIDs,
                            std::span<const NodeID> endNodeSet,
                            const LabelSet* endLabels,
@@ -51,7 +53,6 @@ public:
     void setIndices(ColumnVector<size_t>* indices) { _indices = indices; }
     void setTargets(ColumnNodeIDs* targets) { _targets = targets; }
     void setDistinctEnds(bool distinct);
-    void setMemos(PathExplorator::Memos* memos);
     void setTargetIndex(const PathTargetIndex* index);
     void setPendingAdjacency(const PendingAdjacency* adjacency, size_t edgeIDBound);
 

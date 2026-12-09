@@ -254,7 +254,9 @@ void timeExploration(const GraphView& view,
     ColumnVector<PathRef> paths;
     PathTrie trie;
 
-    PathExplorator explorator(view, &seeds, minHops, maxHops);
+    const PartDirectory parts(view);
+    PathExplorator::Workspace workspace;
+    PathExplorator explorator(view, &parts, &workspace, &seeds, minHops, maxHops);
 
     explorator.addStep(PathStep {._direction = PathExplorationDir::FORWARD});
     explorator.setIndices(&indices);

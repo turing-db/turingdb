@@ -116,7 +116,9 @@ protected:
         ColumnVector<size_t> indices;
         ColumnNodeIDs targets;
 
-        ReversedPathExplorator explorator(view, &input, endNodeSet, options._endLabels, body, minHops, maxHops);
+        const PartDirectory parts(view);
+        PathExplorator::Workspace workspace;
+        ReversedPathExplorator explorator(view, &parts, &workspace, &input, endNodeSet, options._endLabels, body, minHops, maxHops);
         explorator.setIndices(&indices);
         explorator.setTargets(&targets);
         explorator.setDistinctEnds(options._distinctEnds);
@@ -187,7 +189,9 @@ protected:
         ColumnVector<size_t> indices;
         ColumnNodeIDs targets;
 
-        PathExplorator explorator(view, &input, minHops, maxHops);
+        const PartDirectory parts(view);
+        PathExplorator::Workspace workspace;
+        PathExplorator explorator(view, &parts, &workspace, &input, minHops, maxHops);
         explorator.setIndices(&indices);
         explorator.setTargets(&targets);
         for (const PathStep& step : body) {

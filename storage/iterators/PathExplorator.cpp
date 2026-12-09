@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <utility>
 
 #include "EdgeTypeMatch.h"
 #include "PathDistanceIndex.h"
@@ -419,6 +420,8 @@ const PathExplorator::DependencyList* PathExplorator::ExpansionMemo::find(uint64
 }
 
 PathExplorator::PathExplorator(const GraphView& view,
+                               const PartDirectory* parts,
+                               Workspace* workspace,
                                const ColumnNodeIDs* inputNodeIDs,
                                uint64_t minHops,
                                uint64_t maxHops)
@@ -426,10 +429,12 @@ PathExplorator::PathExplorator(const GraphView& view,
     _input(inputNodeIDs),
     _minHops(minHops),
     _maxHops(maxHops),
-    _parts(view),
+    _parts(parts),
     _tombstones(&view.tombstones()),
-    _filterTombstones(view.tombstones().hasEdges())
+    _filterTombstones(view.tombstones().hasEdges()),
+    _workspace(workspace)
 {
+    std::swap(_stacks, _workspace->_stacks);
     reset();
 }
 
@@ -437,6 +442,8 @@ PathExplorator::~PathExplorator() {
     if (_trie) {
         releaseArena();
     }
+
+    std::swap(_stacks, _workspace->_stacks);
 }
 
 void PathExplorator::setPaths(ColumnVector<PathRef>* paths, PathTrie* trie) {
@@ -457,7 +464,7 @@ void PathExplorator::setPaths(ColumnVector<PathRef>* paths, PathTrie* trie) {
 
 void PathExplorator::addStep(const PathStep& step) {
     Step& added = _steps.emplace_back(Step {step});
-    _reach._reached.resize(_steps.size());
+    _workspace->_reach._reached.resize(_steps.size());
 
     std::vector<uint64_t>& words = added._edgeTypeWords;
     for (const EdgeTypeID edgeType : step._edgeTypes) {
@@ -523,7 +530,7 @@ bool PathExplorator::levelsFindTrails() const {
 }
 
 PathReachTable& PathExplorator::reachTableAt(uint64_t level) {
-    return _reach._reached[level % _steps.size()];
+    return _workspace->_reach._reached[level % _steps.size()];
 }
 
 bool PathExplorator::searchesSeedCycles() const {
@@ -548,7 +555,7 @@ void PathExplorator::setPendingAdjacency(const PendingAdjacency* adjacency, size
 }
 
 bool PathExplorator::isPendingNode(NodeID node) const {
-    return node.getValue() >= _parts.getAllocatedNodeCount();
+    return node.getValue() >= _parts->getAllocatedNodeCount();
 }
 
 size_t PathExplorator::nodeIDBound() const {
@@ -556,15 +563,15 @@ size_t PathExplorator::nodeIDBound() const {
         return _pendingAdjacency->getNodeIDBound();
     }
 
-    return _parts.getAllocatedNodeCount();
+    return _parts->getAllocatedNodeCount();
 }
 
 void PathExplorator::prefetchNodeData(NodeID node, size_t partIndex) const {
-    if (partIndex >= _parts.size()) {
+    if (partIndex >= _parts->size()) {
         return;
     }
 
-    const PartDirectory::Entry& part = _parts.get(partIndex);
+    const PartDirectory::Entry& part = _parts->get(partIndex);
     const std::span<const NodeEdgeData> nodeData = part._indexer->getNodeData();
     const size_t offset = part._indexer->getPatchNodeCount() + (node - part._firstNodeID).getValue();
 
@@ -574,7 +581,7 @@ void PathExplorator::prefetchNodeData(NodeID node, size_t partIndex) const {
 }
 
 bool PathExplorator::hasWork() const {
-    return _active || _reach._batchActive || _seedCursor < _input->size();
+    return _active || _workspace->_reach._batchActive || _seedCursor < _input->size();
 }
 
 const PathExplorator::Step& PathExplorator::stepAt(uint64_t depth) const {
@@ -590,12 +597,12 @@ LabelSetHandle PathExplorator::labelSetOf(NodeID node) const {
         return _pendingAdjacency ? _pendingAdjacency->labelSetOf(node) : LabelSetHandle {};
     }
 
-    const size_t owner = _parts.ownerIndex(node);
-    if (owner == _parts.size()) {
+    const size_t owner = _parts->ownerIndex(node);
+    if (owner == _parts->size()) {
         return {};
     }
 
-    return _parts.get(owner)._nodes->getNodeLabelSet(node);
+    return _parts->get(owner)._nodes->getNodeLabelSet(node);
 }
 
 bool PathExplorator::isEnd(size_t seedRow, NodeID node) const {
@@ -659,21 +666,21 @@ void PathExplorator::reset() {
     _seedRow = 0;
     _pinned = 0;
     _target = PathTargetHandle {};
-    _pathEdgeTable.clear();
-    _pathEdges.clear();
-    _pathNodes.clear();
-    _pathEntries.clear();
-    _pathSignatures.clear();
-    _frames.clear();
-    _candidateNodes.clear();
-    _candidateEdges.clear();
-    _dependencies.clear();
+    _stacks._pathEdgeTable.clear();
+    _stacks._pathEdges.clear();
+    _stacks._pathNodes.clear();
+    _stacks._pathEntries.clear();
+    _stacks._pathSignatures.clear();
+    _stacks._frames.clear();
+    _stacks._candidateNodes.clear();
+    _stacks._candidateEdges.clear();
+    _stacks._dependencies.clear();
 
     if (_trie) {
         _trie->truncateArena(_arena, 0);
     }
 
-    if (_reach._batchActive) {
+    if (_workspace->_reach._batchActive) {
         finishBatch();
     }
 
@@ -698,7 +705,7 @@ void PathExplorator::fill(size_t maxCount) {
         // walk: the budget is then the same at every depth and would key every node alike.
         // What separates two arrivals there is the depth, which decides how much of the
         // subtree clears the minimum, and it stops mattering once the minimum is reached
-        const uint64_t hopCeiling = std::max<uint64_t>(_parts.getAllocatedEdgeCount(), _pendingEdgeIDBound);
+        const uint64_t hopCeiling = std::max<uint64_t>(_parts->getAllocatedEdgeCount(), _pendingEdgeIDBound);
         _keysDepth = _maxHops > hopCeiling;
         _expansionSpan = _keysDepth ? std::min(_minHops, hopCeiling) + _steps.size() - 1 : _maxHops;
 
@@ -713,7 +720,7 @@ void PathExplorator::fill(size_t maxCount) {
     }
 
     _replaysWalks = !_distinctSeeds && std::ranges::none_of(_steps, &Step::readsSeedRow);
-    _memos->_walks.clear();
+    _workspace->_walks.clear();
     _walkInChunk = false;
 
     clearOutputs();
@@ -746,24 +753,24 @@ void PathExplorator::fill(size_t maxCount) {
 
 void PathExplorator::startSeed(size_t row) {
     if (_prunes) {
-        _memos->_emittedEnds.clear();
-        _memos->_expansions.clear();
+        _workspace->_emittedEnds.clear();
+        _workspace->_expansions.clear();
     }
 
     _seedRow = row;
     _walkInChunk = true;
     _walkBegin = _written;
-    _pathEdgeTable.clear();
-    _pathEdges.clear();
-    _pathNodes.clear();
-    _pathSignatures.clear();
-    _pathSignatures.push_back(0);
-    _pathEntries.clear();
-    _pathEntries.push_back(PathTrie::ROOT);
-    _frames.clear();
-    _candidateNodes.clear();
-    _candidateEdges.clear();
-    _dependencies.clear();
+    _stacks._pathEdgeTable.clear();
+    _stacks._pathEdges.clear();
+    _stacks._pathNodes.clear();
+    _stacks._pathSignatures.clear();
+    _stacks._pathSignatures.push_back(0);
+    _stacks._pathEntries.clear();
+    _stacks._pathEntries.push_back(PathTrie::ROOT);
+    _stacks._frames.clear();
+    _stacks._candidateNodes.clear();
+    _stacks._candidateEdges.clear();
+    _stacks._dependencies.clear();
     _target = PathTargetHandle {};
 
     const NodeID seed = (*_input)[row];
@@ -775,7 +782,7 @@ void PathExplorator::startSeed(size_t row) {
         }
     }
 
-    if (_minHops == 0 && isEnd(row, seed) && (!_prunes || _memos->_emittedEnds.insert(seed.getValue()))) {
+    if (_minHops == 0 && isEnd(row, seed) && (!_prunes || _workspace->_emittedEnds.insert(seed.getValue()))) {
         emit(row, seed, PathTrie::ROOT);
     }
 
@@ -788,18 +795,18 @@ void PathExplorator::startSeed(size_t row) {
 }
 
 void PathExplorator::step() {
-    Frame& frame = _frames.back();
+    Frame& frame = _stacks._frames.back();
     if (frame._next == frame._candidateEnd) {
         popFrame();
         return;
     }
 
     const size_t candidate = frame._next;
-    const NodeID node = _candidateNodes[candidate];
-    const EdgeID edge = _candidateEdges[candidate];
+    const NodeID node = _stacks._candidateNodes[candidate];
+    const EdgeID edge = _stacks._candidateEdges[candidate];
     frame._next++;
 
-    const uint64_t depth = _frames.size();
+    const uint64_t depth = _stacks._frames.size();
     const bool emits = depth >= _minHops && endsRepetition(depth) && isEnd(_seedRow, node);
     const bool expands = depth < _maxHops;
 
@@ -809,10 +816,10 @@ void PathExplorator::step() {
 
     PathRef entry = PathTrie::ROOT;
     if (_paths) {
-        entry = _trie->append(_arena, _pathEntries.back(), edge, node, depth);
+        entry = _trie->append(_arena, _stacks._pathEntries.back(), edge, node, depth);
     }
 
-    if (emits && (!_prunes || _memos->_emittedEnds.insert(node.getValue()))) {
+    if (emits && (!_prunes || _workspace->_emittedEnds.insert(node.getValue()))) {
         emit(_seedRow, node, entry);
         if (_paths) {
             _pinned = _trie->getArenaSize(_arena);
@@ -824,7 +831,7 @@ void PathExplorator::step() {
     }
 
     if (_remembersExpansions) {
-        const DependencyList* remembered = _memos->_expansions.find(expansionKey(node, _maxHops - depth));
+        const DependencyList* remembered = _workspace->_expansions.find(expansionKey(node, _maxHops - depth));
 
         if (remembered && remembered->_count == 0) {
             return;
@@ -836,62 +843,62 @@ void PathExplorator::step() {
 
     const size_t ahead = candidate + _lookahead;
     if (_lookahead > 0 && ahead < frame._candidateEnd) {
-        const NodeID aheadNode = _candidateNodes[ahead];
-        prefetchNodeData(aheadNode, _parts.ownerIndex(aheadNode));
+        const NodeID aheadNode = _stacks._candidateNodes[ahead];
+        prefetchNodeData(aheadNode, _parts->ownerIndex(aheadNode));
     }
 
-    _pathEdges.push_back(edge);
-    if (_pathEdges.size() > scannedPathEdges) {
-        _pathEdgeTable.push(_pathEdges);
+    _stacks._pathEdges.push_back(edge);
+    if (_stacks._pathEdges.size() > scannedPathEdges) {
+        _stacks._pathEdgeTable.push(_stacks._pathEdges);
     }
-    _pathSignatures.push_back(_pathSignatures.back() | signatureBit(edge));
+    _stacks._pathSignatures.push_back(_stacks._pathSignatures.back() | signatureBit(edge));
     if (_paths) {
-        _pathEntries.push_back(entry);
+        _stacks._pathEntries.push_back(entry);
     }
 
     descend(node);
 }
 
 void PathExplorator::popFrame() {
-    const Frame frame = _frames.back();
-    const size_t depth = _frames.size() - 1;
-    _candidateNodes.resize(frame._candidateBegin);
-    _candidateEdges.resize(frame._candidateBegin);
-    _frames.pop_back();
+    const Frame frame = _stacks._frames.back();
+    const size_t depth = _stacks._frames.size() - 1;
+    _stacks._candidateNodes.resize(frame._candidateBegin);
+    _stacks._candidateEdges.resize(frame._candidateBegin);
+    _stacks._frames.pop_back();
 
     if (_steps.size() > 1) {
-        _pathNodes.pop_back();
+        _stacks._pathNodes.pop_back();
     }
 
     if (_remembersExpansions) {
         size_t taint = frame._taint;
 
-        const bool dependsOnHeldEdges = _dependencies.size() > frame._dependencyBegin;
+        const bool dependsOnHeldEdges = _stacks._dependencies.size() > frame._dependencyBegin;
         if (dependsOnHeldEdges) {
             keepDependenciesAbove(frame._dependencyBegin, depth, taint);
         }
 
         if (taint >= depth) {
-            const std::span<const Dependency> dependencies(_dependencies.data() + frame._dependencyBegin,
-                                                           _dependencies.size() - frame._dependencyBegin);
-            _memos->_expansions.remember(expansionKey(frame._node, frame._budget), dependencies);
+            const std::span<const Dependency> dependencies(_stacks._dependencies.data() + frame._dependencyBegin,
+                                                           _stacks._dependencies.size() - frame._dependencyBegin);
+            _workspace->_expansions.remember(expansionKey(frame._node, frame._budget), dependencies);
         }
 
-        if (!_frames.empty()) {
-            _frames.back()._taint = std::min(_frames.back()._taint, taint);
+        if (!_stacks._frames.empty()) {
+            _stacks._frames.back()._taint = std::min(_stacks._frames.back()._taint, taint);
         }
     }
 
-    if (_frames.empty()) {
+    if (_stacks._frames.empty()) {
         _active = false;
         return;
     }
 
-    if (_pathEdgeTable._active) {
-        _pathEdgeTable.pop(_pathEdges);
+    if (_stacks._pathEdgeTable._active) {
+        _stacks._pathEdgeTable.pop(_stacks._pathEdges);
     }
-    _pathEdges.pop_back();
-    _pathSignatures.pop_back();
+    _stacks._pathEdges.pop_back();
+    _stacks._pathSignatures.pop_back();
     if (_paths) {
         releasePathEntry();
     }
@@ -900,11 +907,11 @@ void PathExplorator::popFrame() {
 void PathExplorator::keepDependenciesAbove(size_t begin, size_t depth, size_t& taint) {
     size_t kept = begin;
 
-    for (size_t index = begin; index < _dependencies.size(); index++) {
-        const Dependency dependency = _dependencies[index];
+    for (size_t index = begin; index < _stacks._dependencies.size(); index++) {
+        const Dependency dependency = _stacks._dependencies[index];
         const bool heldInside = dependency._position >= depth;
-        const bool repeated = std::any_of(_dependencies.begin() + begin,
-                                          _dependencies.begin() + kept,
+        const bool repeated = std::any_of(_stacks._dependencies.begin() + begin,
+                                          _stacks._dependencies.begin() + kept,
                                           [&](const Dependency& other) { return other._edge == dependency._edge; });
 
         if (heldInside || repeated) {
@@ -912,14 +919,14 @@ void PathExplorator::keepDependenciesAbove(size_t begin, size_t depth, size_t& t
         }
 
         if (kept - begin < MAX_DEPENDENCIES) {
-            _dependencies[kept] = dependency;
+            _stacks._dependencies[kept] = dependency;
             kept++;
         } else {
             taint = std::min(taint, dependency._position);
         }
     }
 
-    _dependencies.resize(kept);
+    _stacks._dependencies.resize(kept);
 }
 
 void PathExplorator::generatePendingCandidates(NodeID node) {
@@ -927,7 +934,7 @@ void PathExplorator::generatePendingCandidates(NodeID node) {
         return;
     }
 
-    const PathExplorationDir direction = stepAt(_pathEdges.size())._direction;
+    const PathExplorationDir direction = stepAt(_stacks._pathEdges.size())._direction;
 
     if (direction != PathExplorationDir::BACKWARD) {
         generateCandidates(_pendingAdjacency->outOf(node, _pendingEdgeIDBound));
@@ -941,19 +948,19 @@ void PathExplorator::generatePendingCandidates(NodeID node) {
 // Reads the node's adjacency wherever it lives and pushes the frame of the candidates it
 // offers, which the next steps walk one at a time
 void PathExplorator::descend(NodeID node) {
-    const size_t dependencyBegin = _dependencies.size();
-    const size_t owner = isPendingNode(node) ? _parts.size() : _parts.ownerIndex(node);
+    const size_t dependencyBegin = _stacks._dependencies.size();
+    const size_t owner = isPendingNode(node) ? _parts->size() : _parts->ownerIndex(node);
     prefetchNodeData(node, owner);
 
-    const uint64_t depth = _pathEdges.size();
+    const uint64_t depth = _stacks._pathEdges.size();
     const Step& step = stepAt(depth);
     const PathExplorationDir direction = step._direction;
 
     std::span<const EdgeRecord> outs;
     std::span<const EdgeRecord> ins;
 
-    if (owner < _parts.size()) {
-        const EdgeIndexer& indexer = *_parts.get(owner)._indexer;
+    if (owner < _parts->size()) {
+        const EdgeIndexer& indexer = *_parts->get(owner)._indexer;
 
         if (direction != PathExplorationDir::BACKWARD) {
             outs = indexer.getNodeOutEdges(node);
@@ -964,14 +971,14 @@ void PathExplorator::descend(NodeID node) {
         }
     }
 
-    const size_t begin = _candidateNodes.size();
+    const size_t begin = _stacks._candidateNodes.size();
 
     generateCandidates(outs);
     generateCandidates(ins);
     generatePendingCandidates(node);
 
-    for (const size_t patchIndex : _parts.patchPartsAfter(owner)) {
-        const EdgeIndexer& indexer = *_parts.get(patchIndex)._indexer;
+    for (const size_t patchIndex : _parts->patchPartsAfter(owner)) {
+        const EdgeIndexer& indexer = *_parts->get(patchIndex)._indexer;
 
         if (direction != PathExplorationDir::BACKWARD) {
             generateCandidates(indexer.getNodeOutEdges(node));
@@ -982,43 +989,43 @@ void PathExplorator::descend(NodeID node) {
         }
     }
 
-    size_t end = _candidateNodes.size();
+    size_t end = _stacks._candidateNodes.size();
     if (step._hopFilter && end > begin) {
-        const std::span<NodeID> candidateNodes(_candidateNodes.data() + begin, end - begin);
-        const std::span<EdgeID> candidateEdges(_candidateEdges.data() + begin, end - begin);
+        const std::span<NodeID> candidateNodes(_stacks._candidateNodes.data() + begin, end - begin);
+        const std::span<EdgeID> candidateEdges(_stacks._candidateEdges.data() + begin, end - begin);
         PathHopFrame frame {._seedRow = _seedRow, ._source = node, ._candidateCount = end - begin};
 
         if (_steps.size() > 1) {
             const size_t position = depth % _steps.size();
-            frame._repetitionNodes = std::span<const NodeID>(_pathNodes).subspan(depth - position, position);
-            frame._repetitionEdges = std::span<const EdgeID>(_pathEdges).subspan(depth - position, position);
+            frame._repetitionNodes = std::span<const NodeID>(_stacks._pathNodes).subspan(depth - position, position);
+            frame._repetitionEdges = std::span<const EdgeID>(_stacks._pathEdges).subspan(depth - position, position);
         }
 
         const size_t survivors = step._hopFilter->filter({&frame, 1}, candidateNodes, candidateEdges);
 
         end = begin + survivors;
-        _candidateNodes.resize(end);
-        _candidateEdges.resize(end);
+        _stacks._candidateNodes.resize(end);
+        _stacks._candidateEdges.resize(end);
     }
 
     if (_steps.size() > 1) {
-        _pathNodes.push_back(node);
+        _stacks._pathNodes.push_back(node);
     }
 
-    _frames.push_back({begin, end, begin, node, _maxHops - depth, dependencyBegin, NO_TAINT});
+    _stacks._frames.push_back({begin, end, begin, node, _maxHops - depth, dependencyBegin, NO_TAINT});
 }
 
 void PathExplorator::generateCandidates(std::span<const EdgeRecord> edges) {
-    const uint64_t signature = _pathSignatures.back();
-    const bool hasPathEdges = !_pathEdges.empty();
-    const EdgeID lastEdge = hasPathEdges ? _pathEdges.back() : EdgeID();
+    const uint64_t signature = _stacks._pathSignatures.back();
+    const bool hasPathEdges = !_stacks._pathEdges.empty();
+    const EdgeID lastEdge = hasPathEdges ? _stacks._pathEdges.back() : EdgeID();
 
-    const uint64_t candidateDepth = _pathEdges.size() + 1;
+    const uint64_t candidateDepth = _stacks._pathEdges.size() + 1;
 
     // The hops a candidate may still take after the one that reaches it
     const uint64_t remainingHops = _maxHops - candidateDepth;
 
-    const Step& step = stepAt(_pathEdges.size());
+    const Step& step = stepAt(_stacks._pathEdges.size());
     const std::span<const EdgeTypeID> edgeTypes = step._edgeTypes;
     const bool filterByType = !edgeTypes.empty();
     const std::span<const uint64_t> edgeTypeWords = step._edgeTypeWords;
@@ -1032,7 +1039,7 @@ void PathExplorator::generateCandidates(std::span<const EdgeRecord> edges) {
         const bool backtracks = hasPathEdges && edge == lastEdge;
         const bool wrongType = filterByType && !edgeTypeMatches(edgeTypes, edgeTypeWords, record._edgeTypeID);
         const bool deleted = _filterTombstones && _tombstones->containsEdge(edge);
-        const size_t heldAt = backtracks ? _pathEdges.size() - 1
+        const size_t heldAt = backtracks ? _stacks._pathEdges.size() - 1
             : (signature & signatureBit(edge)) != 0 ? positionOnPath(edge) : NO_TAINT;
         const bool onTrail = heldAt != NO_TAINT;
         const bool ruledOut = backtracks || wrongType || deleted || onTrail;
@@ -1048,17 +1055,17 @@ void PathExplorator::generateCandidates(std::span<const EdgeRecord> edges) {
             continue;
         }
 
-        _candidateNodes.push_back(record._otherID);
-        _candidateEdges.push_back(edge);
+        _stacks._candidateNodes.push_back(record._otherID);
+        _stacks._candidateEdges.push_back(edge);
     }
 }
 
 size_t PathExplorator::positionOnPath(EdgeID edge) const {
-    if ((_pathSignatures.back() & signatureBit(edge)) == 0) {
+    if ((_stacks._pathSignatures.back() & signatureBit(edge)) == 0) {
         return NO_TAINT;
     }
 
-    return _pathEdgeTable.find(_pathEdges, edge);
+    return _stacks._pathEdgeTable.find(_stacks._pathEdges, edge);
 }
 
 bool PathExplorator::holdsDependencies(const DependencyList& dependencies, EdgeID arrival) const {
@@ -1075,7 +1082,7 @@ bool PathExplorator::holdsDependencies(const DependencyList& dependencies, EdgeI
 }
 
 const PathExplorator::DependencyList* PathExplorator::findReusableExpansion(NodeID node, uint64_t depth, EdgeID arrival) const {
-    const DependencyList* dependencies = _memos->_expansions.find(expansionKey(node, _maxHops - depth));
+    const DependencyList* dependencies = _workspace->_expansions.find(expansionKey(node, _maxHops - depth));
     if (!dependencies || !holdsDependencies(*dependencies, arrival)) {
         return nullptr;
     }
@@ -1094,7 +1101,7 @@ void PathExplorator::dependOnBlockedEdge(EdgeID edge, NodeID node, uint64_t dept
     }
 
     const bool emitsThere = depth >= _minHops && endsRepetition(depth) && isEnd(_seedRow, node);
-    const bool emitted = !emitsThere || _memos->_emittedEnds.contains(node.getValue());
+    const bool emitted = !emitsThere || _workspace->_emittedEnds.contains(node.getValue());
     const bool expandsThere = depth < _maxHops;
     const DependencyList* covering = emitted && expandsThere ? findReusableExpansion(node, depth, edge) : nullptr;
 
@@ -1103,7 +1110,7 @@ void PathExplorator::dependOnBlockedEdge(EdgeID edge, NodeID node, uint64_t dept
     } else if (covering) {
         dependOn(*covering, edge);
     } else {
-        _dependencies.push_back({edge, position});
+        _stacks._dependencies.push_back({edge, position});
     }
 }
 
@@ -1113,7 +1120,7 @@ void PathExplorator::dependOn(const DependencyList& dependencies, EdgeID arrival
         const size_t position = positionOnPath(dependency);
         const bool arrivesThrough = position == NO_TAINT && dependency == arrival;
 
-        _dependencies.push_back({dependency, arrivesThrough ? _pathEdges.size() : position});
+        _stacks._dependencies.push_back({dependency, arrivesThrough ? _stacks._pathEdges.size() : position});
     }
 }
 
@@ -1141,12 +1148,12 @@ void PathExplorator::rememberWalk() {
     }
 
     const NodeID seed = (*_input)[_seedRow];
-    _memos->_walks.remember(seed.getValue(), walkEndOf(_seedRow), _walkBegin, _written - _walkBegin);
+    _workspace->_walks.remember(seed.getValue(), walkEndOf(_seedRow), _walkBegin, _written - _walkBegin);
 }
 
 bool PathExplorator::replayWalk(size_t seedRow, size_t maxCount) {
     const NodeID seed = (*_input)[seedRow];
-    const WalkMemo::Slot* walk = _memos->_walks.find(seed.getValue(), walkEndOf(seedRow));
+    const WalkMemo::Slot* walk = _workspace->_walks.find(seed.getValue(), walkEndOf(seedRow));
     if (!walk || walk->_count > maxCount - _written) {
         return false;
     }
@@ -1182,15 +1189,15 @@ void PathExplorator::releaseArena() {
 // The rows of the last chunk have been read once the next fill starts, so the arena keeps
 // the walk's current path alone
 void PathExplorator::retainWalkedPath() {
-    _trie->retainChain(_arena, _pathEntries);
+    _trie->retainChain(_arena, _stacks._pathEntries);
     _pinned = 0;
 }
 
 // A backtracked entry no emitted row holds is the top of the arena: the entries above it
 // were its descendants, each released on its own backtrack or pinned, which pins it too
 void PathExplorator::releasePathEntry() {
-    const size_t index = PathTrie::indexOf(_pathEntries.back());
-    _pathEntries.pop_back();
+    const size_t index = PathTrie::indexOf(_stacks._pathEntries.back());
+    _stacks._pathEntries.pop_back();
 
     if (index >= _pinned) {
         _trie->truncateArena(_arena, index);
@@ -1198,11 +1205,12 @@ void PathExplorator::releasePathEntry() {
 }
 
 void PathExplorator::fillDistinct(size_t maxCount) {
+    const Reachability& reach = _workspace->_reach;
     clearOutputs();
     _written = 0;
 
     while (_written < maxCount) {
-        if (!_reach._batchActive) {
+        if (!reach._batchActive) {
             if (_seedCursor >= _input->size()) {
                 break;
             }
@@ -1210,12 +1218,12 @@ void PathExplorator::fillDistinct(size_t maxCount) {
             startBatch();
         }
 
-        if (_reach._emitNode < _reach._next.size()) {
+        if (reach._emitNode < reach._next.size()) {
             emitGainedRows(maxCount);
             continue;
         }
 
-        const bool exhausted = _reach._next.empty() || _reach._level >= _maxHops;
+        const bool exhausted = reach._next.empty() || reach._level >= _maxHops;
         if (exhausted) {
             finishBatch();
         } else {
@@ -1227,7 +1235,7 @@ void PathExplorator::fillDistinct(size_t maxCount) {
 }
 
 void PathExplorator::startBatch() {
-    Reachability& reach = _reach;
+    Reachability& reach = _workspace->_reach;
     const size_t nodeCount = nodeIDBound();
     const size_t count = std::min(PathTargetIndex::targetsPerBatch, _input->size() - _seedCursor);
 
@@ -1280,8 +1288,14 @@ void PathExplorator::startBatch() {
 // A search that finds no cycle has walked the component of every seed it gave up on when the
 // hops are unbounded: one labelling answers the later seeds of those components instead
 uint64_t PathExplorator::closedSeedsOf(uint64_t seeds) {
-    CycleSearch& search = _cycleSearch;
-    const size_t firstRow = _reach._batchFirstRow;
+    CycleSearch& search = _workspace->_cycleSearch;
+    const size_t firstRow = _workspace->_reach._batchFirstRow;
+
+    if (search._edgeIDBound != _pendingEdgeIDBound) {
+        search._seeds.clear();
+        search._components.clear();
+        search._edgeIDBound = _pendingEdgeIDBound;
+    }
 
     uint64_t closed = 0;
     uint64_t unknown = 0;
@@ -1324,7 +1338,7 @@ uint64_t PathExplorator::closedSeedsOf(uint64_t seeds) {
 }
 
 bool PathExplorator::labelsComponents() const {
-    const uint64_t hopCeiling = std::max<uint64_t>(_parts.getAllocatedEdgeCount(), _pendingEdgeIDBound);
+    const uint64_t hopCeiling = std::max<uint64_t>(_parts->getAllocatedEdgeCount(), _pendingEdgeIDBound);
 
     return _maxHops >= hopCeiling && !_steps.front()._hopFilter;
 }
@@ -1332,7 +1346,7 @@ bool PathExplorator::labelsComponents() const {
 // Tarjan's bridges: a node is on a cycle when it carries an edge off the depth-first tree, a
 // self-loop among them, or a tree edge that is no bridge
 void PathExplorator::labelComponentOf(NodeID root) {
-    CycleSearch& search = _cycleSearch;
+    CycleSearch& search = _workspace->_cycleSearch;
     std::unordered_map<uint64_t, CycleSearch::ComponentNode>& components = search._components;
     std::vector<CycleSearch::ComponentFrame>& frames = search._frames;
 
@@ -1381,15 +1395,16 @@ void PathExplorator::labelComponentOf(NodeID root) {
 }
 
 void PathExplorator::discoverComponentNode(NodeID node, EdgeID parentEdge) {
-    CycleSearch& search = _cycleSearch;
+    CycleSearch& search = _workspace->_cycleSearch;
     const size_t index = search._components.size();
     search._components.emplace(node.getValue(), CycleSearch::ComponentNode {._index = index, ._low = index});
 
     collectReachCandidates(node);
 
+    const Reachability& reach = _workspace->_reach;
     const size_t begin = search._candidateNodes.size();
-    search._candidateNodes.insert(search._candidateNodes.end(), _reach._candidateNodes.begin(), _reach._candidateNodes.end());
-    search._candidateEdges.insert(search._candidateEdges.end(), _reach._candidateEdges.begin(), _reach._candidateEdges.end());
+    search._candidateNodes.insert(search._candidateNodes.end(), reach._candidateNodes.begin(), reach._candidateNodes.end());
+    search._candidateEdges.insert(search._candidateEdges.end(), reach._candidateEdges.begin(), reach._candidateEdges.end());
 
     search._frames.push_back(CycleSearch::ComponentFrame {._node = node,
                                                           ._parentEdge = parentEdge,
@@ -1406,11 +1421,12 @@ uint64_t PathExplorator::searchCycles(uint64_t seeds) {
         return 0;
     }
 
-    CycleSearch& search = _cycleSearch;
+    CycleSearch& search = _workspace->_cycleSearch;
     PathCycleTable& reached = search._reached;
-    const std::vector<NodeID>& candidateNodes = _reach._candidateNodes;
-    const std::vector<EdgeID>& candidateEdges = _reach._candidateEdges;
-    const size_t firstRow = _reach._batchFirstRow;
+    const Reachability& reach = _workspace->_reach;
+    const std::vector<NodeID>& candidateNodes = reach._candidateNodes;
+    const std::vector<EdgeID>& candidateEdges = reach._candidateEdges;
+    const size_t firstRow = reach._batchFirstRow;
 
     clearReachFrames();
     for (uint64_t remaining = seeds; remaining != 0; remaining &= remaining - 1) {
@@ -1426,7 +1442,7 @@ uint64_t PathExplorator::searchCycles(uint64_t seeds) {
         const unsigned bit = std::countr_zero(remaining);
         const NodeID seed = (*_input)[firstRow + bit];
         std::vector<CycleSearch::FirstHop>& hops = search._firstHops[bit];
-        const size_t frameEnd = seedCandidate + _reach._frames[seedFrame]._candidateCount;
+        const size_t frameEnd = seedCandidate + reach._frames[seedFrame]._candidateCount;
         seedFrame++;
 
         hops.clear();
@@ -1496,7 +1512,7 @@ uint64_t PathExplorator::searchCycles(uint64_t seeds) {
             filterReachFrames();
 
             size_t index = 0;
-            for (const PathHopFrame& frame : _reach._frames) {
+            for (const PathHopFrame& frame : reach._frames) {
                 const size_t frameEnd = index + frame._candidateCount;
                 const uint64_t* words = reached.reach(frame._source);
                 const uint64_t first = words[firstFrontierWord] & ~closed;
@@ -1545,7 +1561,7 @@ uint64_t PathExplorator::searchCycles(uint64_t seeds) {
             }
 
             appendReachFrame(node);
-            if (_reach._candidateNodes.size() >= REACH_BATCH_CANDIDATES) {
+            if (reach._candidateNodes.size() >= REACH_BATCH_CANDIDATES) {
                 offerFrames();
             }
         }
@@ -1568,7 +1584,7 @@ uint64_t PathExplorator::closingReturns(uint64_t returning, uint64_t twice, std:
             firstIndex |= ((identity[plane] >> bit) & 1) << plane;
         }
 
-        const std::vector<CycleSearch::FirstHop>& hops = _cycleSearch._firstHops[bit];
+        const std::vector<CycleSearch::FirstHop>& hops = _workspace->_cycleSearch._firstHops[bit];
         const auto back = std::lower_bound(hops.begin(), hops.end(), edge, [](const CycleSearch::FirstHop& hop, EdgeID value) {
             return hop._edge < value;
         });
@@ -1583,7 +1599,7 @@ uint64_t PathExplorator::closingReturns(uint64_t returning, uint64_t twice, std:
 }
 
 void PathExplorator::emitGainedRows(size_t maxCount) {
-    Reachability& reach = _reach;
+    Reachability& reach = _workspace->_reach;
 
     while (_written < maxCount && reach._emitNode < reach._next.size()) {
         const NodeID node = reach._next[reach._emitNode];
@@ -1609,7 +1625,7 @@ void PathExplorator::emitGainedRows(size_t maxCount) {
 }
 
 void PathExplorator::expandLevel() {
-    Reachability& reach = _reach;
+    Reachability& reach = _workspace->_reach;
     PathReachTable& expandedTable = reachTableAt(reach._level);
     PathReachTable& reachedTable = reachTableAt(reach._level + 1);
 
@@ -1629,7 +1645,7 @@ void PathExplorator::expandLevel() {
         const size_t ahead = index + frontierLookahead;
         if (ahead < frontierSize) {
             const NodeID aheadNode = reach._frontier[ahead];
-            prefetchNodeData(aheadNode, _parts.ownerIndex(aheadNode));
+            prefetchNodeData(aheadNode, _parts->ownerIndex(aheadNode));
         }
 
         // The word is taken before the candidates are reached: reaching one may grow the
@@ -1655,7 +1671,7 @@ void PathExplorator::expandLevel() {
 }
 
 void PathExplorator::reachFrames() {
-    Reachability& reach = _reach;
+    Reachability& reach = _workspace->_reach;
     PathReachTable& reached = reachTableAt(reach._level);
 
     filterReachFrames();
@@ -1691,15 +1707,15 @@ void PathExplorator::collectReachCandidates(NodeID node) {
 }
 
 void PathExplorator::appendReachFrame(NodeID node) {
-    Reachability& reach = _reach;
+    Reachability& reach = _workspace->_reach;
     const size_t frameBegin = reach._candidateNodes.size();
 
     appendPendingReachCandidates(node);
 
     const PathExplorationDir direction = _steps[reach._step]._direction;
-    const size_t owner = isPendingNode(node) ? _parts.size() : _parts.ownerIndex(node);
-    if (owner < _parts.size()) {
-        const EdgeIndexer& indexer = *_parts.get(owner)._indexer;
+    const size_t owner = isPendingNode(node) ? _parts->size() : _parts->ownerIndex(node);
+    if (owner < _parts->size()) {
+        const EdgeIndexer& indexer = *_parts->get(owner)._indexer;
         if (direction != PathExplorationDir::BACKWARD) {
             appendReachCandidates(indexer.getNodeOutEdges(node));
         }
@@ -1707,8 +1723,8 @@ void PathExplorator::appendReachFrame(NodeID node) {
             appendReachCandidates(indexer.getNodeInEdges(node));
         }
 
-        for (const size_t patchIndex : _parts.patchPartsAfter(owner)) {
-            const EdgeIndexer& patchIndexer = *_parts.get(patchIndex)._indexer;
+        for (const size_t patchIndex : _parts->patchPartsAfter(owner)) {
+            const EdgeIndexer& patchIndexer = *_parts->get(patchIndex)._indexer;
             if (direction != PathExplorationDir::BACKWARD) {
                 appendReachCandidates(patchIndexer.getNodeOutEdges(node));
             }
@@ -1724,7 +1740,7 @@ void PathExplorator::appendReachFrame(NodeID node) {
 }
 
 void PathExplorator::filterReachFrames() {
-    Reachability& reach = _reach;
+    Reachability& reach = _workspace->_reach;
     PathHopFilter* hopFilter = _steps[reach._step]._hopFilter;
     if (!hopFilter || reach._candidateNodes.empty()) {
         return;
@@ -1736,7 +1752,7 @@ void PathExplorator::filterReachFrames() {
 }
 
 void PathExplorator::clearReachFrames() {
-    Reachability& reach = _reach;
+    Reachability& reach = _workspace->_reach;
     reach._frames.clear();
     reach._frameWords.clear();
     reach._candidateNodes.clear();
@@ -1748,7 +1764,7 @@ void PathExplorator::appendPendingReachCandidates(NodeID node) {
         return;
     }
 
-    const PathExplorationDir direction = _steps[_reach._step]._direction;
+    const PathExplorationDir direction = _steps[_workspace->_reach._step]._direction;
 
     if (direction != PathExplorationDir::BACKWARD) {
         appendReachCandidates(_pendingAdjacency->outOf(node, _pendingEdgeIDBound));
@@ -1760,7 +1776,8 @@ void PathExplorator::appendPendingReachCandidates(NodeID node) {
 }
 
 void PathExplorator::appendReachCandidates(std::span<const EdgeRecord> edges) {
-    const Step& step = _steps[_reach._step];
+    Reachability& reach = _workspace->_reach;
+    const Step& step = _steps[reach._step];
     const std::span<const EdgeTypeID> edgeTypes = step._edgeTypes;
     const bool filterByType = !edgeTypes.empty();
     const std::span<const uint64_t> edgeTypeWords = step._edgeTypeWords;
@@ -1774,13 +1791,13 @@ void PathExplorator::appendReachCandidates(std::span<const EdgeRecord> edges) {
             continue;
         }
 
-        _reach._candidateNodes.push_back(record._otherID);
-        _reach._candidateEdges.push_back(record._edgeID);
+        reach._candidateNodes.push_back(record._otherID);
+        reach._candidateEdges.push_back(record._edgeID);
     }
 }
 
 void PathExplorator::finishBatch() {
-    Reachability& reach = _reach;
+    Reachability& reach = _workspace->_reach;
 
     for (PathReachTable& reached : reach._reached) {
         reached.clear();

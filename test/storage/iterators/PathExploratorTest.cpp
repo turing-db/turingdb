@@ -396,7 +396,9 @@ TEST_F(PathExploratorTest, emptyInputYieldsNothing) {
     const ColumnNodeIDs input;
     ColumnVector<size_t> indices;
 
-    PathExplorator explorator(view, &input, 0, unbounded);
+    const PartDirectory parts(view);
+    PathExplorator::Workspace workspace;
+    PathExplorator explorator(view, &parts, &workspace, &input, 0, unbounded);
 
     explorator.addStep(PathStep {._direction = PathExplorationDir::BOTH});
     explorator.setIndices(&indices);
@@ -415,7 +417,9 @@ TEST_F(PathExploratorTest, resetRestartsFromTheFirstSeed) {
     const ColumnNodeIDs input {0, 1};
     ColumnVector<size_t> indices;
 
-    PathExplorator explorator(view, &input, 1, 2);
+    const PartDirectory parts(view);
+    PathExplorator::Workspace workspace;
+    PathExplorator explorator(view, &parts, &workspace, &input, 1, 2);
 
     explorator.addStep(PathStep {._direction = PathExplorationDir::FORWARD});
     explorator.setIndices(&indices);
