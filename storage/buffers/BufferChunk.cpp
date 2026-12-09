@@ -26,6 +26,13 @@ void BufferChunk<T>::destroy(BufferChunk* chunk) {
 }
 
 template <typename T>
+BufferChunk<T>* BufferChunk<T>::empty() {
+    static BufferChunk chunk(0);
+
+    return &chunk;
+}
+
+template <typename T>
 BufferChunk<T>::BufferChunk(size_t capacity)
     : _buf(reinterpret_cast<T*>(this + 1)),
     _capacity(capacity)

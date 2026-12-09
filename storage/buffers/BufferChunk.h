@@ -11,6 +11,10 @@ public:
     static BufferChunk* create(size_t capacity);
     static void destroy(BufferChunk* chunk);
 
+    // The chunk every RawBuffer holding nothing points at. It has no room and is never
+    // destroyed.
+    static BufferChunk* empty();
+
     BufferChunk(const BufferChunk&) = delete;
     BufferChunk(BufferChunk&&) = delete;
     BufferChunk& operator=(const BufferChunk&) = delete;

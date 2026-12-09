@@ -11,11 +11,18 @@
 using namespace db;
 
 template <typename T, size_t N>
-RawBuffer<T, N>::RawBuffer() {
+RawBuffer<T, N>::RawBuffer()
+    : _first(BufferChunk<T>::empty()),
+    _last(_first)
+{
 }
 
 template <typename T, size_t N>
 RawBuffer<T, N>::~RawBuffer() {
+    if (_first == BufferChunk<T>::empty()) {
+        return;
+    }
+
     BufferChunk<T>* chunk = _first;
     while (chunk) {
         BufferChunk<T>* next = chunk->_next;
@@ -29,11 +36,11 @@ RawBuffer<T, N>::~RawBuffer() {
 // reservation does not fit stay behind it for the next ones.
 template <typename T, size_t N>
 void RawBuffer<T, N>::reserveContiguous(size_t numTs) {
-    if (!_first) {
+    if (_last->canFit(numTs)) {
+        return;
+    } else if (_first == BufferChunk<T>::empty()) {
         _first = BufferChunk<T>::create(std::max(N, numTs));
         _last = _first;
-        return;
-    } else if (_last->canFit(numTs)) {
         return;
     }
 
@@ -57,6 +64,10 @@ void RawBuffer<T, N>::reserveContiguous(size_t numTs) {
 
 template <typename T, size_t N>
 void RawBuffer<T, N>::clear() {
+    if (_first == BufferChunk<T>::empty()) {
+        return;
+    }
+
     BufferChunk<T>* chunk = _first;
     BufferChunk<T>** keptLink = &_first;
     size_t keptCapacity = 0;
@@ -81,6 +92,11 @@ void RawBuffer<T, N>::clear() {
     }
 
     *keptLink = nullptr;
+
+    if (!_first) {
+        _first = BufferChunk<T>::empty();
+    }
+
     _last = _first;
 }
 

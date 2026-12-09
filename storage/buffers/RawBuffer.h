@@ -11,7 +11,8 @@ namespace db {
 // A linked list of chunks that never move, so a pointer into one stays valid until clear().
 // The first chunk holds N elements and each next one twice the last, up to 1 MiB, or the
 // reservation it is made for when that is larger. clear() keeps the chunks of up to 1 MiB,
-// MAX_KEPT_BYTES of them at most, and the next fills reuse them.
+// MAX_KEPT_BYTES of them at most, and the next fills reuse them. A buffer holding no chunk
+// points at BufferChunk::empty(), which the first reservation replaces.
 template <typename T, size_t N = 4096>
 class RawBuffer {
 public:
@@ -25,10 +26,14 @@ public:
     RawBuffer& operator=(const RawBuffer&) = delete;
     RawBuffer& operator=(RawBuffer&&) = delete;
 
-    T* nextPtr() const { return &_last->_buf[_last->_size]; };
+    T* nextPtr() const { return _last->_buf + _last->_size; }
 
     void reserveContiguous(size_t numTs);
-    void commit(size_t numElements) { _last->_size += numElements; }
+    void commit(size_t numElements) {
+        if (numElements != 0) {
+            _last->_size += numElements;
+        }
+    }
     void clear();
 
 private:
