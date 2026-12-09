@@ -550,6 +550,10 @@ bool FilterOp::getCarrySet(CarrySet& carrySet) {
     return true;
 }
 
+bool FilterOp::keepsRowsAtMostOnce() {
+    return true;
+}
+
 bool Limit::getCarrySet(CarrySet& carrySet) {
     const MutableOperandRange carried = getCarrySetMutable();
     carrySet = CarrySet {._operandOffset = operandRunOffset(carried), ._count = carried.size()};
@@ -558,6 +562,10 @@ bool Limit::getCarrySet(CarrySet& carrySet) {
 
 MutableOperandRange Limit::getCarrySetMutable() {
     return getColumnsMutable();
+}
+
+bool Limit::keepsRowsAtMostOnce() {
+    return true;
 }
 
 bool Skip::getCarrySet(CarrySet& carrySet) {
@@ -570,8 +578,16 @@ MutableOperandRange Skip::getCarrySetMutable() {
     return getColumnsMutable();
 }
 
+bool Skip::keepsRowsAtMostOnce() {
+    return true;
+}
+
 bool Sort::getCarrySet(CarrySet& carrySet) {
     carrySet = CarrySet {._count = getColumns().size()};
+    return true;
+}
+
+bool Sort::keepsRowsAtMostOnce() {
     return true;
 }
 
@@ -585,6 +601,14 @@ MutableOperandRange RemoveDuplicates::getCarrySetMutable() {
     return getColumnsMutable();
 }
 
+bool RemoveDuplicates::keepsRowsAtMostOnce() {
+    return true;
+}
+
+bool RemoveDuplicates::holdsDistinctValues(OpResult result) {
+    return getResults().size() == 1;
+}
+
 bool AllRows::getCarrySet(CarrySet& carrySet) {
     const MutableOperandRange carried = getCarrySetMutable();
     carrySet = CarrySet {._operandOffset = operandRunOffset(carried), ._count = carried.size()};
@@ -595,6 +619,10 @@ MutableOperandRange AllRows::getCarrySetMutable() {
     return getColumnsMutable();
 }
 
+bool AllRows::keepsRowsAtMostOnce() {
+    return true;
+}
+
 bool EachRow::getCarrySet(CarrySet& carrySet) {
     const MutableOperandRange carried = getCarrySetMutable();
     carrySet = CarrySet {._operandOffset = operandRunOffset(carried), ._count = carried.size()};
@@ -603,6 +631,10 @@ bool EachRow::getCarrySet(CarrySet& carrySet) {
 
 MutableOperandRange EachRow::getCarrySetMutable() {
     return getColumnsMutable();
+}
+
+bool EachRow::keepsRowsAtMostOnce() {
+    return true;
 }
 
 void Union::collectCarriedColumns(Value value, llvm::SmallVectorImpl<Value>& carried) {

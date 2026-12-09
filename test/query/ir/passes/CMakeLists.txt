@@ -272,3 +272,6 @@ add_ir_tests(test_query_ir_stage_planner_temporary StagePlannerTemporaryTest.cpp
 add_turing_test(test_query_ir_trim_subquery_inputs TrimSubqueryInputsTest.cpp)
 
 add_turing_test(test_query_ir_hop_source_labels HopSourceLabelsTest.cpp)
+
+# A walk whose seeds no two rows share replays no walk.
+add_turing_test(test_query_ir_distinct_seeds DistinctSeedsTest.cpp)

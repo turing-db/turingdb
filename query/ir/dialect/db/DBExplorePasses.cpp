@@ -44,6 +44,7 @@ namespace mlir::db {
 #define GEN_PASS_DEF_FUSEEXPLOREENDSET
 #define GEN_PASS_DEF_FUSEEXPLORELISTPREDICATE
 #define GEN_PASS_DEF_FUSEEXPLOREDISTINCTENDS
+#define GEN_PASS_DEF_MARKDISTINCTSEEDS
 #include "DBPasses.h.inc"
 
 namespace {
@@ -538,6 +539,7 @@ void fuseExploreEndFactor(const FactorEndExploration& match, mlir::OpBuilder& bu
                                                     IntegerAttr(),
                                                     UnitAttr(),
                                                     exploration.getDistinctAttr(),
+                                                    UnitAttr(),
                                                     exploration.getStepCount());
     takeHopRegions(exploration, set);
 
@@ -1424,6 +1426,18 @@ struct FuseExploreDistinctEnds : public impl::FuseExploreDistinctEndsBase<FuseEx
         getOperation()->walk([&](ExplorePaths exploration) {
             if (matchDistinctEnds(exploration)) {
                 exploration.setDistinctAttr(builder.getUnitAttr());
+            }
+        });
+    }
+};
+
+struct MarkDistinctSeeds : public impl::MarkDistinctSeedsBase<MarkDistinctSeeds> {
+    void runOnOperation() override {
+        mlir::OpBuilder builder(&getContext());
+
+        getOperation()->walk([&](ExplorePaths exploration) {
+            if (distinctValuesSource(exploration.getInputNodes())) {
+                exploration.setDistinctSeedsAttr(builder.getUnitAttr());
             }
         });
     }

@@ -203,6 +203,7 @@ void DBProgramGenerator::addExplorePaths(const VariableDependency* src,
                                                         mlir::IntegerAttr(),
                                                         false,
                                                         false,
+                                                        false,
                                                         static_cast<unsigned>(hopCount));
 
     registerValue(src, op.getSrcids());

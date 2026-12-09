@@ -178,6 +178,7 @@ private:
         bool _endsOnSeed {false};
         NLNodeSetState* _endNodeSet {nullptr};
         bool _distinctEnds {false};
+        bool _distinctSeeds {false};
 
         // The IDs a ConstScanNodes or ConstScanEdges iterator emits; empty for the other
         // kinds. A view into the op's DenseI64ArrayAttr storage, which the MLIRContext

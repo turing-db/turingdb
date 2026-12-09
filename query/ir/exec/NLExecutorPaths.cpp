@@ -704,6 +704,7 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
 
     const bool distinctEnds = loopData->isDistinctEnds();
     explorator.setDistinctEnds(distinctEnds);
+    explorator.setDistinctSeeds(loopData->hasDistinctSeeds());
 
     const CommitWriteBuffer* writeBuffer = context->getWriteBuffer();
     if (writeBuffer) {

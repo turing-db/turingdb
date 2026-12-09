@@ -30,6 +30,8 @@ ReversedPathExplorator::ReversedPathExplorator(const GraphView& view,
                                                uint64_t maxHops)
     : _explorator(view, &_ends, minHops, maxHops)
 {
+    _explorator.setDistinctSeeds(true);
+
     std::vector<PathStep> reversed;
     reverseBody(body, reversed);
     for (const PathStep& reversedStep : reversed) {

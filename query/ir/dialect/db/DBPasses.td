@@ -223,6 +223,11 @@ def FuseExploreDistinctEnds : Pass<"fuse_explore_distinct_ends"> {
     let dependentDialects = ["mlir::db::DB"];
 }
 
+def MarkDistinctSeeds : Pass<"mark_distinct_seeds"> {
+    let summary = "Mark a path exploration whose seeds no two rows share, as a scan of nodes produces them, so it remembers no walk to replay";
+    let dependentDialects = ["mlir::db::DB"];
+}
+
 def CountPathRows : Pass<"count_path_rows"> {
     let summary = "Count the rows a path was built over, or the handles a walk's list was expanded from, instead of building the path or the list";
 }

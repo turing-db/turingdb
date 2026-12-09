@@ -213,6 +213,7 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
                 config._endNodeSet = nodeSetStateFor(endNodes);
             }
             config._distinctEnds = explorePaths.getDistinct();
+            config._distinctSeeds = explorePaths.getDistinctSeeds();
             _iteratorConfigs[explorePaths.getResult()] = config;
         } else if (nl::Sort sort = mlir::dyn_cast<nl::Sort>(operation)) {
             _iteratorConfigs[sort.getResult()] = IteratorConfig {IteratorKind::Sort, {}, {}, sortStateFor(sort.getState())};
@@ -1050,6 +1051,10 @@ void NLTranslator::translateExplorePathsLoop(const IteratorConfig& config,
 
     if (config._distinctEnds) {
         loopData->setDistinctEnds();
+    }
+
+    if (config._distinctSeeds) {
+        loopData->setDistinctSeeds();
     }
 
     nl::ExplorePaths explorePaths = config._explorePaths;

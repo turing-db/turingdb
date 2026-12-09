@@ -2,10 +2,11 @@
 #define TURINGDB_WRITE_OPS
 
 include "DBDialect.td"
+include "DBInterfaces.td"
 include "DBTypes.td"
 include "StorageTypes.td"
 
-def CreateNode : TuringOp<"create_node", [AttrSizedOperandSegments, WritesGraph]> {
+def CreateNode : TuringOp<"create_node", [AttrSizedOperandSegments, WritesGraph, DeclareOpInterfaceMethods<DistinctValuesOpInterface>]> {
   let summary = "Create one node per input row, with given labels and property values";
 
   let description = [{
@@ -34,7 +35,7 @@ def CreateNode : TuringOp<"create_node", [AttrSizedOperandSegments, WritesGraph]
   }];
 }
 
-def CreateEdge : TuringOp<"create_edge", [AttrSizedOperandSegments, WritesGraph]> {
+def CreateEdge : TuringOp<"create_edge", [AttrSizedOperandSegments, WritesGraph, DeclareOpInterfaceMethods<DistinctValuesOpInterface>]> {
   let summary = "Create one edge per input row between corresponding source and target nodes";
 
   let description = [{

@@ -54,6 +54,12 @@ Type entityElementOf(Value column);
 
 bool isEntityColumn(Value column);
 
+// The column @param column takes its values from, each in one row at most: a result an op
+// holds distinct, as a scan of nodes or a CREATE, through ops that keep each row at most once
+// and through the arguments of a CALL or WHEN body. Null where that is not proved: a hop, an
+// UNWIND or a product repeats rows.
+Value distinctValuesSource(Value column);
+
 MaskCone collectMaskCone(Value mask);
 
 Value checkLabels(Value nodes, ArrayAttr labels, Location loc, mlir::OpBuilder& builder);

@@ -148,6 +148,7 @@ void DBLowering::lowerExplorePaths(mlir::db::ExplorePaths explorePaths) {
                                                                      explorePaths.getEndColumnAttr(),
                                                                      explorePaths.getEndsOnSeedAttr(),
                                                                      explorePaths.getDistinctAttr(),
+                                                                     explorePaths.getDistinctSeedsAttr(),
                                                                      static_cast<unsigned>(stepCount));
 
     const mlir::MutableArrayRef<mlir::Region> dbHops = explorePaths.getHops();

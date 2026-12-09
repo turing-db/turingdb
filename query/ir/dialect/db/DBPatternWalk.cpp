@@ -722,6 +722,7 @@ void PatternReplay::walkExploration(ExplorePaths exploration, const PatternStep&
                                                         IntegerAttr(),
                                                         UnitAttr(),
                                                         exploration.getDistinctAttr(),
+                                                        UnitAttr(),
                                                         exploration.getStepCount());
     takeHopRegions(exploration, walked);
 

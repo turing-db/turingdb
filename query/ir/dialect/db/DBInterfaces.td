@@ -52,6 +52,11 @@ def ColumnCarrierOpInterface : OpInterface<"ColumnCarrierOpInterface"> {
       (ins), [{}],
       [{ return ::mlir::db::unsegmentedRegionCarrySet($_op.getOperation()); }]>,
     InterfaceMethod<
+      "Whether each row of a carried result is a row of the input, no input row coming back twice",
+      "bool", "keepsRowsAtMostOnce",
+      (ins), [{}],
+      [{ return false; }]>,
+    InterfaceMethod<
       "Whether `region` may forward columns it computes to every region after it, each of which sees a subset of its rows and takes the columns of every forwarding region before it, in region order, as its leading arguments",
       "bool", "forwardsColumns",
       (ins "::mlir::Region&":$region), [{}],
@@ -61,6 +66,22 @@ def ColumnCarrierOpInterface : OpInterface<"ColumnCarrierOpInterface"> {
       "::mlir::MutableOperandRange", "getForwardedColumnsMutable",
       (ins "::mlir::Region&":$region), [{}],
       [{ return ::mlir::MutableOperandRange($_op.getOperation(), 0, 0); }]>
+  ];
+}
+
+def DistinctValuesOpInterface : OpInterface<"DistinctValuesOpInterface"> {
+  let cppNamespace = "::mlir::db";
+
+  let description = [{
+    An op some of whose results hold a different value on every row, as a scan of nodes
+    holds each node once.
+  }];
+
+  let methods = [
+    InterfaceMethod<
+      "Whether no two rows of `result` hold the same value",
+      "bool", "holdsDistinctValues",
+      (ins "::mlir::OpResult":$result)>
   ];
 }
 

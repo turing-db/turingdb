@@ -15,6 +15,7 @@
 
 #include "DBOps.h"
 #include "DBCarriedColumns.h"
+#include "DBPassUtils.h"
 
 namespace mlir::db {
 
@@ -250,44 +251,21 @@ bool canOverwrite(const GraphFootprint& first, const GraphFootprint& second) {
         || sharesAProperty(first._anyEdgeProperty, first._edgeProperties, second._anyEdgeProperty, second._edgeProperties);
 }
 
-// The column @param column takes its entities from, each in one row at most: a scan of the
-// nodes in the query's own block or what a CREATE made, through ops that hand a row on once
-// or not at all and through a body's arguments. Null where that is not proved: a hop, an
-// UNWIND or a product repeats entities, and a scan in a body runs once per row it is handed.
+// The column @param column takes its entities from, each in one row at most across every
+// row of the query: what a CREATE made, or distinct values made in the query's own block.
+// Null where that is not proved: a scan in a body runs once per row it is handed.
 Value sourceHoldingEachEntityOnce(Value column) {
-    while (column) {
-        if (const BlockArgument argument = dyn_cast<BlockArgument>(column)) {
-            Operation* const holder = argument.getOwner()->getParentOp();
-            if (!holder || !isa<CallSubquery, Conditional>(holder)) {
-                return Value();
-            }
-
-            column = carriedColumnOf(argument);
-            continue;
-        }
-
-        Operation* const definingOp = column.getDefiningOp();
-        if (isa<CreateNode, CreateEdge>(definingOp)) {
-            return column;
-        } else if (isa<ScanNodes, ScanNodesByLabel, ScanNodesByPropertyValue>(definingOp)) {
-            Operation* const holder = definingOp->getParentOp();
-            const bool standsInTheQueryBlock = holder && holder->getDialect() != definingOp->getDialect();
-
-            return standsInTheQueryBlock ? column : Value();
-        } else if (!isa<AllRows, EachRow, FilterOp, Limit, Skip, RemoveDuplicates>(definingOp)) {
-            return Value();
-        }
-
-        CarrySet carrySet;
-        const size_t resultIndex = cast<OpResult>(column).getResultNumber();
-        if (!matchCarrySet(definingOp, carrySet) || resultIndex >= carrySet._count) {
-            return Value();
-        }
-
-        column = definingOp->getOperand(static_cast<unsigned>(carrySet._operandOffset + resultIndex));
+    const Value source = distinctValuesSource(column);
+    if (!source) {
+        return Value();
     }
 
-    return Value();
+    Operation* const definingOp = source.getDefiningOp();
+    Operation* const holder = definingOp->getParentOp();
+    const bool created = isa<CreateNode, CreateEdge>(definingOp);
+    const bool standsInTheQueryBlock = holder && holder->getDialect() != definingOp->getDialect();
+
+    return (created || standsInTheQueryBlock) ? source : Value();
 }
 
 // Whether two ops, made for two rows, can touch the same node or edge. They cannot when both

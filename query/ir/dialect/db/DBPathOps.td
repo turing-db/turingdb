@@ -113,6 +113,13 @@ def ExplorePaths : TuringOp<"explore_paths", [Pure, AttrSizedOperandSegments, De
     always shortens to a trail of as many; deeper minimums keep the trail semantics and
     walk, remembering each subtree no held edge constrained so that the prefixes arriving
     at a node later stop there. `paths` must have no use, which the verifier requires.
+
+    `distinct_seeds` says no two rows of `input_nodes` hold the same node, as when a scan of
+    nodes produced them. The walk replays the rows of a seed an earlier row of its chunk
+    walked, which only a seed held twice can use, so with this flag it remembers no walk. The
+    mark_distinct_seeds pass sets it.
+
+      %s, %t, %p = db.explore_paths(%a, {}) forward hops 1 to 3 distinct_seeds
   }];
 
   let arguments = (ins Column:$input_nodes,
@@ -127,7 +134,8 @@ def ExplorePaths : TuringOp<"explore_paths", [Pure, AttrSizedOperandSegments, De
                        OptionalAttr<LabelRefArrayArrayAttr>:$hop_labels,
                        OptionalAttr<UI64Attr>:$end_column,
                        UnitAttr:$ends_on_seed,
-                       UnitAttr:$distinct);
+                       UnitAttr:$distinct,
+                       UnitAttr:$distinct_seeds);
 
   let results   = (outs ColumnNodeIDs:$srcids,
                         ColumnNodeIDs:$tgtids,
@@ -141,7 +149,7 @@ def ExplorePaths : TuringOp<"explore_paths", [Pure, AttrSizedOperandSegments, De
     (`to` $max_hops^)? (`edge_types` custom<StepNames>($edge_types)^)? (`end_labels` $end_labels^)?
     (`hop_labels` custom<StepNames>($hop_labels)^)? (`end_nodes` $end_nodes^)? (`end_column` $end_column^)?
     (`hop_imports` `{` $hop_imports^ `}`)? (`ends_on_seed` $ends_on_seed^)?
-    (`distinct` $distinct^)? `` custom<HopRegions>($hops, ref($directions))
+    (`distinct` $distinct^)? (`distinct_seeds` $distinct_seeds^)? `` custom<HopRegions>($hops, ref($directions))
     attr-dict `:` functional-type(operands, results)
   }];
 

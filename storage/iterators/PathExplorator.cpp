@@ -702,7 +702,7 @@ void PathExplorator::fill(size_t maxCount) {
         retainWalkedPath();
     }
 
-    _replaysWalks = std::ranges::none_of(_steps, &Step::readsSeedRow);
+    _replaysWalks = !_distinctSeeds && std::ranges::none_of(_steps, &Step::readsSeedRow);
     _walks.clear();
     _walkInChunk = false;
 
@@ -714,13 +714,14 @@ void PathExplorator::fill(size_t maxCount) {
     while (_written < maxCount) {
         if (_active) {
             step();
-            if (!_active) {
+            if (!_active && _replaysWalks) {
                 rememberWalk();
             }
         } else if (_seedCursor < inputSize) {
-            if (!replayWalk(_seedCursor, maxCount)) {
+            const bool replayed = _replaysWalks && replayWalk(_seedCursor, maxCount);
+            if (!replayed) {
                 startSeed(_seedCursor);
-                if (!_active) {
+                if (!_active && _replaysWalks) {
                     rememberWalk();
                 }
             }
@@ -1126,7 +1127,7 @@ uint64_t PathExplorator::walkEndOf(size_t seedRow) const {
 }
 
 void PathExplorator::rememberWalk() {
-    if (!_replaysWalks || !_walkInChunk) {
+    if (!_walkInChunk) {
         return;
     }
 
@@ -1135,10 +1136,6 @@ void PathExplorator::rememberWalk() {
 }
 
 bool PathExplorator::replayWalk(size_t seedRow, size_t maxCount) {
-    if (!_replaysWalks) {
-        return false;
-    }
-
     const NodeID seed = (*_input)[seedRow];
     const WalkMemo::Slot* walk = _walks.find(seed.getValue(), walkEndOf(seedRow));
     if (!walk || walk->_count > maxCount - _written) {

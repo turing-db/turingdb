@@ -13,7 +13,7 @@ include "StorageTypes.td"
 /**
 * ScanNodes
 */
-def ScanNodes : TuringOp<"scan_nodes", [Pure]> {
+def ScanNodes : TuringOp<"scan_nodes", [Pure, DeclareOpInterfaceMethods<DistinctValuesOpInterface>]> {
   let summary = "Produce all nodes in the graph";
   let results   = (outs ColumnNodeIDs:$result);
   // `qualified(...)` keeps the full `!db.column<...>` mnemonic on the result type
@@ -24,7 +24,7 @@ def ScanNodes : TuringOp<"scan_nodes", [Pure]> {
 /**
 * ScanNodesByLabel
 */
-def ScanNodesByLabel : TuringOp<"scan_nodes_by_label", [Pure]> {
+def ScanNodesByLabel : TuringOp<"scan_nodes_by_label", [Pure, DeclareOpInterfaceMethods<DistinctValuesOpInterface>]> {
   let summary = "Produce the nodes in the graph carrying every given label";
 
   let description = [{
@@ -238,7 +238,7 @@ def FetchEdges : TuringOp<"fetch_edges", [Pure, DeclareOpInterfaceMethods<OpAsmO
 /**
 * ScanNodesByPropertyValue
 */
-def ScanNodesByPropertyValue : TuringOp<"scan_nodes_by_property_value", [Pure]> {
+def ScanNodesByPropertyValue : TuringOp<"scan_nodes_by_property_value", [Pure, DeclareOpInterfaceMethods<DistinctValuesOpInterface>]> {
   let summary = "Produce the nodes whose named property equals a value";
 
   let description = [{

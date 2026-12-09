@@ -5,6 +5,7 @@
 
 #include "IRConstantColumn.h"
 #include "PathHopArguments.h"
+#include "DBCarriedColumns.h"
 #include "DBColumnElement.h"
 #include "DBRowCone.h"
 #include "BoundEntityIDs.h"
@@ -117,6 +118,37 @@ Type mlir::db::entityElementOf(Value column) {
 
 bool mlir::db::isEntityColumn(Value column) {
     return static_cast<bool>(entityElementOf(column));
+}
+
+Value mlir::db::distinctValuesSource(Value column) {
+    Value current = column;
+
+    while (current) {
+        if (const BlockArgument argument = dyn_cast<BlockArgument>(current)) {
+            Operation* const holder = argument.getOwner()->getParentOp();
+            if (!holder || !isa<CallSubquery, Conditional>(holder)) {
+                return Value();
+            }
+
+            current = carriedColumnOf(argument);
+            continue;
+        }
+
+        const OpResult result = cast<OpResult>(current);
+        Operation* const op = result.getOwner();
+        DistinctValuesOpInterface distinctValues = dyn_cast<DistinctValuesOpInterface>(op);
+        ColumnCarrierOpInterface carrier = dyn_cast<ColumnCarrierOpInterface>(op);
+
+        if (distinctValues && distinctValues.holdsDistinctValues(result)) {
+            return current;
+        } else if (!carrier || !carrier.keepsRowsAtMostOnce()) {
+            return Value();
+        }
+
+        current = carrier.getRowSource(result);
+    }
+
+    return Value();
 }
 
 MaskCone mlir::db::collectMaskCone(Value mask) {

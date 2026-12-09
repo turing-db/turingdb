@@ -74,6 +74,18 @@ void ScanInEdgesByLabelSrcTgt::getAsmResultNames(OpAsmSetValueNameFn setNameFn) 
     }
 }
 
+bool ScanNodes::holdsDistinctValues(OpResult result) {
+    return true;
+}
+
+bool ScanNodesByLabel::holdsDistinctValues(OpResult result) {
+    return true;
+}
+
+bool ScanNodesByPropertyValue::holdsDistinctValues(OpResult result) {
+    return true;
+}
+
 // A label scan must name at least one label to filter by; a label-free scan of
 // every node is db.scan_nodes, so an empty label list is malformed IR here.
 LogicalResult ScanNodesByLabel::verify() {

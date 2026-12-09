@@ -57,8 +57,8 @@ def ExplorePaths : NLOp<"explore_paths", [Pure, InferTypeOpAdaptor, AttrSizedOpe
       %paths = nl.explore_paths(%a, {%x}) forward hops 1 to 3 : !nl.chunk<!storage.node_id>
       nl.for %seeds, %ends, %p, %x2 in %paths { ... }
 
-    The direction, hop bounds, end labels, end column and distinct flag are the db op's,
-    carried through unchanged. Its edge_types names arrive resolved, as the same
+    The direction, hop bounds, end labels, end column, distinct flag and distinct seeds flag
+    are the db op's, carried through unchanged. Its edge_types names arrive resolved, as the same
     nl.get_edge_type_set handle a by-type hop takes, so a query resolves one set above the
     loops and both read it. The db op's end_nodes column arrives as a node set
     handle instead: the loop binding it fills the set through nl.node_set_collect, and the
@@ -87,7 +87,8 @@ def ExplorePaths : NLOp<"explore_paths", [Pure, InferTypeOpAdaptor, AttrSizedOpe
                        OptionalAttr<LabelRefArrayArrayAttr>:$hop_labels,
                        OptionalAttr<UI64Attr>:$end_column,
                        UnitAttr:$ends_on_seed,
-                       UnitAttr:$distinct);
+                       UnitAttr:$distinct,
+                       UnitAttr:$distinct_seeds);
   let results   = (outs NLIterator:$result);
 
   let regions = (region VariadicRegion<MaxSizedRegion<1>>:$hops);
@@ -97,7 +98,7 @@ def ExplorePaths : NLOp<"explore_paths", [Pure, InferTypeOpAdaptor, AttrSizedOpe
     (`to` $max_hops^)? (`edge_types` $edge_types^)? (`edge_type_steps` $edge_type_steps^)? (`end_labels` $end_labels^)?
     (`hop_labels` custom<StepNames>($hop_labels)^)? (`end_nodes` $end_nodes^)? (`end_column` $end_column^)?
     (`hop_imports` `{` $hop_imports^ `:` qualified(type($hop_imports)) `}`)? (`ends_on_seed` $ends_on_seed^)?
-    (`distinct` $distinct^)? `` custom<HopRegions>($hops, ref($directions))
+    (`distinct` $distinct^)? (`distinct_seeds` $distinct_seeds^)? `` custom<HopRegions>($hops, ref($directions))
     attr-dict ( `:` qualified(type($columns_to_filter))^ )?
   }];
 

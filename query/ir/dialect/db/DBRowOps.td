@@ -53,7 +53,7 @@ def Output : TuringOp<"output"> {
 /**
 * Limit
 */
-def Limit : TuringOp<"limit", [Pure, AttrSizedOperandSegments, KeepsRowsByPosition, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
+def Limit : TuringOp<"limit", [Pure, AttrSizedOperandSegments, KeepsRowsByPosition, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>]> {
   let summary = "Take the first N rows of a column dataflow";
   let description = [{
     The declarative counterpart of a Cypher RETURN ... LIMIT N. Caps the result
@@ -112,7 +112,7 @@ def Limit : TuringOp<"limit", [Pure, AttrSizedOperandSegments, KeepsRowsByPositi
 /**
 * Skip
 */
-def Skip : TuringOp<"skip", [Pure, AttrSizedOperandSegments, KeepsRowsByPosition, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
+def Skip : TuringOp<"skip", [Pure, AttrSizedOperandSegments, KeepsRowsByPosition, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>]> {
   let summary = "Drop the first M rows of a column dataflow";
   let description = [{
     The declarative counterpart of a Cypher RETURN ... SKIP M. Drops the first M
@@ -157,7 +157,7 @@ def Skip : TuringOp<"skip", [Pure, AttrSizedOperandSegments, KeepsRowsByPosition
 /**
 * Sort
 */
-def Sort : TuringOp<"sort", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>]> {
+def Sort : TuringOp<"sort", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "keepsRowsAtMostOnce"]>]> {
   let summary = "Reorder the rows of a column set by one or more key columns";
   let description = [{
     The declarative counterpart of a Cypher RETURN ... ORDER BY. Takes the whole
@@ -211,7 +211,7 @@ def Sort : TuringOp<"sort", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInte
 */
 // NOT Pure: it records each row it emits in a seen-set, so it must run where it sits and
 // must not be hoisted, CSE'd or eliminated (like nl.distinct_filter, which it lowers to).
-def RemoveDuplicates : TuringOp<"remove_duplicates", [AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
+def RemoveDuplicates : TuringOp<"remove_duplicates", [AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>, DeclareOpInterfaceMethods<DistinctValuesOpInterface>]> {
   let summary = "Emit each distinct row of a column set once";
   let description = [{
     The declarative counterpart of a Cypher RETURN DISTINCT / WITH DISTINCT. Takes
@@ -259,7 +259,7 @@ def RemoveDuplicates : TuringOp<"remove_duplicates", [AttrSizedOperandSegments, 
 */
 // NOT Pure: it is where the rows wait, so it is never merged with another or dropped as
 // unread.
-def AllRows : TuringOp<"all_rows", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
+def AllRows : TuringOp<"all_rows", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>]> {
   let summary = "Take in every row in flight, then hand them all on as one step";
   let description = [{
     The barrier between a write clause and the clauses around it. A pipeline breaker: it
@@ -291,7 +291,7 @@ def AllRows : TuringOp<"all_rows", [DeclareOpInterfaceMethods<ColumnCarrierOpInt
 * EachRow
 */
 // NOT Pure: it sets the step of everything behind it.
-def EachRow : TuringOp<"each_row", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
+def EachRow : TuringOp<"each_row", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>]> {
   let summary = "Hand the rows in flight on one at a time";
   let description = [{
     The ops behind it run once per row, each row after the one before, so a read made for
@@ -571,7 +571,7 @@ def Conditional : TuringOp<"conditional", [DeclareOpInterfaceMethods<ColumnCarri
   }];
 }
 
-def FilterOp : TuringOp<"filter", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet"]>]> {
+def FilterOp : TuringOp<"filter", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "keepsRowsAtMostOnce"]>]> {
   let summary = "Keep only the rows where the mask is true, filtering carried columns alongside";
 
   let description = [{

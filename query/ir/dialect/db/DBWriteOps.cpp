@@ -27,6 +27,14 @@ bool holdsIDsOf(Value column) {
 
 }
 
+bool CreateNode::holdsDistinctValues(OpResult result) {
+    return true;
+}
+
+bool CreateEdge::holdsDistinctValues(OpResult result) {
+    return true;
+}
+
 LogicalResult CreateNode::verify() {
     if (getLabels().empty()) {
         return emitOpError("requires at least one label");

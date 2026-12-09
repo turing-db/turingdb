@@ -194,6 +194,9 @@ public:
     void setDistinctEnds() { _distinctEnds = true; }
     bool isDistinctEnds() const { return _distinctEnds; }
 
+    void setDistinctSeeds() { _distinctSeeds = true; }
+    bool hasDistinctSeeds() const { return _distinctSeeds; }
+
 private:
     ColumnVector<PathRef>* _paths {nullptr};
     PathTrie* _trie {nullptr};
@@ -211,6 +214,7 @@ private:
     NLNodeSetState* _endNodeSet {nullptr};
     PathTargetIndex _targetIndex;
     bool _distinctEnds {false};
+    bool _distinctSeeds {false};
 };
 
 // The list a path handle expands to; the interpreter-side counterpart of the MLIR

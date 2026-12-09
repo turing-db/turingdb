@@ -67,6 +67,8 @@ public:
     void setPendingAdjacency(const PendingAdjacency* adjacency, size_t edgeIDBound);
 
     void setDistinctEnds(bool distinct);
+    // No two rows of the input hold the same seed, so no walk is remembered to replay
+    void setDistinctSeeds(bool distinct) { _distinctSeeds = distinct; }
     void setCandidateLookahead(size_t lookahead) { _lookahead = lookahead; }
 
     void reset();
@@ -274,6 +276,7 @@ private:
     const PendingAdjacency* _pendingAdjacency {nullptr};
     size_t _pendingEdgeIDBound {0};
     bool _distinctEnds {false};
+    bool _distinctSeeds {false};
     size_t _lookahead {1};
 
     PartDirectory _parts;
@@ -312,7 +315,8 @@ private:
     KeySet _emittedEnds;
     ExpansionMemo _expansions;
 
-    // Off when a hop filter reads the seed's row, which the walk memo does not key
+    // Off when no seed comes twice, or when a hop filter reads the seed's row, which the
+    // walk memo does not key
     bool _replaysWalks {false};
     // Set while the current walk started in the chunk being filled, at row _walkBegin of it
     bool _walkInChunk {false};
