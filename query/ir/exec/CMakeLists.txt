@@ -1,5 +1,7 @@
 set(exec_sources
     NLProgram.cpp
+    NLProgramRows.cpp
+    NLColumnFunctions.cpp
     NLGroupHashTable.cpp
     NLSerializedKey.cpp
     NLHashJoinIndex.cpp

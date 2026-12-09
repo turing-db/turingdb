@@ -1,0 +1,104 @@
+#include "NLProgramRows.h"
+
+using namespace db;
+
+NLAllRowsLoopData::NLAllRowsLoopData(const Column* rows, NLLimitState* limit)
+    : _rows(rows),
+    _limit(limit)
+{
+}
+
+NLLimitInitData::NLLimitInitData(NLLimitState* state, size_t count, const Column* boundCount)
+    : _state(state),
+    _count(count),
+    _boundCount(boundCount)
+{
+}
+
+NLLimitRemainingData::NLLimitRemainingData(NLLimitState* state, const NLLimitState* source)
+    : _state(state),
+    _source(source)
+{
+}
+
+NLLimitUpdateData::NLLimitUpdateData(NLLimitState* state, const Column* rows)
+    : _state(state),
+    _rows(rows)
+{
+}
+
+NLLimitTruncateData::NLLimitTruncateData(NLLimitState* state)
+    : _state(state)
+{
+}
+
+NLSkipInitData::NLSkipInitData(NLSkipState* state, size_t count, const Column* boundCount)
+    : _state(state),
+    _count(count),
+    _boundCount(boundCount)
+{
+}
+
+NLSkipUpdateData::NLSkipUpdateData(NLSkipState* state, const Column* rows)
+    : _state(state),
+    _rows(rows)
+{
+}
+
+NLSkipTruncateData::NLSkipTruncateData(NLSkipState* state)
+    : _state(state)
+{
+}
+
+NLSortResetData::NLSortResetData(NLSortState* state, const Column* boundTopK)
+    : _state(state),
+    _boundTopK(boundTopK)
+{
+}
+
+NLSortCollectData::NLSortCollectData(NLSortState* state)
+    : _state(state)
+{
+}
+
+NLSortLoopData::NLSortLoopData(NLSortState* state)
+    : _state(state)
+{
+}
+
+NLDistinctResetData::NLDistinctResetData(NLDistinctState* state)
+    : _state(state)
+{
+}
+
+NLDistinctFilterData::NLDistinctFilterData(NLDistinctState* state)
+    : _state(state)
+{
+}
+
+NLFilterData::NLFilterData(const Column* mask, NLMaskSurvivorFunction survivors)
+    : _mask(mask),
+    _survivors(survivors)
+{
+}
+
+NLRowTagsData::NLRowTagsData(const Column* rows, ColumnVector<uint64_t>* tag)
+    : _rows(rows),
+    _tag(tag)
+{
+}
+
+NLRowResetData::NLRowResetData(NLRowState* state)
+    : _state(state)
+{
+}
+
+NLRowCollectData::NLRowCollectData(NLRowState* state)
+    : _state(state)
+{
+}
+
+NLRowLoopData::NLRowLoopData(NLRowState* state)
+    : _state(state)
+{
+}

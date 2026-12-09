@@ -3,11 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <string.h>
-
-#include <bit>
 #include <concepts>
-#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -109,60 +105,6 @@ private:
     template <HashedMember T>
     static size_t hashOf(const T& value) { return hashScalar(value); }
 };
-
-inline uint64_t ListMembership::mixBits(uint64_t bits) {
-    bits ^= bits >> 33;
-    bits *= 0xFF51AFD7ED558CCDull;
-    bits ^= bits >> 33;
-    bits *= 0xC4CEB9FE1A85EC53ull;
-    bits ^= bits >> 33;
-
-    return bits;
-}
-
-// The first @param byteCount bytes, fewer than 8, as one word
-inline uint64_t ListMembership::readWord(const char* bytes, size_t byteCount) {
-    if (byteCount >= sizeof(uint32_t)) {
-        uint32_t first = 0;
-        uint32_t last = 0;
-        memcpy(&first, bytes, sizeof(uint32_t));
-        memcpy(&last, bytes + byteCount - sizeof(uint32_t), sizeof(uint32_t));
-
-        return (static_cast<uint64_t>(first) << 32) | last;
-    } else if (byteCount > 0) {
-        const uint64_t first = static_cast<unsigned char>(bytes[0]);
-        const uint64_t middle = static_cast<unsigned char>(bytes[byteCount / 2]);
-        const uint64_t last = static_cast<unsigned char>(bytes[byteCount - 1]);
-
-        return (first << 16) | (middle << 8) | last;
-    }
-
-    return 0;
-}
-
-// An integer and a double that compare equal hash alike, and so do 0.0 and -0.0
-inline size_t ListMembership::hashOf(types::Double::Primitive value) {
-    const double canonical = value != value ? std::numeric_limits<double>::quiet_NaN() : value + 0.0;
-
-    return mixBits(std::bit_cast<uint64_t>(canonical));
-}
-
-inline size_t ListMembership::hashOf(types::String::Primitive value) {
-    const char* bytes = value.data();
-    size_t byteCount = value.size();
-    uint64_t hash = STRING_SEED ^ byteCount;
-
-    while (byteCount >= sizeof(uint64_t)) {
-        uint64_t word = 0;
-        memcpy(&word, bytes, sizeof(uint64_t));
-
-        hash = mixBits(hash ^ word);
-        bytes += sizeof(uint64_t);
-        byteCount -= sizeof(uint64_t);
-    }
-
-    return mixBits(hash ^ readWord(bytes, byteCount));
-}
 
 template <typename Equals>
 bool ListMembership::holds(size_t hash, Equals equals) const {

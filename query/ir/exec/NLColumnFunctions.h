@@ -123,14 +123,7 @@ using NLCopyFunction = void (*)(const Column* input,
 // run of rows of the one to the front of the other
 class NLCopiedColumn {
 public:
-    NLCopiedColumn(const Column* input,
-                   Column* output,
-                   NLCopyFunction copy)
-        : _input(input),
-        _output(output),
-        _copy(copy)
-    {
-    }
+    NLCopiedColumn(const Column* input, Column* output, NLCopyFunction copy);
 
     const Column* getInput() const { return _input; }
     Column* getOutput() const { return _output; }

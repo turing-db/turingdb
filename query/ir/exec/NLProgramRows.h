@@ -50,11 +50,7 @@ private:
 // are the step's own columns, so the one step copies nothing.
 class NLAllRowsLoopData : public NLFunctionData {
 public:
-    NLAllRowsLoopData(const Column* rows, NLLimitState* limit)
-        : _rows(rows),
-        _limit(limit)
-    {
-    }
+    NLAllRowsLoopData(const Column* rows, NLLimitState* limit);
 
     const Column* getRows() const { return _rows; }
     const NLLimitState* getLimit() const { return _limit; }
@@ -74,12 +70,7 @@ private:
 // constant column bound to it, read at each reset.
 class NLLimitInitData : public NLFunctionData {
 public:
-    NLLimitInitData(NLLimitState* state, size_t count, const Column* boundCount)
-        : _state(state),
-        _count(count),
-        _boundCount(boundCount)
-    {
-    }
+    NLLimitInitData(NLLimitState* state, size_t count, const Column* boundCount);
 
     NLLimitState* getState() const { return _state; }
     size_t getCount() const { return _count; }
@@ -95,11 +86,7 @@ private:
 // time the block it lives in runs.
 class NLLimitRemainingData : public NLFunctionData {
 public:
-    NLLimitRemainingData(NLLimitState* state, const NLLimitState* source)
-        : _state(state),
-        _source(source)
-    {
-    }
+    NLLimitRemainingData(NLLimitState* state, const NLLimitState* source);
 
     NLLimitState* getState() const { return _state; }
     const NLLimitState* getSource() const { return _source; }
@@ -113,11 +100,7 @@ private:
 // whose row count is charged against it (the same column nl.output emits).
 class NLLimitUpdateData : public NLFunctionData {
 public:
-    NLLimitUpdateData(NLLimitState* state, const Column* rows)
-        : _state(state),
-        _rows(rows)
-    {
-    }
+    NLLimitUpdateData(NLLimitState* state, const Column* rows);
 
     NLLimitState* getState() const { return _state; }
     const Column* getRows() const { return _rows; }
@@ -133,10 +116,7 @@ private:
 // counter (nl.limit_update does).
 class NLLimitTruncateData : public NLFunctionData {
 public:
-    NLLimitTruncateData(NLLimitState* state)
-        : _state(state)
-    {
-    }
+    NLLimitTruncateData(NLLimitState* state);
 
     NLLimitState* getState() const { return _state; }
 
@@ -156,12 +136,7 @@ private:
 // sibling of NLLimitInitData.
 class NLSkipInitData : public NLFunctionData {
 public:
-    NLSkipInitData(NLSkipState* state, size_t count, const Column* boundCount)
-        : _state(state),
-        _count(count),
-        _boundCount(boundCount)
-    {
-    }
+    NLSkipInitData(NLSkipState* state, size_t count, const Column* boundCount);
 
     NLSkipState* getState() const { return _state; }
     size_t getCount() const { return _count; }
@@ -178,11 +153,7 @@ private:
 // sibling of NLLimitUpdateData.
 class NLSkipUpdateData : public NLFunctionData {
 public:
-    NLSkipUpdateData(NLSkipState* state, const Column* rows)
-        : _state(state),
-        _rows(rows)
-    {
-    }
+    NLSkipUpdateData(NLSkipState* state, const Column* rows);
 
     NLSkipState* getState() const { return _state; }
     const Column* getRows() const { return _rows; }
@@ -201,10 +172,7 @@ class NLSkipTruncateData : public NLFunctionData {
 public:
     using SkipColumns = std::vector<NLCopiedColumn>;
 
-    NLSkipTruncateData(NLSkipState* state)
-        : _state(state)
-    {
-    }
+    NLSkipTruncateData(NLSkipState* state);
 
     NLSkipState* getState() const { return _state; }
 
@@ -353,11 +321,7 @@ private:
 // to a constant column is read at each reset.
 class NLSortResetData : public NLFunctionData {
 public:
-    NLSortResetData(NLSortState* state, const Column* boundTopK)
-        : _state(state),
-        _boundTopK(boundTopK)
-    {
-    }
+    NLSortResetData(NLSortState* state, const Column* boundTopK);
 
     NLSortState* getState() const { return _state; }
     const Column* getBoundTopK() const { return _boundTopK; }
@@ -382,10 +346,7 @@ public:
         NLOwnedAppendFunction _appendOwned {nullptr};
     };
 
-    NLSortCollectData(NLSortState* state)
-        : _state(state)
-    {
-    }
+    NLSortCollectData(NLSortState* state);
 
     NLSortState* getState() const { return _state; }
 
@@ -407,10 +368,7 @@ private:
 // indices scratch holds the permutation slice of the current emit step.
 class NLSortLoopData : public NLFunctionData {
 public:
-    NLSortLoopData(NLSortState* state)
-        : _state(state)
-    {
-    }
+    NLSortLoopData(NLSortState* state);
 
     NLSortState* getState() const { return _state; }
 
@@ -457,10 +415,7 @@ private:
 // sibling of NLSortResetData.
 class NLDistinctResetData : public NLFunctionData {
 public:
-    NLDistinctResetData(NLDistinctState* state)
-        : _state(state)
-    {
-    }
+    NLDistinctResetData(NLDistinctState* state);
 
     NLDistinctState* getState() const { return _state; }
 
@@ -482,10 +437,7 @@ public:
         NLGatherFunction _gather {nullptr};
     };
 
-    NLDistinctFilterData(NLDistinctState* state)
-        : _state(state)
-    {
-    }
+    NLDistinctFilterData(NLDistinctState* state);
 
     NLDistinctState* getState() const { return _state; }
 
@@ -511,11 +463,7 @@ public:
         NLGatherFunction _gather {nullptr};
     };
 
-    NLFilterData(const Column* mask, NLMaskSurvivorFunction survivors)
-        : _mask(mask),
-        _survivors(survivors)
-    {
-    }
+    NLFilterData(const Column* mask, NLMaskSurvivorFunction survivors);
 
     const Column* getMask() const { return _mask; }
     NLMaskSurvivorFunction getSurvivors() const { return _survivors; }
@@ -653,11 +601,7 @@ private:
 // positions
 class NLRowTagsData : public NLFunctionData {
 public:
-    NLRowTagsData(const Column* rows, ColumnVector<uint64_t>* tag)
-        : _rows(rows),
-        _tag(tag)
-    {
-    }
+    NLRowTagsData(const Column* rows, ColumnVector<uint64_t>* tag);
 
     const Column* getRows() const { return _rows; }
     ColumnVector<uint64_t>* getTag() const { return _tag; }
@@ -670,10 +614,7 @@ private:
 // nl.row_buffer data: resets an accumulator to empty each time its block runs
 class NLRowResetData : public NLFunctionData {
 public:
-    NLRowResetData(NLRowState* state)
-        : _state(state)
-    {
-    }
+    NLRowResetData(NLRowState* state);
 
     NLRowState* getState() const { return _state; }
 
@@ -685,10 +626,7 @@ private:
 // of the accumulator, in NLSortCollectData's append shape
 class NLRowCollectData : public NLFunctionData {
 public:
-    NLRowCollectData(NLRowState* state)
-        : _state(state)
-    {
-    }
+    NLRowCollectData(NLRowState* state);
 
     NLRowState* getState() const { return _state; }
 
@@ -712,10 +650,7 @@ private:
 // their tags are gathered instead, by the function of each column.
 class NLRowLoopData : public NLFunctionData {
 public:
-    NLRowLoopData(NLRowState* state)
-        : _state(state)
-    {
-    }
+    NLRowLoopData(NLRowState* state);
 
     NLRowState* getState() const { return _state; }
 
