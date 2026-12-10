@@ -47,8 +47,8 @@ void NLPendingEdgeIndex::indexEdges(const CommitWriteBuffer* writeBuffer, size_t
     for (; _indexedEdges < edges.size(); _indexedEdges++) {
         const CommitWriteBuffer::PendingEdge& edge = edges[_indexedEdges];
 
-        _outgoing[CommitWriteBuffer::committedIDOf(edge.src, firstPendingNodeID).getValue()].push_back(_indexedEdges);
-        _incoming[CommitWriteBuffer::committedIDOf(edge.tgt, firstPendingNodeID).getValue()].push_back(_indexedEdges);
+        _outgoing[CommitWriteBuffer::provisionalIDOf(edge.src, firstPendingNodeID).getValue()].push_back(_indexedEdges);
+        _incoming[CommitWriteBuffer::provisionalIDOf(edge.tgt, firstPendingNodeID).getValue()].push_back(_indexedEdges);
     }
 }
 
@@ -205,7 +205,7 @@ bool NLPendingEdgeHop::walks(size_t offset, NodeID& other) const {
         return false;
     }
 
-    other = CommitWriteBuffer::committedIDOf(otherEnd, _firstPendingNodeID);
+    other = CommitWriteBuffer::provisionalIDOf(otherEnd, _firstPendingNodeID);
 
     return true;
 }
@@ -257,7 +257,7 @@ void NLPendingEdgeScan::fill(size_t maxCount) {
         }
 
         if (_srcs) {
-            _srcs->push_back(CommitWriteBuffer::committedIDOf(edge.src, _firstPendingNodeID));
+            _srcs->push_back(CommitWriteBuffer::provisionalIDOf(edge.src, _firstPendingNodeID));
         }
         if (_edgeIDs) {
             _edgeIDs->push_back(EdgeID(_firstPendingEdgeID + offset));
@@ -266,7 +266,7 @@ void NLPendingEdgeScan::fill(size_t maxCount) {
             _types->push_back(edge.edgeType);
         }
         if (_tgts) {
-            _tgts->push_back(CommitWriteBuffer::committedIDOf(edge.tgt, _firstPendingNodeID));
+            _tgts->push_back(CommitWriteBuffer::provisionalIDOf(edge.tgt, _firstPendingNodeID));
         }
 
         remainingToMax--;

@@ -187,16 +187,8 @@ void CommitWriteBuffer::addHangingEdges(const GraphView& view) {
     }
 }
 
-NodeID CommitWriteBuffer::buildPendingNode(DataPartBuilder& builder,
-                                          PendingNode& node,
-                                          bool deleted) {
+NodeID CommitWriteBuffer::buildPendingNode(DataPartBuilder& builder, PendingNode& node) {
     const NodeID nodeID = builder.addNode(node.labelsetHandle);
-
-    // A node this commit deletes again keeps its slot, so the offsets a pending edge
-    // names stay valid; the caller tombstones it rather than filling it in
-    if (deleted) {
-        return nodeID;
-    }
 
     // Adding node properties
     for (auto& [propID, value] : node.properties) {
@@ -219,56 +211,26 @@ NodeID CommitWriteBuffer::buildPendingNode(DataPartBuilder& builder,
     return nodeID;
 }
 
-void CommitWriteBuffer::buildPendingNodes(DataPartBuilder& builder, Tombstones& tombstones) {
-    std::vector<NodeID> deleted;
+void CommitWriteBuffer::buildPendingNodes(DataPartBuilder& builder, std::vector<NodeID>& builtNodeIDs) {
+    builtNodeIDs.resize(_pendingNodes.size());
 
     for (size_t offset = 0; offset < _pendingNodes.size(); offset++) {
-        const bool isDeleted = _deletedPendingNodes.contains(offset);
-        const NodeID nodeID = buildPendingNode(builder, _pendingNodes[offset], isDeleted);
-
-        if (isDeleted) {
-            deleted.push_back(nodeID);
+        if (!_deletedPendingNodes.contains(offset)) {
+            builtNodeIDs[offset] = buildPendingNode(builder, _pendingNodes[offset]);
         }
     }
-
-    tombstones.addNodeTombstones(deleted);
 }
 
-EdgeID CommitWriteBuffer::buildPendingEdge(DataPartBuilder& builder,
-                                          PendingEdge& edge,
-                                          bool deleted) {
-    // If this edge has source or target which is a node in a previous datapart, check
-    // if it has been deleted.
-    if (const NodeID* srcID = std::get_if<NodeID>(&edge.src)) {
-        if (deletedNodes().contains(*srcID)) {
-            return EdgeID::max();
-        }
-    }
-    if (const NodeID* tgtID = std::get_if<NodeID>(&edge.tgt)) {
-        if (deletedNodes().contains(*tgtID)) {
-            return EdgeID::max();
-        }
-    }
+void CommitWriteBuffer::buildPendingEdge(DataPartBuilder& builder, PendingEdge& edge, std::span<const NodeID> builtNodeIDs) {
+    bioassert(!touchesDeletedNode(edge), "A live pending edge touches a node its change deleted");
 
-    // Otherwise: source and target are either non-deleted existing nodes, or nodes
-    // created in this commit
-    // WARN: PendingNodes have their IDs computed based on their offset in the
-    // PendingNodes vector, and the firstNodeID of the datapart. This is correct if
-    // PendingNodes are added to the datapart builder in the order that they appear in the
-    // PendingNodes vector.
-    const size_t firstPendingNodeID = builder.firstNodeID().getValue();
-    const NodeID srcID = committedIDOf(edge.src, firstPendingNodeID);
-    const NodeID tgtID = committedIDOf(edge.tgt, firstPendingNodeID);
+    const NodeID srcID = builtIDOf(edge.src, builtNodeIDs);
+    const NodeID tgtID = builtIDOf(edge.tgt, builtNodeIDs);
 
     const EdgeTypeID edgeTypeID = edge.edgeType;
     const EdgeRecord newEdgeRecord = builder.addEdge(edgeTypeID, srcID, tgtID);
 
     const EdgeID newEdgeID = newEdgeRecord._edgeID;
-
-    // The edge sibling of buildPendingNode's deleted slot
-    if (deleted) {
-        return newEdgeID;
-    }
 
     for (auto& [propID, value] : edge.properties) {
         std::visit(
@@ -287,28 +249,30 @@ EdgeID CommitWriteBuffer::buildPendingEdge(DataPartBuilder& builder,
     }
 
     _journal.addWrittenEdge(newEdgeID);
-
-    return newEdgeID;
 }
 
-void CommitWriteBuffer::buildPendingEdges(DataPartBuilder& builder, Tombstones& tombstones) {
-    std::vector<EdgeID> deleted;
-
+void CommitWriteBuffer::buildPendingEdges(DataPartBuilder& builder, std::span<const NodeID> builtNodeIDs) {
     for (size_t offset = 0; offset < _pendingEdges.size(); offset++) {
-        const bool isDeleted = _deletedPendingEdges.contains(offset);
-        const EdgeID edgeID = buildPendingEdge(builder, _pendingEdges[offset], isDeleted);
-
-        if (isDeleted && edgeID.isValid()) {
-            deleted.push_back(edgeID);
+        if (!_deletedPendingEdges.contains(offset)) {
+            buildPendingEdge(builder, _pendingEdges[offset], builtNodeIDs);
         }
     }
-
-    tombstones.addEdgeTombstones(deleted);
 }
 
-void CommitWriteBuffer::buildPending(DataPartBuilder& builder, Tombstones& tombstones) {
-    buildPendingNodes(builder, tombstones);
-    buildPendingEdges(builder, tombstones);
+// A node or edge this commit creates and deletes again gets no slot in the datapart.
+// A tombstone for it would hold the builder's ID, which DataPart::load reassigns to
+// another entity when it sorts the nodes by label set and the edges by source.
+void CommitWriteBuffer::buildPending(DataPartBuilder& builder) {
+    std::vector<NodeID> builtNodeIDs;
+    buildPendingNodes(builder, builtNodeIDs);
+    buildPendingEdges(builder, builtNodeIDs);
+}
+
+bool CommitWriteBuffer::containsLiveCreates() const {
+    const bool hasLiveNodes = _pendingNodes.size() > _deletedPendingNodes.size();
+    const bool hasLiveEdges = _pendingEdges.size() > _deletedPendingEdges.size();
+
+    return hasLiveNodes || hasLiveEdges;
 }
 
 void CommitWriteBuffer::addDeletedPendingNode(PendingNodeOffset offset) {
@@ -342,16 +306,16 @@ bool CommitWriteBuffer::hasPendingEdgesOn(const ExistingOrPendingNode& node) con
     return false;
 }
 
+bool CommitWriteBuffer::isDeletedNode(const ExistingOrPendingNode& node) const {
+    if (const PendingNodeOffset* offset = std::get_if<PendingNodeOffset>(&node)) {
+        return _deletedPendingNodes.contains(*offset);
+    }
+
+    return _deletedNodes.contains(std::get<NodeID>(node));
+}
+
 bool CommitWriteBuffer::touchesDeletedNode(const PendingEdge& edge) const {
-    const auto isDeleted = [this](const ExistingOrPendingNode& node) {
-        if (const PendingNodeOffset* offset = std::get_if<PendingNodeOffset>(&node)) {
-            return _deletedPendingNodes.contains(*offset);
-        }
-
-        return _deletedNodes.contains(std::get<NodeID>(node));
-    };
-
-    return isDeleted(edge.src) || isDeleted(edge.tgt);
+    return isDeletedNode(edge.src) || isDeletedNode(edge.tgt);
 }
 
 void CommitWriteBuffer::applyNodeUpdates(DataPartBuilder& builder) {
@@ -397,69 +361,15 @@ void CommitWriteBuffer::applyExistingEdgeUpdate(DataPartBuilder& builder,
     _journal.addWrittenEdgeProperty(pid);
 }
 
-void CommitWriteBuffer::applyPendingEdgeUpdate(DataPartBuilder& builder,
-                                             EdgeID edgeID,
-                                             CommitWriteBuffer::UntypedProperty& prop) {
-    auto& [pid, val] = prop;
-
-    // The edge is pending: find the index of this pending edge in the write buffer
-    const size_t pendingIndex = edgeID.getValue() - _view.read().getTotalEdgesAllocated();
-    const PendingEdge& pending = _pendingEdges.at(pendingIndex);
-
-    // (n)-[e]->(m) : e is pending, but n and m may or may not be
-    const bool srcIsPending = !std::holds_alternative<NodeID>(pending.src);
-
-    const size_t firstPendingNodeID = builder.firstNodeID().getValue();
-    const NodeID srcID = committedIDOf(pending.src, firstPendingNodeID);
-    const NodeID tgtID = committedIDOf(pending.tgt, firstPendingNodeID);
-
-    // Construct a "fake" edge record which represents the edge record for when this edge
-    // is committed
-    const EdgeRecord pendingEdgeRecord {._edgeID = edgeID,
-                                        ._nodeID = srcID,
-                                        ._otherID = tgtID,
-                                        ._edgeTypeID = pending.edgeType};
-
-    // @ref addEdgeProperty needs the label set of the source node. Retrieve the label set
-    // of the source, either from its PendingNode or from the DB
-    LabelSetHandle srcLblSet;
-    if (srcIsPending) {
-        const size_t srcOffset = std::get<PendingNodeOffset>(pending.src);
-        const PendingNode pendingSrc = getPendingNode(srcOffset);
-        srcLblSet = pendingSrc.labelsetHandle;
-    } else {
-        srcLblSet = _view.read().getNodeLabelSet(srcID);
-    }
-    bioassert(srcLblSet.isValid(), "Failed to get LabelSet for pending node.");
-
-    std::visit(
-        [&](auto&& value) {
-            using T = std::decay_t<decltype(value)>;
-            using Type = typename PrimitiveToTag<T>::Type;
-            // A more recent update already registered this property; skip.
-            if (builder.hasProperty<Type>(pendingEdgeRecord._edgeID, pid)) {
-                return;
-            }
-            builder.addEdgeProperty<Type>(pendingEdgeRecord, pid, std::forward<T>(value),
-                                          srcLblSet);
-        },
-        val);
-    _journal.addWrittenEdgeProperty(pid);
-}
-
 void CommitWriteBuffer::applyEdgeUpdates(DataPartBuilder& builder) {
-    // We may need to apply an edge update to:
-    // 1. An edge that already exists (MATCH ... e ... SET e ...)
-    // 2. A pending edge, yet to be created (CREATE ... e ... SET e ...)
+    const GraphReader reader = _view.read();
 
     // Iterate newest -> oldest so the first registration wins.
     for (auto& [edgeID, property] : rv::reverse(_updatedEdges)) {
-        if (const EdgeRecord* existingEdge = _view.read().getEdge(edgeID)) {
-            applyExistingEdgeUpdate(builder, *existingEdge, property);
-        } else {
-            // NOTE: Currently disabled in Analyzer.
-            applyPendingEdgeUpdate(builder, edgeID, property);
-        }
+        const EdgeRecord* existingEdge = reader.getEdge(edgeID);
+        bioassert(existingEdge, "An edge update names an edge no committed datapart holds");
+
+        applyExistingEdgeUpdate(builder, *existingEdge, property);
     }
 }
 
@@ -606,12 +516,20 @@ void CommitWriteBufferRebaser::rebaseIndexes(Commit::CommitSpan commitsSinceBran
     incomingIndexes.erase(newEnd, oldEnd);
 }
 
-NodeID CommitWriteBuffer::committedIDOf(const ExistingOrPendingNode& node, size_t firstPendingNodeID) {
+NodeID CommitWriteBuffer::provisionalIDOf(const ExistingOrPendingNode& node, size_t firstPendingNodeID) {
     if (std::holds_alternative<NodeID>(node)) {
         return std::get<NodeID>(node);
     }
 
     return NodeID(firstPendingNodeID + std::get<PendingNodeOffset>(node));
+}
+
+NodeID CommitWriteBuffer::builtIDOf(const ExistingOrPendingNode& node, std::span<const NodeID> builtNodeIDs) {
+    if (const NodeID* existing = std::get_if<NodeID>(&node)) {
+        return *existing;
+    }
+
+    return builtNodeIDs[std::get<PendingNodeOffset>(node)];
 }
 
 size_t db::committedNodeCount(const GraphView* view) {

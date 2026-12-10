@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <unordered_set>
 #include <variant>
 #include <vector>
@@ -111,7 +112,7 @@ public:
       * as registering all newly created nodes/edges in the associated @ref WriteSet of
       * @ref _journal
       */
-     void buildPending(DataPartBuilder& builder, Tombstones& tombstones);
+     void buildPending(DataPartBuilder& builder);
 
      void applyUpdates(DataPartBuilder& builder);
 
@@ -142,6 +143,8 @@ public:
          return !_pendingNodes.empty() || !_pendingEdges.empty();
      }
 
+     bool containsLiveCreates() const;
+
      bool containsDeletes() const {
          return !_deletedNodes.empty() || !_deletedEdges.empty();
      }
@@ -169,9 +172,8 @@ public:
     void addDeletedNode(const NodeID& newDeletedNode);
 
     /**
-     * @brief Marks a node this commit creates as deleted again. Its slot is kept, so the
-     * offsets a pending edge names stay valid; the node is built into the datapart and
-     * tombstoned rather than written.
+     * @brief Marks a node this commit creates as deleted again. The commit builds no slot
+     * for it.
      */
     void addDeletedPendingNode(PendingNodeOffset offset);
 
@@ -192,6 +194,8 @@ public:
      * @param node, which a DELETE without DETACH must refuse.
      */
     bool hasPendingEdgesOn(const ExistingOrPendingNode& node) const;
+
+    bool isDeletedNode(const ExistingOrPendingNode& node) const;
 
     void addNodeUpdate(NodeID id, UntypedProperty& updatedProperty);
     void addEdgeUpdate(EdgeID id, UntypedProperty& updatedProperty);
@@ -217,9 +221,9 @@ public:
     const PendingNode& getPendingNode(size_t idx) const { return _pendingNodes.at(idx); }
     const PendingEdge& getPendingEdge(size_t idx) const { return _pendingEdges.at(idx); }
 
-    // The ID an endpoint of a pending edge commits as, @param firstPendingNodeID being where
-    // this change's provisional node IDs start
-    static NodeID committedIDOf(const ExistingOrPendingNode& node, size_t firstPendingNodeID);
+    // The provisional ID the statements of this change read an endpoint of a pending edge
+    // as, @param firstPendingNodeID being where those IDs start
+    static NodeID provisionalIDOf(const ExistingOrPendingNode& node, size_t firstPendingNodeID);
 
     const PendingIndexes& pendingIndexes() const { return _pendingIndexes; }
     const DroppedIndexes& droppedIndexes() const { return _droppedIndexes; }
@@ -262,13 +266,14 @@ private:
     PendingEdges& pendingEdges() { return _pendingEdges; }
 
     // Collection of methods to write the buffer to the provided datapart builder
-    void buildPendingNodes(DataPartBuilder& builder, Tombstones& tombstones);
-    void buildPendingEdges(DataPartBuilder& builder, Tombstones& tombstones);
+    void buildPendingNodes(DataPartBuilder& builder, std::vector<NodeID>& builtNodeIDs);
+    void buildPendingEdges(DataPartBuilder& builder, std::span<const NodeID> builtNodeIDs);
 
-    NodeID buildPendingNode(DataPartBuilder& builder, PendingNode& node, bool deleted);
-    void addPendingNodeProperties(DataPartBuilder& builder, PendingNode& node);
+    NodeID buildPendingNode(DataPartBuilder& builder, PendingNode& node);
 
-    EdgeID buildPendingEdge(DataPartBuilder& builder, PendingEdge& edge, bool deleted);
+    void buildPendingEdge(DataPartBuilder& builder, PendingEdge& edge, std::span<const NodeID> builtNodeIDs);
+
+    static NodeID builtIDOf(const ExistingOrPendingNode& node, std::span<const NodeID> builtNodeIDs);
 
     bool touchesDeletedNode(const PendingEdge& edge) const;
 
@@ -279,11 +284,6 @@ private:
     void applyExistingEdgeUpdate(DataPartBuilder& builder,
                                  const EdgeRecord& record,
                                  CommitWriteBuffer::UntypedProperty& prop);
-
-    /// Updates a property of an edge which is not yet committed
-    void applyPendingEdgeUpdate(DataPartBuilder& builder,
-                                EdgeID edgeID,
-                                CommitWriteBuffer::UntypedProperty& prop);
 };
 
 class CommitWriteBufferRebaser {
