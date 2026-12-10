@@ -145,6 +145,10 @@ if (TURING_SANITIZE)
     add_compile_options(-fsanitize=${SANITIZERS} -fno-sanitize-recover=all -fno-omit-frame-pointer)
     add_link_options(-fsanitize=${SANITIZERS})
 
+    # The sanitizer runtimes do not intercept glibc's fortified __read_chk, __memcpy_chk and
+    # the like, so a fortified call is a libc call they never see
+    add_compile_options(-U_FORTIFY_SOURCE)
+
     # MLIR is built without RTTI, which the vptr check needs
     if ("undefined" IN_LIST TURING_SANITIZE)
         add_compile_options(-fno-sanitize=vptr)
