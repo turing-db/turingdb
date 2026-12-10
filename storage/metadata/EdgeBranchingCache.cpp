@@ -53,3 +53,9 @@ void EdgeBranchingCache::store(PathExplorationDir direction,
                         edgeCount,
                         branching});
 }
+
+void EdgeBranchingCache::clear() {
+    const std::lock_guard<std::mutex> lock(_mutex);
+
+    _entries.clear();
+}

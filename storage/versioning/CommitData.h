@@ -60,6 +60,8 @@ private:
 
     mutable EdgeBranchingCache _branchingCache;
     mutable CommitStatistics _statistics;
+
+    void forgetStatistics();
 };
 
 }
