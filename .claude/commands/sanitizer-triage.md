@@ -6,11 +6,12 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, TodoWrite, mcp__linear-serve
 
 # Sanitizer triage
 
-The CI Sanitizers nightly (`.github/workflows/ci_sanitizers.yml`) builds TuringDB with
-`-DTURING_SANITIZE="address;undefined"` and runs every unit test 10 times, shuffled. Tonight
-some tests failed. Investigate every failure. Fix each simple one as one commit on its own
-branch, the branches stacked. File a Linear ticket for each of the others, assigned to the
-person who wrote the faulty code.
+The CI Sanitizers nightly (`.github/workflows/ci_sanitizers.yml`) builds TuringDB twice and
+runs every unit test, shuffled: 10 times with `-DTURING_SANITIZE="address;undefined"`, and 3
+times with `-DTURING_SANITIZE=thread`. `TURING_SANITIZE` in `build/CMakeCache.txt` says which
+of the two failed tonight. Investigate every failure. Fix each simple one as one commit on
+its own branch, the branches stacked. File a Linear ticket for each of the others, assigned
+to the person who wrote the faulty code.
 
 You never push, never open a PR, and never write to GitHub. The workflow's next job pushes
 your branches and opens the PRs from the manifest you write in step 7.
@@ -22,7 +23,9 @@ your branches and opens the PRs from the manifest you write in step 7.
 
 `build/` is the sanitizer build the nightly ran. It is configured and built, so a rebuild of
 one target is incremental. The environment already holds the test step's `ASAN_OPTIONS`,
-`LSAN_OPTIONS` and `UBSAN_OPTIONS`. `gh` has a read-only token. The repository is
+`LSAN_OPTIONS` and `UBSAN_OPTIONS`, or its `TSAN_OPTIONS` and `OMP_NUM_THREADS=1`. The TSan
+job runs you with ASLR off (`setarch -R`), which GCC 13's TSan runtime needs, and every
+process you start inherits it. `gh` has a read-only token. The repository is
 `turing-db/turingdb`. Nobody can answer a question: decide, and write the reason down.
 
 CLAUDE.md binds you, in particular "Fix the root cause, in its most general form",
@@ -48,7 +51,9 @@ The workflow stops you after about 3 hours, and whatever the file holds then is 
 - `build/Testing/Temporary/LastTestsFailed.log` lists the failed tests as `<number>:<name>`.
   The ctest name, the ninja target and the binary under `build/test/` share that name.
 - Read each failed test's output in `<log>`. Look for `ERROR: AddressSanitizer`,
-  `ERROR: LeakSanitizer`, UBSan's `runtime error:`, `SUMMARY:`, and the stack under each.
+  `ERROR: LeakSanitizer`, UBSan's `runtime error:`, `WARNING: ThreadSanitizer`, `SUMMARY:`,
+  and the stacks under each. A TSan report holds two: the access that raced and the one
+  before it.
   Note the gtest iteration it happened in, the seed printed for that iteration
   (`Randomizing tests' orders with a seed of <seed>`), and the test case that was running.
 - A failed test with no sanitizer report (a gtest assertion, a crash, a timeout) is a
@@ -104,6 +109,11 @@ A leak whose allocation stack has no TuringDB frame (a third-party library's glo
 is fixed with an entry in `test/lsan_suppressions.txt`, in that file's style. A leak in
 TuringDB code is never suppressed.
 
+TSan sees only the synchronisation of code built with it. LLVM and MLIR, the OpenMP runtime,
+faiss and OpenBLAS are built without it, so a race whose ordering runs through one of them
+may be a false report. Show which call orders the two accesses before you call it one, and
+file a ticket for it: never suppress it.
+
 Everything else gets a ticket. When in doubt, file a ticket. A wrong fix costs a reviewer
 more than a ticket does.
 
@@ -112,8 +122,11 @@ more than a ticket does.
 `<parent>` is `<base>` for the first fix, then the previous fix's branch.
 
 ```bash
-git checkout -b sanitizers/$(date -u +%F)-<short-slug> <parent>
+git checkout -b sanitizers/$(date -u +%F)-<kind>-<short-slug> <parent>
 ```
+
+`<kind>` is `asan` for the ASan and UBSan build and `tsan` for the TSan one, so the two
+stacks of one night never share a branch name.
 
 - Write the test first, in its own file and CMake target. It reproduces the report in its
   smallest form. A test that fails only under the sanitizer build is fine: the nightly runs

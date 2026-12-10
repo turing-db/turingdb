@@ -147,10 +147,134 @@ jobs:
       uses: ./.github/actions/clean-self-hosted-runner
 
 
+  tsan:
+    name: TSan unit tests
+    strategy:
+      matrix:
+        os: [ "ubuntu-24.04-turing" ]
+    runs-on: ${{ matrix.os }}
+
+    permissions:
+      contents: read
+      pull-requests: read
+
+    outputs:
+      has_prs: ${{ steps.agent.outputs.has_prs }}
+
+    env:
+      BUILD_JOBS: 4
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      CTEST_PARALLEL_LEVEL: 4
+      PYTHON_VERSION: '3.14'
+
+    steps:
+    - name: Use the host's build parallelism
+      run: |
+        if [ -n "${HOST_BUILD_JOBS:-}" ]; then
+          echo "BUILD_JOBS=$HOST_BUILD_JOBS" >> "$GITHUB_ENV"
+          echo "CMAKE_BUILD_PARALLEL_LEVEL=$HOST_BUILD_JOBS" >> "$GITHUB_ENV"
+          echo "CTEST_PARALLEL_LEVEL=$HOST_BUILD_JOBS" >> "$GITHUB_ENV"
+        fi
+
+    - uses: actions/checkout@v4
+      with:
+        lfs: true
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v3
+
+    - name: Build dependencies
+      uses: ./.github/actions/build-dependencies
+      with:
+        os: ${{ matrix.os }}
+
+    - name: Setup Python
+      run: uv python install "$PYTHON_VERSION"
+
+    - name: Configure
+      run: |
+        mkdir -p build
+        cd build
+        cmake -G Ninja -DTURING_SANITIZE=thread -DPython_EXECUTABLE="$(uv python find "$PYTHON_VERSION")" ..
+
+    - name: Build
+      run: ninja -C build -j "$BUILD_JOBS"
+
+    # GCC 13's TSan runtime aborts under the kernel's 32-bit mmap randomisation, so ctest and
+    # every test it starts run with ASLR off. The OpenMP runtime faiss uses is not built with
+    # TSan, and OMP_NUM_THREADS=1 keeps faiss on the calling thread.
+    - name: Run unit tests 3 times, shuffled
+      id: tests
+      env:
+        GTEST_REPEAT: 3
+        OMP_NUM_THREADS: 1
+        TSAN_OPTIONS: second_deadlock_stack=1
+      run: |
+        cd build
+        setarch "$(uname -m)" -R ctest --output-on-failure --timeout 7200 --test-output-truncation head
+
+    - name: Upload test log
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: tsan-test-log
+        path: build/Testing/Temporary/LastTest.log
+
+    - name: Setup Node.js
+      if: failure() && steps.tests.outcome == 'failure' && github.ref == 'refs/heads/main'
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Install Claude Code
+      if: failure() && steps.tests.outcome == 'failure' && github.ref == 'refs/heads/main'
+      run: npm install -g --engine-strict @anthropic-ai/claude-code@latest
+
+    - name: Install gh
+      if: failure() && steps.tests.outcome == 'failure' && github.ref == 'refs/heads/main'
+      uses: ./.github/actions/setup-gh
+
+    - name: Investigate the findings
+      id: agent
+      if: failure() && steps.tests.outcome == 'failure' && github.ref == 'refs/heads/main'
+      timeout-minutes: 180
+      env:
+        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+        GH_TOKEN: ${{ github.token }}
+        SANITIZER_OUT: ${{ runner.temp }}/tsan-agent
+        SANITIZER_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        OMP_NUM_THREADS: 1
+        TSAN_OPTIONS: second_deadlock_stack=1
+        GIT_AUTHOR_NAME: github-actions[bot]
+        GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        GIT_COMMITTER_NAME: github-actions[bot]
+        GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      run: setarch "$(uname -m)" -R bash scripts/sanitizer_agent.sh
+
+    - name: Upload the agent's fixes
+      if: failure() && steps.agent.outcome != 'skipped'
+      uses: actions/upload-artifact@v4
+      with:
+        name: tsan-agent
+        if-no-files-found: ignore
+        path: |
+          ${{ runner.temp }}/tsan-agent/summary.md
+          ${{ runner.temp }}/tsan-agent/prs.tsv
+          ${{ runner.temp }}/tsan-agent/pr-*.md
+          ${{ runner.temp }}/tsan-agent/fixes.bundle
+
+    - name: Reclaim disk (self-hosted)
+      if: always()
+      uses: ./.github/actions/clean-self-hosted-runner
+
+
   open-prs:
     name: Open the sanitizer fix PRs
-    needs: asan-ubsan
-    if: always() && needs.asan-ubsan.outputs.has_prs == 'true'
+    needs: [ asan-ubsan, tsan ]
+    if: always() && (needs.asan-ubsan.outputs.has_prs == 'true' || needs.tsan.outputs.has_prs == 'true')
     runs-on: ubuntu-24.04-turing
 
     permissions:
@@ -163,17 +287,33 @@ jobs:
         fetch-depth: 0
         token: ${{ secrets.SANITIZER_PR_TOKEN }}
 
+    - name: Install gh
+      uses: ./.github/actions/setup-gh
+
     - uses: actions/download-artifact@v4
+      if: needs.asan-ubsan.outputs.has_prs == 'true'
       with:
         name: sanitizer-agent
         path: ${{ runner.temp }}/sanitizer-agent
 
-    - name: Install gh
-      uses: ./.github/actions/setup-gh
-
-    - name: Push the fix branches and open the PRs
+    - name: Push the ASan and UBSan fix branches and open the PRs
+      if: needs.asan-ubsan.outputs.has_prs == 'true'
       env:
         SANITIZER_OUT: ${{ runner.temp }}/sanitizer-agent
+        GH_TOKEN: ${{ secrets.SANITIZER_PR_TOKEN }}
+        DISPATCH_TOKEN: ${{ github.token }}
+      run: bash scripts/open_sanitizer_prs.sh
+
+    - uses: actions/download-artifact@v4
+      if: ${{ !cancelled() && needs.tsan.outputs.has_prs == 'true' }}
+      with:
+        name: tsan-agent
+        path: ${{ runner.temp }}/tsan-agent
+
+    - name: Push the TSan fix branches and open the PRs
+      if: ${{ !cancelled() && needs.tsan.outputs.has_prs == 'true' }}
+      env:
+        SANITIZER_OUT: ${{ runner.temp }}/tsan-agent
         GH_TOKEN: ${{ secrets.SANITIZER_PR_TOKEN }}
         DISPATCH_TOKEN: ${{ github.token }}
       run: bash scripts/open_sanitizer_prs.sh
