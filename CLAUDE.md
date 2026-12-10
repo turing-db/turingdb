@@ -343,6 +343,9 @@ it out.** A native run of these bugs mostly passes, so a passing test proves not
 - The CI Sanitizers nightly (`ci_sanitizers.yml`) found the others. It runs every unit test 10
   times, shuffled, under ASan and UBSan. Check a change that touches one of these patterns with
   the sanitizer build, `cmake -DTURING_SANITIZE="address;undefined" ..`.
+- Check a change to code that runs on several threads with `-DTURING_SANITIZE=thread`, and run
+  its tests as `OMP_NUM_THREADS=1 setarch "$(uname -m)" -R ctest`. GCC 13's TSan runtime aborts
+  under the kernel's 32-bit mmap randomisation, and faiss's OpenMP runtime is not built with TSan.
 
 ### Maps keyed by IR objects forget what is erased
 
