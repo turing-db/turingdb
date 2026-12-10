@@ -536,16 +536,14 @@ void NLExecutor::runContainerIndex(NLExecutionContext* context, NLFunctionData* 
     using OutputColumn = ColumnVectorOf<Element>;
     OutputColumn* output = static_cast<OutputColumn*>(containerIndex->getResult());
 
-    resetForRowWrites(output, rowCount);
-
-    for (size_t row = 0; row < rowCount; row++) {
+    output->assignRows(rowCount, [&](size_t row) {
         const CellView element = readContainerElement(readBase(base, row),
                                                       readIndex(index, row),
                                                       properties,
                                                       mapBuffer);
 
-        writeRow(output, row, containerIndexResult<Element>(element));
-    }
+        return containerIndexResult<Element>(element);
+    });
 }
 
 NLHandlerFunction NLExecutor::selectCellContainerIndex() {

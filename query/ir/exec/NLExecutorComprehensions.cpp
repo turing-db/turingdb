@@ -284,21 +284,19 @@ void NLExecutor::runListPredicate(NLExecutionContext* context, NLFunctionData* d
     });
 
     ColumnOptVector<CustomBool>* result = static_cast<ColumnOptVector<CustomBool>*>(predicate->getResult());
-    resetForRowWrites(result, sourceRows);
 
-    for (size_t row = 0; row < sourceRows; row++) {
+    result->assignRows(sourceRows, [&](size_t row) -> std::optional<CustomBool> {
         if (cellAbsent(source, row)) {
-            result->setNull(row);
-            continue;
+            return std::nullopt;
         }
 
         const std::optional<bool> decided = decideListPredicate(kind, trueCounts[row], falseCounts[row], nullCounts[row]);
         if (decided.has_value()) {
-            result->set(row, CustomBool(*decided));
+            return CustomBool(*decided);
         } else {
-            result->setNull(row);
+            return std::nullopt;
         }
-    }
+    });
 }
 
 void NLExecutor::runListComprehension(NLExecutionContext* context, NLFunctionData* data) {
@@ -417,17 +415,16 @@ void NLExecutor::runAllReduce(NLExecutionContext* context, NLFunctionData* data)
     });
 
     ColumnOptVector<CustomBool>* result = static_cast<ColumnOptVector<CustomBool>*>(allReduce->getResult());
-    resetForRowWrites(result, sourceRows);
 
-    for (size_t row = 0; row < sourceRows; row++) {
+    result->assignRows(sourceRows, [&](size_t row) -> std::optional<CustomBool> {
         if (cellAbsent(source, row)) {
-            result->setNull(row);
+            return std::nullopt;
         } else if (failedRows[row]) {
-            result->set(row, CustomBool(false));
+            return CustomBool(false);
         } else if (unknownRows[row]) {
-            result->setNull(row);
+            return std::nullopt;
         } else {
-            result->set(row, CustomBool(true));
+            return CustomBool(true);
         }
-    }
+    });
 }

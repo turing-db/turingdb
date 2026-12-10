@@ -107,12 +107,10 @@ void describeGroupKeptValueState(NLGroupAggregateStateType& stateType) {
 template <typename State, typename OutputColumn, typename Finalize>
 void finalizeGroupStates(NLGroupStatePlaces places, size_t begin, size_t count, Column* output, Finalize finalize) {
     OutputColumn* typedOutput = static_cast<OutputColumn*>(output);
-    resetValidityForRowWrites(typedOutput, count);
 
-    for (size_t index = 0; index < count; index++) {
-        const typename OutputColumn::ValueType value = finalize(places.getState<State>(begin + index));
-        writeRow(typedOutput, index, value);
-    }
+    typedOutput->assignRows(count, [&finalize, places, begin](size_t index) -> typename OutputColumn::ValueType {
+        return finalize(places.getState<State>(begin + index));
+    });
 }
 
 // Emit what a state holds as it is: a count's tally or a sum's present total

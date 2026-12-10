@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -14,19 +15,11 @@
 
 namespace db {
 
-template <typename T>
-const T& operandRow(const ColumnVector<T>* column, size_t row) {
-    return (*column)[row];
-}
+template <typename ColumnType>
+inline constexpr bool IS_CONSTANT_COLUMN = false;
 
 template <typename T>
-OptionalRef<T> operandRow(const ColumnOptVector<T>* column, size_t row) {
-    if (!column->isValid(row)) {
-        return OptionalRef<T> {nullptr};
-    }
-
-    return OptionalRef<T> {&column->getValues()[row]};
-}
+inline constexpr bool IS_CONSTANT_COLUMN<ColumnConst<T>> = true;
 
 template <typename T>
 const T& constantOperand(const ColumnConst<T>* column) {
@@ -42,38 +35,78 @@ OptionalRef<T> constantOperand(const ColumnConst<std::optional<T>>* column) {
     return OptionalRef<T> {&column->getValue(0)};
 }
 
+// An operand's rows, read through data pointers taken once rather than through the column
 template <typename T>
-decltype(auto) operandRow(const ColumnConst<T>* column, size_t) {
-    return constantOperand(column);
-}
+struct PlainOperandRows {
+    const T* _values {nullptr};
 
-template <typename T>
-void resizeForRowWrites(ColumnVector<T>* column, size_t size) {
-    column->resize(size);
-}
+    [[gnu::always_inline]] const T& operator[](size_t row) const { return _values[row]; }
+};
 
 template <typename T>
-void resizeForRowWrites(ColumnOptVector<T>* column, size_t size) {
-    column->resizeValid(size);
+struct NullableOperandRows {
+    static constexpr size_t BITS_PER_WORD = ColumnOptVector<T>::ValidityMask::BITS_PER_ELEMENT;
+
+    const T* _values {nullptr};
+    const uint64_t* _validity {nullptr};
+
+    [[gnu::always_inline]] OptionalRef<T> operator[](size_t row) const {
+        const bool valid = _validity == nullptr || ((_validity[row / BITS_PER_WORD] >> (row % BITS_PER_WORD)) & 1) != 0;
+        return OptionalRef<T> {valid ? _values + row : nullptr};
+    }
+};
+
+template <typename T>
+struct ConstantOperandRows {
+    const T* _value {nullptr};
+
+    [[gnu::always_inline]] const T& operator[](size_t) const { return *_value; }
+};
+
+template <typename T>
+struct NullableConstantOperandRows {
+    const T* _value {nullptr};
+
+    [[gnu::always_inline]] OptionalRef<T> operator[](size_t) const { return OptionalRef<T> {_value}; }
+};
+
+template <typename T>
+PlainOperandRows<T> operandRows(const ColumnVector<T>* column) {
+    return PlainOperandRows<T> {column->getRaw().data()};
 }
 
 template <typename T>
-void finishRowWrites(ColumnVector<T>* column) {
+NullableOperandRows<T> operandRows(const ColumnOptVector<T>* column) {
+    const uint64_t* validity = column->getNullCount() == 0 ? nullptr : column->getValidity()->data();
+    return NullableOperandRows<T> {column->getValues().data(), validity};
 }
 
 template <typename T>
-void finishRowWrites(ColumnOptVector<T>* column) {
-    column->dropAllValidMask();
+ConstantOperandRows<T> operandRows(const ColumnConst<T>* column) {
+    return ConstantOperandRows<T> {&constantOperand(column)};
 }
 
-template <typename ColumnType, typename T>
-void writeRow(ColumnType* column, size_t row, const T& value) {
-    column->set(row, value);
+template <typename T>
+NullableConstantOperandRows<T> operandRows(const ColumnConst<std::optional<T>>* column) {
+    const T* value = column->isValid(0) ? &column->getValue(0) : nullptr;
+    return NullableConstantOperandRows<T> {value};
 }
 
-template <typename ColumnType, typename T>
-void writeRow(ColumnType* column, size_t row, const std::optional<T>& value) {
-    column->setOptional(row, value);
+template <typename ColumnType>
+auto operandRow(const ColumnType* column, size_t row) -> decltype(operandRows(column)[row]) {
+    return operandRows(column)[row];
+}
+
+template <typename LhsColumn, typename RhsColumn>
+size_t operandRowCount(const LhsColumn* lhs, const RhsColumn* rhs) {
+    if constexpr (IS_CONSTANT_COLUMN<LhsColumn>) {
+        return rhs->size();
+    } else if constexpr (IS_CONSTANT_COLUMN<RhsColumn>) {
+        return lhs->size();
+    } else {
+        bioassert(lhs->size() == rhs->size(), "Misshapen ColumnVectors.");
+        return lhs->size();
+    }
 }
 
 template <typename T>
@@ -100,49 +133,13 @@ struct BinaryOpExecutor {
                       const LhsColumn* lhs,
                       const RhsColumn* rhs,
                       Op op = {}) {
-        bioassert(lhs->size() == rhs->size(), "Misshapen ColumnVectors.");
-        const size_t size = lhs->size();
-        resizeForRowWrites(res, size);
+        const size_t size = operandRowCount(lhs, rhs);
+        const auto lhsRows = operandRows(lhs);
+        const auto rhsRows = operandRows(rhs);
 
-        for (size_t i = 0; i < size; i++) {
-            writeRow(res, i, op(operandRow(lhs, i), operandRow(rhs, i)));
-        }
-
-        finishRowWrites(res);
-    }
-
-    template <typename ResColumn, typename LhsColumn, typename U>
-    static void apply(ResColumn* res,
-                      const LhsColumn* lhs,
-                      const ColumnConst<U>* rhs,
-                      Op op = {}) {
-        const size_t size = lhs->size();
-        resizeForRowWrites(res, size);
-
-        const auto& value = constantOperand(rhs);
-
-        for (size_t i = 0; i < size; i++) {
-            writeRow(res, i, op(operandRow(lhs, i), value));
-        }
-
-        finishRowWrites(res);
-    }
-
-    template <typename ResColumn, typename T, typename RhsColumn>
-    static void apply(ResColumn* res,
-                      const ColumnConst<T>* lhs,
-                      const RhsColumn* rhs,
-                      Op op = {}) {
-        const size_t size = rhs->size();
-        resizeForRowWrites(res, size);
-
-        const auto& value = constantOperand(lhs);
-
-        for (size_t i = 0; i < size; i++) {
-            writeRow(res, i, op(value, operandRow(rhs, i)));
-        }
-
-        finishRowWrites(res);
+        res->assignRows(size, [&op, lhsRows, rhsRows](size_t row) {
+            return op(lhsRows[row], rhsRows[row]);
+        });
     }
 
     template <typename Res, typename T, typename U>
@@ -164,11 +161,5 @@ struct ColumnOperandOf {
 
 template <typename ColumnType>
 using ColumnOperand = typename ColumnOperandOf<ColumnType>::type;
-
-template <typename ColumnType>
-inline constexpr bool IS_CONSTANT_COLUMN = false;
-
-template <typename T>
-inline constexpr bool IS_CONSTANT_COLUMN<ColumnConst<T>> = true;
 
 }

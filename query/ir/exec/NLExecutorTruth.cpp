@@ -1,12 +1,15 @@
 #include "NLExecutor.h"
 
 #include <algorithm>
+#include <bit>
+#include <optional>
 
 #include <spdlog/fmt/bundled/format.h>
 
 #include "columns/ColumnOptVector.h"
 #include "columns/ColumnVector.h"
 #include "columns/ColumnConst.h"
+#include "columns/NullableOperands.h"
 #include "columns/UnaryPredicates.h"
 #include "QueryTypeName.h"
 #include "metadata/PropertyNull.h"
@@ -24,27 +27,45 @@ using namespace db;
 
 namespace {
 
+using ValidityWord = NullableOperands::ValidityWord;
+
+// Appends the rows that hold true and are valid, a word of rows at a time
+void collectTrueRows(const CustomBool* values, const ValidityWord* validity, size_t rowCount, std::vector<size_t>& survivingRaw) {
+    constexpr size_t BITS_PER_WORD = NullableOperands::BITS_PER_WORD;
+
+    const auto collectWord = [&] [[gnu::always_inline]] (size_t word, size_t count) {
+        const size_t start = word * BITS_PER_WORD;
+        const ValidityWord valid = validity == nullptr ? ~ValidityWord {0} : validity[word];
+        const NullableOperands::RowValues<CustomBool> rows {values};
+        ValidityWord survivors = NullableOperands::trueRows(rows, start, count) & valid;
+
+        while (survivors != 0) {
+            survivingRaw.push_back(start + std::countr_zero(survivors));
+            survivors &= survivors - 1;
+        }
+    };
+
+    const size_t fullWordCount = rowCount / BITS_PER_WORD;
+    for (size_t word = 0; word < fullWordCount; word++) {
+        collectWord(word, BITS_PER_WORD);
+    }
+
+    const size_t tailRowCount = rowCount % BITS_PER_WORD;
+    if (tailRowCount != 0) {
+        collectWord(fullWordCount, tailRowCount);
+    }
+}
+
 void collectBooleanSurvivors(const Column* mask, ColumnVector<size_t>* indices) {
     const std::vector<CustomBool>& maskRaw = static_cast<const ColumnVector<CustomBool>*>(mask)->getRaw();
-    std::vector<size_t>& survivingRaw = indices->getRaw();
-
-    for (size_t row = 0; row < maskRaw.size(); row++) {
-        if (maskRaw[row]) {
-            survivingRaw.push_back(row);
-        }
-    }
+    collectTrueRows(maskRaw.data(), nullptr, maskRaw.size(), indices->getRaw());
 }
 
 void collectOptBooleanSurvivors(const Column* mask, ColumnVector<size_t>* indices) {
     const ColumnOptVector<CustomBool>* typedMask = static_cast<const ColumnOptVector<CustomBool>*>(mask);
-    std::vector<size_t>& survivingRaw = indices->getRaw();
+    const ValidityWord* validity = typedMask->getNullCount() == 0 ? nullptr : typedMask->getValidity()->data();
 
-    const size_t rowCount = typedMask->size();
-    for (size_t row = 0; row < rowCount; row++) {
-        if (typedMask->isValid(row) && typedMask->getValue(row)) {
-            survivingRaw.push_back(row);
-        }
-    }
+    collectTrueRows(typedMask->getValues().data(), validity, typedMask->size(), indices->getRaw());
 }
 
 // A null mask holds for no row, so a filter on one keeps nothing
@@ -109,10 +130,10 @@ void applyNotOnTaggedCells(Column* result, const Column* operand) {
     const std::vector<CellView>& operandRaw = static_cast<const ColumnVector<CellView>*>(operand)->getRaw();
     ColumnOptVector<CustomBool>* typedResult = static_cast<ColumnOptVector<CustomBool>*>(result);
 
-    resetForRowWrites(typedResult, operandRaw.size());
-    for (size_t row = 0; row < operandRaw.size(); row++) {
-        typedResult->setOptional(row, negatedTruth(operandRaw[row]));
-    }
+    const CellView* cells = operandRaw.data();
+    typedResult->assignRows(operandRaw.size(), [cells](size_t row) {
+        return negatedTruth(cells[row]);
+    });
 }
 
 void applyNotOnConstTaggedCell(Column* result, const Column* operand) {
@@ -137,18 +158,6 @@ void applyNotOnOptConst(Column* result, const Column* operand) {
 void applyNotOnNullConst(Column*, const Column*) {
 }
 
-bool caseTestOptBoolean(const Column* condition, size_t row) {
-    const ColumnOptVector<CustomBool>* typedCondition = static_cast<const ColumnOptVector<CustomBool>*>(condition);
-
-    return typedCondition->isValid(row) && typedCondition->getValue(row);
-}
-
-// A null is not true, so a branch whose condition is the null literal never fires and its
-// rows fall through to the next one
-bool caseTestNever(const Column* condition, size_t row) {
-    return false;
-}
-
 void applyIsNotTrueOnOptBooleans(Column* result, const Column* operand) {
     NullablePredicateExecutor::isNotTrue(static_cast<ColumnVector<CustomBool>*>(result),
                                          static_cast<const ColumnOptVector<CustomBool>*>(operand));
@@ -168,44 +177,89 @@ void applyIsNotTrueOnNull(Column* result, const Column* operand) {
     static_cast<ColumnVector<CustomBool>*>(result)->getRaw().assign(operand->size(), CustomBool {true});
 }
 
-std::optional<bool> readBooleanTruth(const Column* mask, size_t row) {
-    return static_cast<bool>(static_cast<const ColumnVector<CustomBool>*>(mask)->getRaw()[row]);
-}
+// The truth values of a condition column, read through data pointers taken once
+struct BooleanTruths {
+    const CustomBool* _values {nullptr};
 
-std::optional<bool> readOptBooleanTruth(const Column* mask, size_t row) {
-    const ColumnOptVector<CustomBool>* typedMask = static_cast<const ColumnOptVector<CustomBool>*>(mask);
-    if (!typedMask->isValid(row)) {
-        return std::nullopt;
+    explicit BooleanTruths(const Column* column)
+        : _values(static_cast<const ColumnVector<CustomBool>*>(column)->getRaw().data())
+    {
     }
 
-    return static_cast<bool>(typedMask->getValue(row));
+    std::optional<bool> operator[](size_t row) const {
+        return static_cast<bool>(_values[row]);
+    }
+};
+
+struct NullableBooleanTruths {
+    const CustomBool* _values {nullptr};
+    const ValidityWord* _validity {nullptr};
+
+    explicit NullableBooleanTruths(const Column* column) {
+        const ColumnOptVector<CustomBool>* booleans = static_cast<const ColumnOptVector<CustomBool>*>(column);
+
+        _values = booleans->getValues().data();
+        _validity = booleans->getNullCount() == 0 ? nullptr : booleans->getValidity()->data();
+    }
+
+    std::optional<bool> operator[](size_t row) const {
+        constexpr size_t BITS_PER_WORD = NullableOperands::BITS_PER_WORD;
+
+        const bool valid = _validity == nullptr || ((_validity[row / BITS_PER_WORD] >> (row % BITS_PER_WORD)) & 1) != 0;
+        if (!valid) {
+            return std::nullopt;
+        }
+
+        return static_cast<bool>(_values[row]);
+    }
+};
+
+struct TaggedCellTruths {
+    const CellView* _cells {nullptr};
+
+    explicit TaggedCellTruths(const Column* column)
+        : _cells(static_cast<const ColumnVector<CellView>*>(column)->getRaw().data())
+    {
+    }
+
+    std::optional<bool> operator[](size_t row) const {
+        return cellTruth(_cells[row]);
+    }
+};
+
+// A null is not true, so a branch whose condition is the null literal never fires and its
+// rows fall through to the next one
+struct NullTruths {
+    explicit NullTruths(const Column*)
+    {
+    }
+
+    std::optional<bool> operator[](size_t) const {
+        return std::nullopt;
+    }
+};
+
+template <typename Truths>
+std::optional<bool> readTruth(const Column* mask, size_t row) {
+    return Truths(mask)[row];
 }
 
-std::optional<bool> readNullTruth(const Column* mask, size_t row) {
-    return std::nullopt;
-}
-
-std::optional<bool> readTaggedCellTruth(const Column* cells, size_t row) {
-    return cellTruth(static_cast<const ColumnVector<CellView>*>(cells)->getRaw()[row]);
-}
-
-bool caseTestBoolean(const Column* condition, size_t row) {
-    return readBooleanTruth(condition, row).value_or(false);
-}
-
-bool caseTestTaggedCell(const Column* condition, size_t row) {
-    return readTaggedCellTruth(condition, row).value_or(false);
+template <typename Truths>
+bool caseTest(const Column* condition, size_t row) {
+    return Truths(condition)[row].value_or(false);
 }
 
 // The split of the rows reaching a condition in one pass, the test compiled into the loop
-template <NLCaseTestFn Test>
+template <typename Truths>
 size_t caseSplitRows(const Column* condition, std::span<const size_t> reaching, size_t* taken, size_t* rest) {
+    const Truths truths(condition);
+
     size_t takenCount = 0;
     size_t restCount = 0;
 
     for (size_t index = 0; index < reaching.size(); index++) {
         const size_t row = reaching[index];
-        const bool holds = Test(condition, index);
+        const bool holds = truths[index].value_or(false);
 
         taken[takenCount] = row;
         rest[restCount] = row;
@@ -221,19 +275,19 @@ size_t caseSplitRows(const Column* condition, std::span<const size_t> reaching, 
 NLTruthReadFunction NLExecutor::selectTruthRead(NLTruthColumnKind kind) {
     switch (kind) {
         case NLTruthColumnKind::Booleans:
-            return &readBooleanTruth;
+            return &readTruth<BooleanTruths>;
         break;
 
         case NLTruthColumnKind::NullableBooleans:
-            return &readOptBooleanTruth;
+            return &readTruth<NullableBooleanTruths>;
         break;
 
         case NLTruthColumnKind::TaggedCells:
-            return &readTaggedCellTruth;
+            return &readTruth<TaggedCellTruths>;
         break;
 
         case NLTruthColumnKind::UntypedNull:
-            return &readNullTruth;
+            return &readTruth<NullTruths>;
         break;
     }
 
@@ -243,19 +297,19 @@ NLTruthReadFunction NLExecutor::selectTruthRead(NLTruthColumnKind kind) {
 NLCaseSplitFn NLExecutor::selectCaseSplit(NLTruthColumnKind kind) {
     switch (kind) {
         case NLTruthColumnKind::Booleans:
-            return &caseSplitRows<&caseTestBoolean>;
+            return &caseSplitRows<BooleanTruths>;
         break;
 
         case NLTruthColumnKind::NullableBooleans:
-            return &caseSplitRows<&caseTestOptBoolean>;
+            return &caseSplitRows<NullableBooleanTruths>;
         break;
 
         case NLTruthColumnKind::TaggedCells:
-            return &caseSplitRows<&caseTestTaggedCell>;
+            return &caseSplitRows<TaggedCellTruths>;
         break;
 
         case NLTruthColumnKind::UntypedNull:
-            return &caseSplitRows<&caseTestNever>;
+            return &caseSplitRows<NullTruths>;
         break;
     }
 
@@ -265,19 +319,19 @@ NLCaseSplitFn NLExecutor::selectCaseSplit(NLTruthColumnKind kind) {
 NLCaseTestFn NLExecutor::selectCaseTest(NLTruthColumnKind kind) {
     switch (kind) {
         case NLTruthColumnKind::Booleans:
-            return &caseTestBoolean;
+            return &caseTest<BooleanTruths>;
         break;
 
         case NLTruthColumnKind::NullableBooleans:
-            return &caseTestOptBoolean;
+            return &caseTest<NullableBooleanTruths>;
         break;
 
         case NLTruthColumnKind::TaggedCells:
-            return &caseTestTaggedCell;
+            return &caseTest<TaggedCellTruths>;
         break;
 
         case NLTruthColumnKind::UntypedNull:
-            return &caseTestNever;
+            return &caseTest<NullTruths>;
         break;
     }
 

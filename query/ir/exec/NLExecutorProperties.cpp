@@ -1,6 +1,7 @@
 #include "NLExecutor.h"
 
 #include <stdint.h>
+#include <optional>
 #include <type_traits>
 
 #include "ID.h"
@@ -192,21 +193,20 @@ void NLExecutor::runCheckLabelConstraint(NLExecutionContext* context, NLFunction
     const ColumnLabelSetIDs* input = checkData->getInput();
     MaskColumn* output = static_cast<MaskColumn*>(checkData->getOutput());
 
-    const size_t rowCount = input->size();
-    resetForRowWrites(output, rowCount);
+    using Answer = std::conditional_t<MaskColumn::IS_NULLABLE, std::optional<CustomBool>, CustomBool>;
 
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
-        const LabelSetID id = (*input)[rowIndex];
+    const LabelSetID* ids = input->getRaw().data();
+    output->assignRows(input->size(), [checkData, ids](size_t rowIndex) -> Answer {
+        const LabelSetID id = ids[rowIndex];
 
-        if constexpr (std::is_same_v<MaskColumn, ColumnOptVector<CustomBool>>) {
+        if constexpr (MaskColumn::IS_NULLABLE) {
             if (!id.isValid()) {
-                output->setNull(rowIndex);
-                continue;
+                return std::nullopt;
             }
         }
 
-        output->set(rowIndex, CustomBool {checkData->isMatching(id)});
-    }
+        return CustomBool {checkData->isMatching(id)};
+    });
 }
 
 template void NLExecutor::runCheckLabelConstraint<ColumnVector<CustomBool>>(NLExecutionContext*, NLFunctionData*);
@@ -219,21 +219,20 @@ void NLExecutor::runCheckEdgeTypeConstraint(NLExecutionContext* context, NLFunct
     const ColumnEdgeTypes* input = checkData->getInput();
     MaskColumn* output = static_cast<MaskColumn*>(checkData->getOutput());
 
-    const size_t rowCount = input->size();
-    resetForRowWrites(output, rowCount);
+    using Answer = std::conditional_t<MaskColumn::IS_NULLABLE, std::optional<CustomBool>, CustomBool>;
 
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
-        const EdgeTypeID id = (*input)[rowIndex];
+    const EdgeTypeID* ids = input->getRaw().data();
+    output->assignRows(input->size(), [checkData, ids](size_t rowIndex) -> Answer {
+        const EdgeTypeID id = ids[rowIndex];
 
-        if constexpr (std::is_same_v<MaskColumn, ColumnOptVector<CustomBool>>) {
+        if constexpr (MaskColumn::IS_NULLABLE) {
             if (!id.isValid()) {
-                output->setNull(rowIndex);
-                continue;
+                return std::nullopt;
             }
         }
 
-        output->set(rowIndex, CustomBool {checkData->isMatching(id)});
-    }
+        return CustomBool {checkData->isMatching(id)};
+    });
 }
 
 template void NLExecutor::runCheckEdgeTypeConstraint<ColumnVector<CustomBool>>(NLExecutionContext*, NLFunctionData*);

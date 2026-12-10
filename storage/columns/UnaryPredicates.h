@@ -49,15 +49,11 @@ struct UnaryPredicateExecutor {
         if constexpr (IS_NULLABLE_VECTOR<ResColumn> && IS_NULLABLE_VECTOR<ArgColumn>) {
             NullablePredicateExecutor::apply<Op>(res, arg);
         } else {
-            const size_t size = arg->size();
-            resizeForRowWrites(res, size);
+            const auto argRows = operandRows(arg);
 
-            auto op = Op {};
-            for (size_t i = 0; i < size; i++) {
-                writeRow(res, i, op(operandRow(arg, i)));
-            }
-
-            finishRowWrites(res);
+            res->assignRows(arg->size(), [argRows](size_t row) {
+                return Op {}(argRows[row]);
+            });
         }
     }
 

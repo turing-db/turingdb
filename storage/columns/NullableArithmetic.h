@@ -41,7 +41,7 @@ struct NullableArithmeticExecutor : private NullableOperands {
         using Rhs = ElementOf<RhsColumn>;
         using Functor = typename Op::Functor;
 
-        const size_t size = rowCount(lhs, rhs);
+        const size_t size = operandRowCount(lhs, rhs);
 
         if (holdsNullConstant(lhs) || holdsNullConstant(rhs)) {
             result->assignNulls(size);
