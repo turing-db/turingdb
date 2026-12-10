@@ -116,6 +116,8 @@ void ChangeRebaser::rebaseCommitBuilder(CommitBuilder& commitBuilder,
         wbRb.rebaseIndexes(commitsSinceBranch);
     }
 
+    data.forgetStatistics();
+
     _currentHeadCommitData = &commitBuilder.commitData();
     _currentHeadHistory = &_currentHeadCommitData->history();
 }

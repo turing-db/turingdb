@@ -154,6 +154,13 @@ void CommitStatistics::load(const CommitStatisticsCounts& counts) {
     _areEdgeStatisticsSummed = true;
 }
 
+void CommitStatistics::reset() {
+    std::scoped_lock lock(_mutex);
+
+    _areNodeCountsSummed = false;
+    _areEdgeStatisticsSummed = false;
+}
+
 void CommitStatistics::sumNodeCountsIfStale(DataPartSpan parts, const Tombstones& tombstones) {
     const size_t deletedNodeCount = tombstones.numNodes();
     const bool isCurrent = _areNodeCountsSummed

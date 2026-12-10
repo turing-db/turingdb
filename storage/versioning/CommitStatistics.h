@@ -28,7 +28,8 @@ struct CommitStatisticsCounts {
 // products of its parts summed, the nodes and edges its tombstones delete taken out of the
 // counts, though not of the products, which would need each node's degrees. A commit still
 // being built gains parts and tombstones after it is first read, so the sums are taken again
-// once it holds a number of either they were not taken on.
+// once it holds a number of either they were not taken on. A rebase replaces them and can
+// keep both numbers, so it resets the sums.
 class CommitStatistics {
 public:
     CommitStatistics();
@@ -65,6 +66,8 @@ public:
     // Takes @param counts as the sums of no part and no tombstone, for statistics read off
     // a file with no graph beside them
     void load(const CommitStatisticsCounts& counts);
+
+    void reset();
 
 private:
     std::mutex _mutex;

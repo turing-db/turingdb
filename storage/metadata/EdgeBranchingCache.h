@@ -20,8 +20,8 @@ struct EdgeBranching {
 
 // The branching of each edge type and direction, sampled once for the parts it was measured
 // on. Sampling strides over the whole adjacency, so a path query that walks a handful of
-// nodes pays for it many times over; the parts are immutable once committed, and an entry
-// measured on fewer of them than the caller holds is a miss.
+// nodes pays for it many times over. A commit only gains parts, so an entry measured on other
+// allocated node or edge counts is a miss; a rebase replaces the parts, so it clears the cache.
 class EdgeBranchingCache {
 public:
     EdgeBranchingCache();
@@ -41,6 +41,8 @@ public:
                size_t nodeCount,
                size_t edgeCount,
                const EdgeBranching& branching);
+
+    void clear();
 
 private:
     struct Entry {
