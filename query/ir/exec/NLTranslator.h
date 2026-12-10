@@ -648,7 +648,6 @@ private:
     void translateHashJoinProbeLoop(const IteratorConfig& config,
                                     mlir::Block& loopBody,
                                     NLLimitState* limit,
-                                    bool keepsWholeSteps,
                                     NLStmtContainer* body);
 
     // The runtime build side a hash join handle names. The handle is a required
@@ -1243,7 +1242,6 @@ private:
     void translateCrossProductLoop(const IteratorConfig& config,
                                    mlir::Block& loopBody,
                                    NLLimitState* limit,
-                                   bool keepsWholeSteps,
                                    NLStmtContainer* body);
 
     void allocBroadcastColumn(mlir::Value inputValue,

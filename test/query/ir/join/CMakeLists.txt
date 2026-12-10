@@ -83,3 +83,6 @@ add_call_v3_test(test_query_ir_place_in_factors_later_constant PlaceInFactorsLat
 add_turing_test(test_query_ir_filtered_factor_estimate FilteredFactorEstimateTest.cpp)
 add_allocation_counting_test(test_query_ir_hash_join_index_reuse NLHashJoinIndexReuseTest.cpp)
 add_ir_tests(test_query_ir_limit_behind_filtered_pairs LimitBehindFilteredPairsTest.cpp)
+
+# A pair loop under a LIMIT sizes its steps as a scan does, whatever its body drops.
+add_ir_tests(test_query_ir_pair_loop_steps PairLoopStepsTest.cpp)

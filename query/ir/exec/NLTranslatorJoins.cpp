@@ -88,7 +88,6 @@ void NLTranslator::translateHashJoinCollect(nl::HashJoinCollect collect, NLStmtC
 void NLTranslator::translateHashJoinProbeLoop(const IteratorConfig& config,
                                               mlir::Block& loopBody,
                                               NLLimitState* limit,
-                                              bool keepsWholeSteps,
                                               NLStmtContainer* body) {
     const mlir::Value probeState = config._hashJoinState;
     NLHashJoinState* state = hashJoinStateFor(probeState);
@@ -113,7 +112,6 @@ void NLTranslator::translateHashJoinProbeLoop(const IteratorConfig& config,
 
     NLHashJoinProbeLoopData* data = _program->allocFunctionData<NLHashJoinProbeLoopData>(state);
     data->setLimit(limit);
-    data->setKeepsWholeSteps(keepsWholeSteps);
 
     // Reserve the matched-pair scratches so a step that pairs no more than a chunk's worth
     // of rows stays allocation-free, the same as the edge and sort loops' indices.
@@ -214,7 +212,6 @@ NLJoinKeyFunctions NLTranslator::selectJoinKeyFunctionsForChunkType(mlir::Type c
 void NLTranslator::translateCrossProductLoop(const IteratorConfig& config,
                                              mlir::Block& loopBody,
                                              NLLimitState* limit,
-                                             bool keepsWholeSteps,
                                              NLStmtContainer* body) {
     const std::span<const mlir::Value> outerColumns = config._crossOuterColumns;
     const std::span<const mlir::Value> innerColumns = config._crossInnerColumns;
@@ -228,7 +225,6 @@ void NLTranslator::translateCrossProductLoop(const IteratorConfig& config,
 
     NLCrossProductLoopData* loopData = _program->allocFunctionData<NLCrossProductLoopData>();
     loopData->setLimit(limit);
-    loopData->setKeepsWholeSteps(keepsWholeSteps);
 
     // The loop binds one variable per crossed column - the outer columns followed by
     // the inner, the order inferReturnTypes lays the iterator's chunks out - so walk

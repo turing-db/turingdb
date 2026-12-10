@@ -342,7 +342,7 @@ void DBLowering::hoistLimitHandles(mlir::Region& region, mlir::Block* hoistBlock
 
         bool producedByALoop = false;
         for (const mlir::Value column : limit.getColumns()) {
-            producedByALoop |= assignProducerLoops(column, limitOp, /*rowsDroppedBeforeTheCut=*/false, holder);
+            producedByALoop |= assignProducerLoops(column, limitOp, holder);
         }
 
         // A cut over constants alone walks back to no loop at all - the constants are
@@ -510,37 +510,35 @@ void DBLowering::detectTopKFusion(mlir::func::FuncOp dbFunction) {
 
 bool DBLowering::assignProducerLoops(mlir::Value column,
                                      mlir::Operation* limitOwner,
-                                     bool rowsDroppedBeforeTheCut,
                                      mlir::Operation* holder) {
-    bool reachedALoop = false;
-    if (findCoveringProducerVisit(column, rowsDroppedBeforeTheCut, reachedALoop)) {
-        return reachedALoop;
+    const auto visit = _producerWalkVisits.find(column);
+    if (visit != _producerWalkVisits.end()) {
+        return visit->second;
     }
 
     llvm::SmallVector<ProducerWalkFrame> frames;
     frames.emplace_back();
-    visitProducer(column, limitOwner, rowsDroppedBeforeTheCut, holder, frames.back());
+    visitProducer(column, limitOwner, holder, frames.back());
 
     for (;;) {
         ProducerWalkFrame& frame = frames.back();
 
         if (frame._nextOperand < frame._operands.size()) {
             const mlir::Value operand = frame._operands[frame._nextOperand];
-            const bool operandRowsDropped = frame._operandsRowsDropped;
             frame._nextOperand++;
 
-            bool operandReachedALoop = false;
-            if (findCoveringProducerVisit(operand, operandRowsDropped, operandReachedALoop)) {
-                frame._reachedALoop = frame._reachedALoop || operandReachedALoop;
+            const auto operandVisit = _producerWalkVisits.find(operand);
+            if (operandVisit != _producerWalkVisits.end()) {
+                frame._reachedALoop = frame._reachedALoop || operandVisit->second;
                 continue;
             }
 
             frames.emplace_back();
-            visitProducer(operand, limitOwner, operandRowsDropped, holder, frames.back());
+            visitProducer(operand, limitOwner, holder, frames.back());
             continue;
         }
 
-        _producerWalkVisits[frame._column] = ProducerWalkVisit {frame._reachedALoop, frame._rowsDroppedBeforeTheCut};
+        _producerWalkVisits[frame._column] = frame._reachedALoop;
         const bool frameReachedALoop = frame._reachedALoop;
         frames.pop_back();
 
@@ -553,27 +551,11 @@ bool DBLowering::assignProducerLoops(mlir::Value column,
     }
 }
 
-// A visit with rows dropped claims a subset of what one without claims, and reaches the
-// same loops, so only a visit without them can add to one made with them
-bool DBLowering::findCoveringProducerVisit(mlir::Value column, bool rowsDroppedBeforeTheCut, bool& reachedALoop) const {
-    const auto visitIt = _producerWalkVisits.find(column);
-    const bool wasVisited = visitIt != _producerWalkVisits.end();
-    const bool isCovered = wasVisited && (rowsDroppedBeforeTheCut || !visitIt->second._rowsDroppedBeforeTheCut);
-    if (isCovered) {
-        reachedALoop = visitIt->second._reachedALoop;
-    }
-
-    return isCovered;
-}
-
 void DBLowering::visitProducer(mlir::Value column,
                                mlir::Operation* limitOwner,
-                               bool rowsDroppedBeforeTheCut,
                                mlir::Operation* holder,
                                ProducerWalkFrame& frame) {
     frame._column = column;
-    frame._rowsDroppedBeforeTheCut = rowsDroppedBeforeTheCut;
-    frame._operandsRowsDropped = rowsDroppedBeforeTheCut;
 
     mlir::Operation* const definingOp = column.getDefiningOp();
     if (!definingOp) {
@@ -620,21 +602,11 @@ void DBLowering::visitProducer(mlir::Value column,
     // whose rows a write takes before the cut runs to its end whatever the cut needs.
     if (takesTheHandle && !feedsAWriteAheadOf(definingOp, limitOwner)) {
         _loopLimits.try_emplace(definingOp, limitOwner);
-
-        // A cross product or a hash join cuts its steps to what the budget still needs. Behind
-        // an op that drops rows that can leave the budget unspent step after step.
-        const bool claimedByThisCut = _loopLimits.lookup(definingOp) == limitOwner;
-        if (pairsRows && rowsDroppedBeforeTheCut && claimedByThisCut) {
-            _wholeStepLoops.insert(definingOp);
-        }
     }
 
     if (breaksPipeline) {
         return;
     }
-
-    const bool rowsDropped = rowsDroppedBeforeTheCut || dropsRows(definingOp);
-    frame._operandsRowsDropped = rowsDropped;
 
     if (isHashJoin) {
         // A hash join's built side has to be read whole - a build loop stopped short of
@@ -691,10 +663,7 @@ void DBLowering::assignCardinalityDriverLoop(mlir::db::Limit limit, mlir::Operat
     // are the ones nl.output emits the constants over, so they are the rows this budget
     // cuts. A reduction in between leaves no such loop - it emits its one row at function
     // scope, and the relation behind it had to be read in full to reduce it.
-    // A row-dropping op only matters once the driver is behind it: what it drops are the
-    // driver's rows, which is what bars a cross-product driver from the budget.
     mlir::Operation* driver = nullptr;
-    bool rowsDropped = false;
     for (mlir::Operation& operation : *limitOp->getBlock()) {
         if (&operation == limitOp) {
             break;
@@ -702,11 +671,8 @@ void DBLowering::assignCardinalityDriverLoop(mlir::db::Limit limit, mlir::Operat
 
         if (opensRowLoop(&operation)) {
             driver = &operation;
-            rowsDropped = false;
         } else if (reducesToOneRow(&operation)) {
             driver = nullptr;
-        } else if (dropsRows(&operation)) {
-            rowsDropped = true;
         }
     }
 
@@ -714,7 +680,7 @@ void DBLowering::assignCardinalityDriverLoop(mlir::db::Limit limit, mlir::Operat
         return;
     }
 
-    assignProducerLoops(driver->getResult(0), limitOp, rowsDropped, holder);
+    assignProducerLoops(driver->getResult(0), limitOp, holder);
 }
 
 void DBLowering::assignOptionalMatchLimits(mlir::db::Limit limit) {

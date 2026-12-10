@@ -168,7 +168,7 @@ void DBLowering::lowerOptionalMatch(mlir::db::OptionalMatch optionalMatch) {
 
         _producerWalkVisits.clear();
         for (const mlir::Value column : patternYield.getColumns()) {
-            assignProducerLoops(column, optionalMatchOp, /*rowsDroppedBeforeTheCut=*/false, optionalMatchOp);
+            assignProducerLoops(column, optionalMatchOp, optionalMatchOp);
         }
     }
 
