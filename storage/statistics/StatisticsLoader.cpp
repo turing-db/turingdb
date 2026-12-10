@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 #include <spdlog/fmt/fmt.h>
@@ -13,6 +14,7 @@
 #include "versioning/CommitStatistics.h"
 #include "writers/MetadataBuilder.h"
 
+#include "BioAssert.h"
 #include "FileUtils.h"
 #include "TuringException.h"
 
@@ -211,6 +213,12 @@ void readFile(const fs::Path& path,
 }
 
 void StatisticsLoader::load(const fs::Path& path, GraphMetadata& metadata, CommitStatistics& statistics) {
+    const bool isEmpty = metadata.labels().getCount() == 0
+                      && metadata.edgeTypes().getCount() == 0
+                      && metadata.propTypes().getCount() == 0
+                      && metadata.labelsets().getCount() == 0;
+    bioassert(isEmpty, "A statistics file is loaded into an empty metadata");
+
     std::string content;
     if (!FileUtils::readContent(path.get(), content)) {
         throw TuringException(fmt::format("Cannot read the statistics file '{}'", path.get()));
@@ -221,12 +229,14 @@ void StatisticsLoader::load(const fs::Path& path, GraphMetadata& metadata, Commi
         throwInvalidFile(path, "it is not JSON");
     }
 
+    GraphMetadata staged;
     CommitStatisticsCounts counts;
     try {
-        readFile(path, json, metadata, counts);
+        readFile(path, json, staged, counts);
     } catch (const nlohmann::json::exception& error) {
         throwInvalidFile(path, error.what());
     }
 
     statistics.load(counts);
+    metadata = std::move(staged);
 }
