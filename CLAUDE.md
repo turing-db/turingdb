@@ -469,6 +469,30 @@ stack frame. The destructor now detaches the sink (be6eff03d).
   sets.
 - The 10 shuffled runs caught this one. A single pass did not.
 
+### No exception crosses an MLIR frame
+
+**LLVM and MLIR are built with `-fno-exceptions`, and `add_mlir_library` gives our dialect
+libraries the same flag, so every call there is `nounwind`.** An exception unwinding through
+such a frame runs none of its destructors and none of its unlocks.
+- The planner instrumentation and its remark streamer call the `PlannerObserver` through
+  `DBCallbackBoundary::guard` (`query/ir/dialect/db/DBCallbackBoundary.h`). It holds the
+  exception, the callback fails the pass, and `throwIfFailed` rethrows it once
+  `PassManager::run` has returned. This is what MLIR's Python bindings do around a Python
+  callback.
+- A new callback goes through it: a pass instrumentation, a remark streamer, a diagnostic
+  handler, a walk callback that can throw. Its file is listed with `-fexceptions` in its
+  `CMakeLists.txt`, since the exception unwinds through the callback's own frame.
+- A `catch` placed after `PassManager::run` is too late: the exception has already crossed it.
+- Not covered yet: a throw from a pass's `runOnOperation`, a rewrite pattern, an op
+  verifier, folder or printer, or a lowering walk callback still unwinds through MLIR. The
+  server survives it only because `CompilerContext` rebuilds the context after a compile
+  error.
+
+Worked example: TUR-561. A `PlannerObserver` whose `onPassStarted` threw unwound through
+`PassManager::run`. Its `DialectRegistry` leaked (LeakSanitizer, 104 bytes per run), the
+`PassInstrumentor` mutex stayed locked, so a second thread running the pipeline blocked for
+ever, and the context stayed in multi-threaded execution, so loading a new dialect aborted.
+
 ## C++ Coding Style
 
 Please read `CODING_STYLE.md` for guidelines before any new work.

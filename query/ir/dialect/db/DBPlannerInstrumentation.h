@@ -8,6 +8,7 @@
 
 #include "mlir/Pass/PassInstrumentation.h"
 
+#include "DBCallbackBoundary.h"
 #include "DBStructuralHash.h"
 #include "PlannerObserver.h"
 
@@ -33,6 +34,8 @@ public:
 
     bool hasChangedTheIR() const { return _changedTheIR; }
     const ::db::PlannerPass* getPass() const { return &_pass; }
+    DBCallbackBoundary* getCallbackBoundary() { return &_callbackBoundary; }
+    void throwIfFailed() const;
 
     void runBeforePass(Pass* pass, Operation* op) override;
     void runAfterPass(Pass* pass, Operation* op) override;
@@ -50,17 +53,19 @@ private:
     std::chrono::steady_clock::time_point _startTime;
     std::string _moduleAfter;
     std::vector<size_t> _positions;
+    DBCallbackBoundary _callbackBoundary;
 
+    void startPass(Pass* pass, Operation* op);
     size_t positionOfCurrentPass() const;
     bool isTrackingChanges() const;
     void endPass(Operation* op);
 };
 
 // While it lives, the context's remark engine hands every remark to @param observer as one of
-// @param pass, which the instrumentation updates as each pass starts. With no observer it does nothing.
+// the pass @param instrumentation is running. With no observer it does nothing.
 class DBPlannerRemarkScope {
 public:
-    DBPlannerRemarkScope(MLIRContext* context, ::db::PlannerObserver* observer, const ::db::PlannerPass* pass);
+    DBPlannerRemarkScope(MLIRContext* context, ::db::PlannerObserver* observer, DBPlannerInstrumentation* instrumentation);
     ~DBPlannerRemarkScope();
 
 private:

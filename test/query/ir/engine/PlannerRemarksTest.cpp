@@ -251,10 +251,11 @@ TEST_F(PlannerRemarksTest, removesTheRemarkEngineAfterTheRun) {
 
 TEST_F(PlannerRemarksTest, scopeLeftByAnExceptionRemovesTheRemarkEngine) {
     RemarkRecordingObserver observer;
-    const PlannerPass pass;
+    const mlir::db::DBPassContext passContext {._observer = &observer};
+    mlir::db::DBPlannerInstrumentation instrumentation(&passContext, 0);
 
     EXPECT_THROW({
-        const mlir::db::DBPlannerRemarkScope remarks(&_mlirContext, &observer, &pass);
+        const mlir::db::DBPlannerRemarkScope remarks(&_mlirContext, &observer, &instrumentation);
         EXPECT_NE(_mlirContext.getRemarkEngine(), nullptr);
         throw TuringException("a pass failed");
     }, TuringException);
