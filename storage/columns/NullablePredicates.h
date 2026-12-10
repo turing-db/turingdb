@@ -44,7 +44,7 @@ struct NullablePredicateExecutor : private NullableOperands {
     static void apply(ColumnOptVector<CustomBool>* result, const LhsColumn* lhs, const RhsColumn* rhs) {
         using Functor = typename Op::Functor;
 
-        const size_t size = rowCount(lhs, rhs);
+        const size_t size = operandRowCount(lhs, rhs);
 
         if (holdsNullConstant(lhs) || holdsNullConstant(rhs)) {
             result->assignNulls(size);
@@ -109,7 +109,7 @@ struct NullablePredicateExecutor : private NullableOperands {
     static void connect(ColumnOptVector<CustomBool>* result, const LhsColumn* lhs, const RhsColumn* rhs) {
         constexpr bool IS_AND = std::same_as<typename Op::Functor, std::logical_and<>>;
 
-        const size_t size = rowCount(lhs, rhs);
+        const size_t size = operandRowCount(lhs, rhs);
         result->resizeValid(size);
 
         const auto lhsValues = operandValues(lhs);
@@ -122,14 +122,10 @@ struct NullablePredicateExecutor : private NullableOperands {
 
         result->assignValidityWordsOverZeroedNulls([&](size_t word) {
             const size_t start = word * BITS_PER_WORD;
-            const size_t end = std::min(start + BITS_PER_WORD, size);
+            const size_t count = std::min(BITS_PER_WORD, size - start);
 
-            ValidityWord lhsTrue = 0;
-            ValidityWord rhsTrue = 0;
-            for (size_t row = start; row < end; row++) {
-                lhsTrue |= static_cast<ValidityWord>(lhsValues[row]._boolean) << (row - start);
-                rhsTrue |= static_cast<ValidityWord>(rhsValues[row]._boolean) << (row - start);
-            }
+            const ValidityWord lhsTrue = trueRows(lhsValues, start, count);
+            const ValidityWord rhsTrue = trueRows(rhsValues, start, count);
 
             const ValidityWord lhsValid = lhsConstantValid & validWord(lhsValidity, word);
             const ValidityWord rhsValid = rhsConstantValid & validWord(rhsValidity, word);

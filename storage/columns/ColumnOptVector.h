@@ -14,6 +14,7 @@
 #include "ColumnVector.h"
 #include "OptionalTraits.h"
 
+#include "BitPacking.h"
 #include "Bitmask.h"
 #include "BioAssert.h"
 #include "DebugDump.h"
@@ -370,6 +371,49 @@ public:
         assignValidityWords([words](size_t word) { return words[word]; });
     }
 
+    // Writes rowValue(row) into every row of [0, size), in order: the value it returns, or a
+    // null where it returns std::nullopt. A rowValue returning a plain value writes no null.
+    template <typename RowValue>
+    void assignRows(size_t size, RowValue rowValue) {
+        using Row = std::remove_cvref_t<std::invoke_result_t<RowValue&, size_t>>;
+
+        _data.resize(size);
+        T* values = _data.data();
+
+        if constexpr (!OptionalTraits::is_optional_v<Row>) {
+            _mask.resize(0);
+            _nullCount = 0;
+
+            for (size_t row = 0; row < size; row++) {
+                values[row] = rowValue(row);
+            }
+        } else {
+            constexpr size_t WORD_BITS = ValidityMask::BITS_PER_ELEMENT;
+
+            _mask.resize(size);
+            BitMaskType* words = _mask.data();
+
+            const size_t fullWordCount = size / WORD_BITS;
+            const size_t tailRowCount = size % WORD_BITS;
+            size_t validCount = 0;
+
+            for (size_t word = 0; word < fullWordCount; word++) {
+                const BitMaskType valid = assignWordRows(values, word * WORD_BITS, WORD_BITS, rowValue);
+                words[word] = valid;
+                validCount += std::popcount(valid);
+            }
+
+            if (tailRowCount != 0) {
+                const BitMaskType valid = assignWordRows(values, fullWordCount * WORD_BITS, tailRowCount, rowValue);
+                words[fullWordCount] = valid;
+                validCount += std::popcount(valid);
+            }
+
+            _nullCount = size - validCount;
+            dropAllValidMask();
+        }
+    }
+
     void assign(const Column* other) override {
         bioassert(other->getKind() == _staticKind,
                   "ColumnOptVector::assign: other is not a ColumnOptVector of the same type");
@@ -429,6 +473,27 @@ private:
     size_t _nullCount {0};
 
     static constexpr auto _staticKind = ColumnKind::code<ColumnOptVector<T>>();
+
+    // A row's validity goes through a mask byte, as GCC vectorizes no loop that ORs a bit
+    // per row into a word
+    template <typename RowValue>
+    [[gnu::always_inline]] static BitMaskType assignWordRows(T* values, size_t start, size_t count, RowValue& rowValue) {
+        constexpr size_t WORD_BITS = ValidityMask::BITS_PER_ELEMENT;
+        static_assert(WORD_BITS == 64, "A validity word packs the masks of 64 rows");
+
+        alignas(32) uint8_t masks[WORD_BITS];
+        std::fill(masks + count, masks + WORD_BITS, uint8_t {0});
+
+        for (size_t bit = 0; bit < count; bit++) {
+            std::optional<T> value = rowValue(start + bit);
+            const bool holds = value.has_value();
+
+            values[start + bit] = holds ? std::move(*value) : T {};
+            masks[bit] = holds ? 0xFF : 0x00;
+        }
+
+        return BitPacking::packMaskBytes(masks);
+    }
 
     void markValid(size_t row) {
         if (_nullCount != 0 && !_mask.test(row)) {

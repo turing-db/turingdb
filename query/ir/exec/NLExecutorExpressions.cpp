@@ -354,24 +354,23 @@ struct BinaryOpKernel<OP_IN, ResCol, LhsCol, RhsCol> {
         const LhsCol* values = static_cast<const LhsCol*>(lhs);
         const RhsCol* lists = static_cast<const RhsCol*>(rhs);
 
-        const size_t rowCount = NullableOperands::rowCount(values, lists);
-        resizeForRowWrites(answers, rowCount);
+        const size_t rowCount = operandRowCount(values, lists);
+        const auto valueRows = operandRows(values);
+        const auto listRows = operandRows(lists);
 
         ListMembership membership;
         ListView previous;
 
-        for (size_t row = 0; row < rowCount; row++) {
-            const auto value = operandRow(values, row);
-            const auto list = operandRow(lists, row);
+        answers->assignRows(rowCount, [&](size_t row) -> std::optional<CustomBool> {
+            const auto value = valueRows[row];
+            const auto list = listRows[row];
 
             if (hashesRow(value, list, membership, previous)) {
-                writeRow(answers, row, membership.find(TypeUtils::unwrap(value)));
+                return membership.find(TypeUtils::unwrap(value));
             } else {
-                writeRow(answers, row, In {}(value, list));
+                return In {}(value, list);
             }
-        }
-
-        finishRowWrites(answers);
+        });
     }
 
     // Whether the row's list is the one the table holds, hashing it once it repeats the row
@@ -441,20 +440,17 @@ void probeMembershipTable(Column* result, const Column* values, const ListMember
     ResCol* answers = static_cast<ResCol*>(result);
     const LhsCol* typedValues = static_cast<const LhsCol*>(values);
 
-    const size_t rowCount = typedValues->size();
-    resizeForRowWrites(answers, rowCount);
+    const auto valueRows = operandRows(typedValues);
 
-    for (size_t row = 0; row < rowCount; row++) {
-        const auto value = operandRow(typedValues, row);
+    answers->assignRows(typedValues->size(), [&membership, valueRows](size_t row) -> std::optional<CustomBool> {
+        const auto value = valueRows[row];
 
         if (holdsAValue(value)) {
-            writeRow(answers, row, membership.find(TypeUtils::unwrap(value)));
+            return membership.find(TypeUtils::unwrap(value));
         } else {
-            writeRow(answers, row, std::optional<CustomBool> {});
+            return std::nullopt;
         }
-    }
-
-    finishRowWrites(answers);
+    });
 }
 
 template <ColumnOperator Op, typename ResCol, typename LhsCol, typename RhsCol>
@@ -521,7 +517,7 @@ void dropAllValidOptMask(Column* output) {
 
 template <typename Primitive>
 void layOutValue(ColumnOptVector<Primitive>* output, size_t rowCount, const Primitive& value) {
-    resetForRowWrites(output, rowCount);
+    resetValidityForRowWrites(output, rowCount);
     std::fill_n(output->getValues().begin(), rowCount, value);
 }
 
@@ -632,7 +628,7 @@ void toNullableColumn(Column* result, const Column* operand) {
     const std::vector<Primitive>& values = static_cast<const ColumnVector<Primitive>*>(operand)->getRaw();
     ColumnOptVector<Primitive>* nullables = static_cast<ColumnOptVector<Primitive>*>(result);
 
-    resetForRowWrites(nullables, values.size());
+    resetValidityForRowWrites(nullables, values.size());
     std::copy(values.begin(), values.end(), nullables->getValues().begin());
 }
 
@@ -644,16 +640,14 @@ void entityToNullableColumn(Column* result, const Column* operand) {
     const std::vector<ID>& ids = static_cast<const ColumnVector<ID>*>(operand)->getRaw();
     ColumnOptVector<types::UInt64::Primitive>* nullables = static_cast<ColumnOptVector<types::UInt64::Primitive>*>(result);
 
-    resetForRowWrites(nullables, ids.size());
-    std::vector<types::UInt64::Primitive>& values = nullables->getValues();
-
-    for (size_t row = 0; row < ids.size(); row++) {
-        if (ids[row].isValid()) {
-            values[row] = ids[row].getValue();
-        } else {
-            nullables->setNull(row);
+    const ID* idValues = ids.data();
+    nullables->assignRows(ids.size(), [idValues](size_t row) -> std::optional<types::UInt64::Primitive> {
+        if (!idValues[row].isValid()) {
+            return std::nullopt;
         }
-    }
+
+        return idValues[row].getValue();
+    });
 }
 
 template <typename ID>

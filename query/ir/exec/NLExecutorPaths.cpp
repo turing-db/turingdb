@@ -96,33 +96,31 @@ void readPathElements(const Column* paths,
 
     if (kind == PathElementsKind::Length) {
         ColumnOptVector<uint64_t>* lengths = static_cast<ColumnOptVector<uint64_t>*>(output);
-        resetForRowWrites(lengths, rowCount);
 
-        for (size_t row = 0; row < rowCount; row++) {
+        lengths->assignRows(rowCount, [paths, read](size_t row) -> std::optional<uint64_t> {
             const std::optional<PathView> path = read(paths, row);
             if (!path) {
-                lengths->setNull(row);
-            } else {
-                lengths->set(row, path->getLength());
+                return std::nullopt;
             }
-        }
+
+            return path->getLength();
+        });
 
         return;
     }
 
     ColumnOptVector<ListView>* lists = static_cast<ColumnOptVector<ListView>*>(output);
-    resetForRowWrites(lists, rowCount);
 
-    for (size_t row = 0; row < rowCount; row++) {
+    lists->assignRows(rowCount, [paths, read, kind, &listBuffer](size_t row) -> std::optional<ListView> {
         const std::optional<PathView> path = read(paths, row);
         if (!path) {
-            lists->setNull(row);
+            return std::nullopt;
         } else if (kind == PathElementsKind::Nodes) {
-            lists->set(row, listPathEntities(*path, path->getNodeCount(), &PathView::getNode, CellTag::NodeID, listBuffer));
+            return listPathEntities(*path, path->getNodeCount(), &PathView::getNode, CellTag::NodeID, listBuffer);
         } else {
-            lists->set(row, listPathEntities(*path, path->getLength(), &PathView::getEdge, CellTag::EdgeID, listBuffer));
+            return listPathEntities(*path, path->getLength(), &PathView::getEdge, CellTag::EdgeID, listBuffer);
         }
-    }
+    });
 }
 
 template <SupportedType T>

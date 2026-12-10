@@ -152,28 +152,25 @@ void fillHomogeneousChunk(Column* output, ValueType valueType, const ListView li
 
         ColumnOptVector<Primitive>* typed = static_cast<ColumnOptVector<Primitive>*>(output);
 
-        resetForRowWrites(typed, rows);
-        std::vector<Primitive>& typedRaw = typed->getValues();
-
         // CellView::getAs reinterprets the element's bytes as the primitive
         // without consulting its type tag, so check the tag against the one the
         // primitive is stored under: a homogeneous unwind whose column type disagrees
         // with its literals would otherwise read a value of the wrong type.
         constexpr CellTag expectedTag = TypeToCellTag<Primitive>::Tag;
 
-        for (size_t index = 0; index < rows; index++) {
-            const CellView element = elements[offset + index];
+        const CellView* sliceElements = elements.data() + offset;
+        typed->assignRows(rows, [sliceElements](size_t index) -> std::optional<Primitive> {
+            const CellView element = sliceElements[index];
             const CellTag tag = element.getTag();
 
             if (tag == CellTag::Null) {
-                typed->setNull(index);
-                continue;
+                return std::nullopt;
             }
 
             bioassert(tag == expectedTag, "Unwound element does not have the unwind's value type.");
 
-            typedRaw[index] = element.getAs<Primitive>();
-        }
+            return element.getAs<Primitive>();
+        });
     };
 
     ValueTypeDispatcher {valueType}.execute(fill);
@@ -252,24 +249,21 @@ void unwindListValueEmit(const Column* source,
     const std::vector<size_t>& positionsRaw = positions->getRaw();
 
     ColumnOptVector<Primitive>* typedOutput = static_cast<ColumnOptVector<Primitive>*>(output);
-    resetForRowWrites(typedOutput, rowsRaw.size());
-    std::vector<Primitive>& outputRaw = typedOutput->getValues();
 
     constexpr CellTag expectedTag = TypeToCellTag<Primitive>::Tag;
 
-    for (size_t index = 0; index < rowsRaw.size(); index++) {
+    typedOutput->assignRows(rowsRaw.size(), [lists, &rowsRaw, &positionsRaw](size_t index) -> std::optional<Primitive> {
         const CellView element = sourceList(lists, rowsRaw[index]).elements()[positionsRaw[index]];
         const CellTag tag = element.getTag();
 
         if (tag == CellTag::Null) {
-            typedOutput->setNull(index);
-            continue;
+            return std::nullopt;
         }
 
         bioassert(tag == expectedTag, "Unwound element does not have the unwound list's value type.");
 
-        outputRaw[index] = element.getAs<Primitive>();
-    }
+        return element.getAs<Primitive>();
+    });
 }
 
 // The entity sibling of unwindListValueEmit: an ID column spells a null entity as an
@@ -802,7 +796,7 @@ void NLExecutor::runVectorSearchLoop(NLExecutionContext* context, NLFunctionData
         rawIDs.resize(rows);
         std::copy(ids.begin() + cursor, ids.begin() + cursor + rows, rawIDs.begin());
 
-        resetForRowWrites(scoreColumn, rows);
+        resetValidityForRowWrites(scoreColumn, rows);
         std::copy(scores.begin() + cursor, scores.begin() + cursor + rows, scoreColumn->getValues().begin());
 
         cursor += rows;

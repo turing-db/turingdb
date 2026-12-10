@@ -306,11 +306,10 @@ void runPercentileRows(NLPercentileData* data, std::string_view functionName, Pe
 
     using OutputColumn = ColumnVectorOf<Result>;
     OutputColumn* output = static_cast<OutputColumn*>(data->getResult());
-    resetForRowWrites(output, rowCount);
 
     std::vector<CellView>& numbers = data->getNumbers();
 
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+    output->assignRows(rowCount, [&](size_t rowIndex) -> Result {
         const std::optional<ListView> values = listRead(list, rowIndex);
         if (values) {
             sortListNumbers(*values, numbers, functionName);
@@ -319,8 +318,7 @@ void runPercentileRows(NLPercentileData* data, std::string_view functionName, Pe
         }
 
         if (numbers.empty()) {
-            writeRow(output, rowIndex, absentPercentile<Result>());
-            continue;
+            return absentPercentile<Result>();
         }
 
         const std::optional<double> fraction = percentileRead(percentile, rowIndex);
@@ -329,8 +327,8 @@ void runPercentileRows(NLPercentileData* data, std::string_view functionName, Pe
         }
 
         throwIfNotAPercentile(*fraction, functionName);
-        writeRow(output, rowIndex, percentileOf(numbers, *fraction));
-    }
+        return percentileOf(numbers, *fraction);
+    });
 }
 
 // The sibling of valueItem for a column whose cells are present in every row: a nested
@@ -480,7 +478,6 @@ void NLExecutor::runSortMulti(NLExecutionContext*, NLFunctionData* data) {
     const size_t rowCount = list->size();
 
     ColumnOptVector<ListView>* output = static_cast<ColumnOptVector<ListView>*>(sortMulti->getResult());
-    resetForRowWrites(output, rowCount);
 
     std::vector<SortField> sortFields;
     std::span<const CellView> parsedNames;
@@ -488,7 +485,7 @@ void NLExecutor::runSortMulti(NLExecutionContext*, NLFunctionData* data) {
     std::vector<size_t> order;
     std::vector<CellView> sorted;
 
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+    output->assignRows(rowCount, [&](size_t rowIndex) -> std::optional<ListView> {
         const std::optional<ListView> elements = listRead(list, rowIndex);
         const std::optional<ListView> names = fields ? fieldsRead(fields, rowIndex) : std::optional<ListView> {ListView {}};
 
@@ -500,8 +497,7 @@ void NLExecutor::runSortMulti(NLExecutionContext*, NLFunctionData* data) {
 
         const bool readsANull = !elements || !names || !kept || !skipped;
         if (readsANull) {
-            output->setNull(rowIndex);
-            continue;
+            return std::nullopt;
         } else if (*skipped < 0) {
             throw IRException("coll.sortMulti cannot skip a negative count");
         }
@@ -522,8 +518,7 @@ void NLExecutor::runSortMulti(NLExecutionContext*, NLFunctionData* data) {
         const size_t count = *kept < 0 ? remaining : std::min(remaining, static_cast<size_t>(*kept));
 
         if (fieldCount == 0) {
-            output->set(rowIndex, elements->slice(first, count));
-            continue;
+            return elements->slice(first, count);
         }
 
         sortKeys.resize(size * fieldCount);
@@ -562,8 +557,8 @@ void NLExecutor::runSortMulti(NLExecutionContext*, NLFunctionData* data) {
             sorted[position] = maps[order[first + position]];
         }
 
-        output->set(rowIndex, listBuffer.gather(sorted));
-    }
+        return listBuffer.gather(sorted);
+    });
 }
 
 void NLExecutor::runPercentileCont(NLExecutionContext*, NLFunctionData* data) {
@@ -642,13 +637,12 @@ void NLExecutor::runMergeMaps(NLExecutionContext*, NLFunctionData* data) {
 
     using OutputColumn = ColumnVectorOf<Result>;
     OutputColumn* output = static_cast<OutputColumn*>(merge->getResult());
-    resetForRowWrites(output, rowCount);
 
     std::vector<MapEntryView> entries;
     std::vector<size_t> order;
     std::vector<MapBuffer<>::MapKeyValuePair> merged;
 
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+    output->assignRows(rowCount, [&](size_t rowIndex) -> Result {
         entries.clear();
 
         bool holdsEveryMap = true;
@@ -666,8 +660,7 @@ void NLExecutor::runMergeMaps(NLExecutionContext*, NLFunctionData* data) {
 
         if constexpr (TypeUtils::is_optional_v<Result>) {
             if (!holdsEveryMap) {
-                output->setNull(rowIndex);
-                continue;
+                return std::nullopt;
             }
         } else {
             bioassert(holdsEveryMap, "A merge typed as never null read a row holding no map.");
@@ -699,8 +692,8 @@ void NLExecutor::runMergeMaps(NLExecutionContext*, NLFunctionData* data) {
             });
         }
 
-        output->set(rowIndex, mapBuffer.insert(merged));
-    }
+        return mapBuffer.insert(merged);
+    });
 }
 
 template void NLExecutor::runMergeMaps<MapView>(NLExecutionContext* context, NLFunctionData* data);

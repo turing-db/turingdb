@@ -5,13 +5,16 @@
 #include <algorithm>
 #include <bit>
 #include <optional>
+#include <type_traits>
 
 #include "ColumnVector.h"
 #include "ColumnOptVector.h"
 #include "ColumnConst.h"
 #include "ColumnOperand.h"
 #include "TypeUtils.h"
+#include "metadata/PropertyType.h"
 
+#include "BitPacking.h"
 #include "Bitmask.h"
 #include "BioAssert.h"
 
@@ -90,18 +93,6 @@ struct NullableOperands {
         return !column->isValid(0);
     }
 
-    template <typename LhsColumn, typename RhsColumn>
-    static size_t rowCount(const LhsColumn* lhs, const RhsColumn* rhs) {
-        if constexpr (IS_CONSTANT_COLUMN<LhsColumn>) {
-            return rhs->size();
-        } else if constexpr (IS_CONSTANT_COLUMN<RhsColumn>) {
-            return lhs->size();
-        } else {
-            bioassert(lhs->size() == rhs->size(), "Misshapen ColumnVectors.");
-            return lhs->size();
-        }
-    }
-
     // Writes rowValue(row, valid) into every row, valid telling whether the row holds a value
     template <typename T, typename RowValue>
     static void writeRowsByValidity(T* values, const ValidityMask* validity, size_t size, RowValue rowValue) {
@@ -172,6 +163,26 @@ struct NullableOperands {
 
     static ValidityWord validWord(const ValidityMask* validity, size_t word) {
         return validity == nullptr ? ~ValidityWord {0} : validity->data()[word];
+    }
+
+    // The rows of [start, start + count) whose boolean is true, as the bits of a word
+    template <typename Values>
+    [[gnu::always_inline]] static ValidityWord trueRows(const Values& values, size_t start, size_t count) {
+        if constexpr (std::is_same_v<Values, RowValues<CustomBool>>) {
+            static_assert(sizeof(CustomBool) == 1, "A boolean row is one flag byte");
+
+            if (count == BITS_PER_WORD) {
+                return BitPacking::packFlagBytes(reinterpret_cast<const uint8_t*>(values._values + start));
+            }
+        }
+
+        ValidityWord rows = 0;
+
+        for (size_t bit = 0; bit < count; bit++) {
+            rows |= static_cast<ValidityWord>(values[start + bit]._boolean) << bit;
+        }
+
+        return rows;
     }
 };
 

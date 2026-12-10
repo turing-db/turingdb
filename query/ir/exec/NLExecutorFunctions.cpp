@@ -125,14 +125,11 @@ template <typename Functor, typename Element>
 void applyFunctionOverVector(Functor& functor,
                              const ColumnVector<Element>* input,
                              ColumnVectorOf<typename Functor::ResultType>* output) {
-    const auto& inputRaw = input->getRaw();
-    const size_t size = inputRaw.size();
+    const Element* inputValues = input->getRaw().data();
 
-    resetForRowWrites(output, size);
-
-    for (size_t row = 0; row < size; row++) {
-        writeRow(output, row, functor(inputRaw[row]));
-    }
+    output->assignRows(input->size(), [&functor, inputValues](size_t row) {
+        return functor(inputValues[row]);
+    });
 }
 
 // Whether a column holds one type-erased cell per row, which a list function reads
@@ -168,13 +165,13 @@ void functionNullReadingKernel(NLExecutionContext* context, Column* result, cons
     const ColumnOptVector<Arg>* typedInput = static_cast<const ColumnOptVector<Arg>*>(input);
     ColumnVectorOf<Res>* output = static_cast<ColumnVectorOf<Res>*>(result);
 
-    const size_t size = typedInput->size();
-    resetForRowWrites(output, size);
+    const auto inputRows = operandRows(typedInput);
 
     Functor functor = makeFunctor<Functor>(context, memory);
-    for (size_t row = 0; row < size; row++) {
-        output->set(row, functor(typedInput->get(row)));
-    }
+    output->assignRows(typedInput->size(), [&functor, inputRows](size_t row) {
+        const std::optional<Arg> value = inputRows[row];
+        return functor(value);
+    });
 }
 
 // The kernel serving a column of type-erased cells: a cell per row, or the single cell a
@@ -241,19 +238,16 @@ void functionEntityKernel(NLExecutionContext* context, Column* result, const Col
     const ColumnVector<Arg>* typedInput = static_cast<const ColumnVector<Arg>*>(input);
     ColumnOptVector<JustRes>* output = static_cast<ColumnOptVector<JustRes>*>(result);
 
-    const std::vector<Arg>& inputRaw = typedInput->getRaw();
-    const size_t size = inputRaw.size();
-
-    resetForRowWrites(output, size);
+    const Arg* inputValues = typedInput->getRaw().data();
 
     Functor functor = makeFunctor<Functor>(context, memory);
-    for (size_t row = 0; row < size; row++) {
-        if (inputRaw[row].isValid()) {
-            output->set(row, functor(inputRaw[row]));
-        } else {
-            output->setNull(row);
+    output->assignRows(typedInput->size(), [&functor, inputValues](size_t row) -> std::optional<JustRes> {
+        if (!inputValues[row].isValid()) {
+            return std::nullopt;
         }
-    }
+
+        return functor(inputValues[row]);
+    });
 }
 
 // The sibling of functionEntityKernel for a function whose answer is an entity too: a node
@@ -288,16 +282,18 @@ template <typename Functor, typename Element>
 void applyFunctionOverOptVector(Functor& functor,
                                 const ColumnOptVector<Element>* input,
                                 ColumnOptVector<TypeUtils::unwrap_optional_t<typename Functor::ResultType>>* output) {
-    const size_t size = input->size();
-    resetForRowWrites(output, size);
+    using JustRes = TypeUtils::unwrap_optional_t<typename Functor::ResultType>;
 
-    for (size_t row = 0; row < size; row++) {
-        if (input->isValid(row)) {
-            writeRow(output, row, functor(input->getValue(row)));
-        } else {
-            output->setNull(row);
+    const auto inputRows = operandRows(input);
+
+    output->assignRows(input->size(), [&functor, inputRows](size_t row) -> std::optional<JustRes> {
+        const OptionalRef<Element> value = inputRows[row];
+        if (!value.has_value()) {
+            return std::nullopt;
         }
-    }
+
+        return functor(*value);
+    });
 }
 
 template <typename Functor>
@@ -469,14 +465,13 @@ void NLExecutor::runSubstring(NLExecutionContext*, NLFunctionData* data) {
               "Length column of a substring is not row-aligned with its string.");
 
     ColumnVectorOf<Result>* output = static_cast<ColumnVectorOf<Result>*>(substring->getResult());
-    resetForRowWrites(output, rowCount);
 
     const SubstringFunction function {};
     constexpr std::string_view name = SubstringFunction::NAME;
 
     constexpr std::optional<types::Int64::Primitive> toTheEnd = MAX_CHARACTER_ARGUMENT;
 
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+    output->assignRows(rowCount, [&](size_t rowIndex) -> Result {
         const std::optional<types::String::Primitive> text = string._read(string._column, rowIndex, name);
         const std::optional<types::Int64::Primitive> from = start._read(start._column, rowIndex, name);
         const std::optional<types::Int64::Primitive> count = length._column ? length._read(length._column, rowIndex, name) : toTheEnd;
@@ -484,16 +479,16 @@ void NLExecutor::runSubstring(NLExecutionContext*, NLFunctionData* data) {
         const bool boundIsNull = !from.has_value() || !count.has_value();
         if (!text.has_value()) {
             if constexpr (TypeUtils::is_optional_v<Result>) {
-                output->setNull(rowIndex);
+                return std::nullopt;
             } else {
                 throw IRException("substring() typed as never null read a null string");
             }
         } else if (boundIsNull) {
             throw IRException("substring() does not take a null start or length");
         } else {
-            output->set(rowIndex, function(*text, *from, *count));
+            return function(*text, *from, *count);
         }
-    }
+    });
 }
 
 template void NLExecutor::runSubstring<types::String::Primitive>(NLExecutionContext* context, NLFunctionData* data);
@@ -511,7 +506,6 @@ void NLExecutor::runSplit(NLExecutionContext*, NLFunctionData* data) {
 
     using OutputColumn = ColumnVectorOf<Result>;
     OutputColumn* output = static_cast<OutputColumn*>(split->getResult());
-    resetForRowWrites(output, rowCount);
 
     NLStepBuffers* const stepBuffers = split->getStepBuffers();
     stepBuffers->clear();
@@ -521,19 +515,19 @@ void NLExecutor::runSplit(NLExecutionContext*, NLFunctionData* data) {
 
     std::vector<types::String::Primitive> separators;
 
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+    output->assignRows(rowCount, [&](size_t rowIndex) -> Result {
         const std::optional<types::String::Primitive> text = string._read(string._column, rowIndex, name);
         const bool readsSeparators = delimiters._read(delimiters._column, rowIndex, name, separators);
 
         const bool readsANull = !text.has_value() || !readsSeparators;
         if (!readsANull) {
-            output->set(rowIndex, function(*text, separators));
+            return function(*text, separators);
         } else if constexpr (TypeUtils::is_optional_v<Result>) {
-            output->setNull(rowIndex);
+            return std::nullopt;
         } else {
             throw IRException("split() typed as never null read a null argument");
         }
-    }
+    });
 }
 
 template void NLExecutor::runSplit<ListView>(NLExecutionContext* context, NLFunctionData* data);
@@ -550,25 +544,24 @@ void NLExecutor::runStringEnd(NLExecutionContext*, NLFunctionData* data) {
     bioassert(length._column->size() == rowCount, "Length column of a string end is not row-aligned with its string.");
 
     ColumnVectorOf<Result>* output = static_cast<ColumnVectorOf<Result>*>(stringEnd->getResult());
-    resetForRowWrites(output, rowCount);
 
     const Function function {};
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+    output->assignRows(rowCount, [&](size_t rowIndex) -> Result {
         const std::optional<types::String::Primitive> text = string._read(string._column, rowIndex, Function::NAME);
         const std::optional<types::Int64::Primitive> count = length._read(length._column, rowIndex, Function::NAME);
 
         if (!text.has_value()) {
             if constexpr (TypeUtils::is_optional_v<Result>) {
-                output->setNull(rowIndex);
+                return std::nullopt;
             } else {
                 throw IRException(fmt::format("{}() typed as never null read a null string", Function::NAME));
             }
         } else if (!count.has_value()) {
             throw IRException(fmt::format("{}() does not take a null length", Function::NAME));
         } else {
-            output->set(rowIndex, function(*text, *count));
+            return function(*text, *count);
         }
-    }
+    });
 }
 
 template void NLExecutor::runStringEnd<LeftFunction, types::String::Primitive>(NLExecutionContext* context, NLFunctionData* data);
@@ -589,26 +582,25 @@ void NLExecutor::runReplace(NLExecutionContext*, NLFunctionData* data) {
     bioassert(replacement._column->size() == rowCount, "Replacement column of a replace is not row-aligned with its string.");
 
     ColumnVectorOf<Result>* output = static_cast<ColumnVectorOf<Result>*>(replace->getResult());
-    resetForRowWrites(output, rowCount);
 
     NLStepBuffers* const stepBuffers = replace->getStepBuffers();
     stepBuffers->clear();
 
     ReplaceFunction function(&stepBuffers->stringBuffer());
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+    output->assignRows(rowCount, [&](size_t rowIndex) -> Result {
         const std::optional<types::String::Primitive> text = string._read(string._column, rowIndex, ReplaceFunction::NAME);
         const std::optional<types::String::Primitive> searched = search._read(search._column, rowIndex, ReplaceFunction::NAME);
         const std::optional<types::String::Primitive> replacing = replacement._read(replacement._column, rowIndex, ReplaceFunction::NAME);
 
         const bool readsANull = !text.has_value() || !searched.has_value() || !replacing.has_value();
         if (!readsANull) {
-            output->set(rowIndex, function(*text, *searched, *replacing));
+            return function(*text, *searched, *replacing);
         } else if constexpr (TypeUtils::is_optional_v<Result>) {
-            output->setNull(rowIndex);
+            return std::nullopt;
         } else {
             throw IRException("replace() typed as never null read a null argument");
         }
-    }
+    });
 }
 
 template void NLExecutor::runReplace<types::String::Primitive>(NLExecutionContext* context, NLFunctionData* data);
@@ -625,18 +617,17 @@ void NLExecutor::runPointDistance(NLExecutionContext*, NLFunctionData* data) {
     bioassert(rhs._column->size() == rowCount, "Columns of a point.distance are not row-aligned.");
 
     ColumnOptVector<types::Double::Primitive>* output = static_cast<ColumnOptVector<types::Double::Primitive>*>(function->getResult());
-    resetForRowWrites(output, rowCount);
 
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+    output->assignRows(rowCount, [&lhs, &rhs](size_t rowIndex) -> std::optional<types::Double::Primitive> {
         const std::optional<Point> from = lhs._read(lhs._column, rowIndex, "point.distance");
         const std::optional<Point> to = rhs._read(rhs._column, rowIndex, "point.distance");
 
         if (from.has_value() && to.has_value()) {
-            output->setOptional(rowIndex, Point::distance(*from, *to));
+            return Point::distance(*from, *to);
         } else {
-            output->setNull(rowIndex);
+            return std::nullopt;
         }
-    }
+    });
 }
 
 void NLExecutor::runPointWithinBBox(NLExecutionContext*, NLFunctionData* data) {
@@ -652,9 +643,8 @@ void NLExecutor::runPointWithinBBox(NLExecutionContext*, NLFunctionData* data) {
     bioassert(upperRight._column->size() == rowCount, "Columns of a point.withinBBox are not row-aligned.");
 
     ColumnOptVector<types::Bool::Primitive>* output = static_cast<ColumnOptVector<types::Bool::Primitive>*>(function->getResult());
-    resetForRowWrites(output, rowCount);
 
-    for (size_t rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+    output->assignRows(rowCount, [&point, &lowerLeft, &upperRight](size_t rowIndex) -> std::optional<types::Bool::Primitive> {
         const std::optional<Point> value = point._read(point._column, rowIndex, "point.withinBBox");
         const std::optional<Point> lower = lowerLeft._read(lowerLeft._column, rowIndex, "point.withinBBox");
         const std::optional<Point> upper = upperRight._read(upperRight._column, rowIndex, "point.withinBBox");
@@ -663,11 +653,11 @@ void NLExecutor::runPointWithinBBox(NLExecutionContext*, NLFunctionData* data) {
         const std::optional<bool> within = readsANull ? std::nullopt : Point::withinBBox(*value, *lower, *upper);
 
         if (within.has_value()) {
-            output->set(rowIndex, types::Bool::Primitive {*within});
+            return types::Bool::Primitive {*within};
         } else {
-            output->setNull(rowIndex);
+            return std::nullopt;
         }
-    }
+    });
 }
 
 NLStringReadFunction NLExecutor::selectStringRead(const Column* input) {

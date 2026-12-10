@@ -11,24 +11,8 @@
 
 namespace db {
 
-template <typename T>
-void resetForRowWrites(ColumnVector<T>* column, size_t size) {
-    resizeForRowWrites(column, size);
-}
-
-template <typename T>
-void resetForRowWrites(ColumnOptVector<T>* column, size_t size) {
-    column->clear();
-    resizeForRowWrites(column, size);
-}
-
-// As resetForRowWrites, for a caller that writes every row: the values are left as they were,
-// not cleared to T {}, until the caller overwrites them
-template <typename T>
-void resetValidityForRowWrites(ColumnVector<T>* column, size_t size) {
-    column->resize(size);
-}
-
+// Leaves every row valid for a caller that writes every value: the values are left as they
+// were, not cleared to T {}, until the caller overwrites them
 template <typename T>
 void resetValidityForRowWrites(ColumnOptVector<T>* column, size_t size) {
     column->getValues().resize(size);

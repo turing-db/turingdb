@@ -43,11 +43,21 @@ void gatherOptColumn(const Column* input,
         return;
     }
 
-    for (size_t row = 0; row < rowCount; row++) {
-        if (!typedInput->isValid(indices[row])) {
-            typedOutput->setNull(row);
+    static constexpr size_t BITS_PER_WORD = ColumnOptVector<Element>::ValidityMask::BITS_PER_ELEMENT;
+    const uint64_t* inputValidity = typedInput->getValidity()->data();
+
+    typedOutput->assignValidityWordsOverZeroedNulls([inputValidity, indices](size_t word) {
+        const size_t start = word * BITS_PER_WORD;
+        const size_t count = std::min(BITS_PER_WORD, indices.size() - start);
+
+        uint64_t valid = 0;
+        for (size_t bit = 0; bit < count; bit++) {
+            const size_t index = indices[start + bit];
+            valid |= ((inputValidity[index / BITS_PER_WORD] >> (index % BITS_PER_WORD)) & 1) << bit;
         }
-    }
+
+        return valid;
+    });
 }
 
 // Block-repeat: the outer column of a cross product, where each outer row pairs

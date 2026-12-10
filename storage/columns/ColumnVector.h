@@ -120,6 +120,17 @@ public:
 
     void resize(size_t size) { _data.resize(size); }
 
+    // Writes rowValue(row) into every row of [0, size), in order
+    template <typename RowValue>
+    void assignRows(size_t size, RowValue rowValue) {
+        _data.resize(size);
+        T* values = _data.data();
+
+        for (size_t row = 0; row < size; row++) {
+            values[row] = rowValue(row);
+        }
+    }
+
     void push_back(const T& v) { _data.push_back(v); }
     void push_back(T&& v) { _data.push_back(std::move(v)); }
     void reserve(size_t capacity) { _data.reserve(capacity); }
