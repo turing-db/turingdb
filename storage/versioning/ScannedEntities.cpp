@@ -76,8 +76,8 @@ void ScannedEntities<IDType>::readEdge(EdgeID edge, EdgeRecord& record) const re
     const size_t firstPendingNodeID = committedNodeCount(&_reader.getView());
 
     record._edgeID = edge;
-    record._nodeID = CommitWriteBuffer::committedIDOf(pending.src, firstPendingNodeID);
-    record._otherID = CommitWriteBuffer::committedIDOf(pending.tgt, firstPendingNodeID);
+    record._nodeID = CommitWriteBuffer::provisionalIDOf(pending.src, firstPendingNodeID);
+    record._otherID = CommitWriteBuffer::provisionalIDOf(pending.tgt, firstPendingNodeID);
     record._edgeTypeID = pending.edgeType;
 }
 

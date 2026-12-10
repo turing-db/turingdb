@@ -956,10 +956,18 @@ NLMergeRef NLMergeExecutor::writeEdge(const NLMergeData::Hop& hop,
                                   size_t row,
                                   const NLMergeRef& source,
                                   const NLMergeRef& target) {
+    const CommitWriteBuffer::ExistingOrPendingNode sourceNode = asWriteBufferNode(source);
+    const CommitWriteBuffer::ExistingOrPendingNode targetNode = asWriteBufferNode(target);
+
+    const bool sourceIsDeleted = _writeBuffer->isDeletedNode(sourceNode);
+    const bool targetIsDeleted = _writeBuffer->isDeletedNode(targetNode);
+    if (sourceIsDeleted || targetIsDeleted) {
+        throw IRException("Cannot create an edge on a node this change deleted");
+    }
+
     const uint64_t offset = _writeBuffer->numPendingEdges();
 
-    CommitWriteBuffer::PendingEdge& pending = _writeBuffer->newPendingEdge(asWriteBufferNode(source),
-                                                                          asWriteBufferNode(target));
+    CommitWriteBuffer::PendingEdge& pending = _writeBuffer->newPendingEdge(sourceNode, targetNode);
     pending.edgeType = hop._writeEdgeType;
 
     for (const CommitWriteBuffer::UntypedProperties& values : _work->_hopProperties[hopIndex]) {

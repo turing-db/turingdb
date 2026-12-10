@@ -1039,8 +1039,8 @@ void EdgeEndsFunction::readPendingEnds(EdgeID edge, NodeID& start, NodeID& end) 
     const CommitWriteBuffer::PendingEdge& pending =
         _writeBuffer->getPendingEdge(edge.getValue() - _firstPendingEdgeID);
 
-    start = CommitWriteBuffer::committedIDOf(pending.src, _firstPendingNodeID);
-    end = CommitWriteBuffer::committedIDOf(pending.tgt, _firstPendingNodeID);
+    start = CommitWriteBuffer::provisionalIDOf(pending.src, _firstPendingNodeID);
+    end = CommitWriteBuffer::provisionalIDOf(pending.tgt, _firstPendingNodeID);
 }
 
 void EdgeEndsFunction::readEnds(EdgeID edge, NodeID& start, NodeID& end) const {

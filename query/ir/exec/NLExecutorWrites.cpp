@@ -390,6 +390,17 @@ void NLExecutor::runCreateEdge(NLExecutionContext* context, NLFunctionData* data
     const PendingRows srcRows(srcPending, srcIsPending, firstPendingNodeID, numPendingNodes);
     const PendingRows tgtRows(tgtPending, tgtIsPending, firstPendingNodeID, numPendingNodes);
 
+    const bool changeDeletedNodes = !writeBuffer->deletedNodes().empty() || !writeBuffer->deletedPendingNodes().empty();
+    if (changeDeletedNodes) {
+        for (size_t row = 0; row < rowCount; row++) {
+            const bool srcIsDeleted = writeBuffer->isDeletedNode(resolveNode(src, row, srcRows, firstPendingNodeID));
+            const bool tgtIsDeleted = writeBuffer->isDeletedNode(resolveNode(tgt, row, tgtRows, firstPendingNodeID));
+            if (srcIsDeleted || tgtIsDeleted) {
+                throw IRException("Cannot create an edge on a node this change deleted");
+            }
+        }
+    }
+
     MetadataBuilder* metadataBuilder = context->getMetadataBuilder();
 
     const std::vector<NLCreateEdgeData::Property>& properties = createData->properties();

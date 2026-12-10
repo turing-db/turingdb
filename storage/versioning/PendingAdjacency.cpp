@@ -38,8 +38,8 @@ void PendingAdjacency::index(const CommitWriteBuffer& writeBuffer,
         }
 
         const CommitWriteBuffer::PendingEdge& edge = edges[_indexedEdges];
-        const NodeID source = CommitWriteBuffer::committedIDOf(edge.src, firstPendingNodeID);
-        const NodeID target = CommitWriteBuffer::committedIDOf(edge.tgt, firstPendingNodeID);
+        const NodeID source = CommitWriteBuffer::provisionalIDOf(edge.src, firstPendingNodeID);
+        const NodeID target = CommitWriteBuffer::provisionalIDOf(edge.tgt, firstPendingNodeID);
         const EdgeID edgeID(firstPendingEdgeID + _indexedEdges);
 
         _outgoing[source.getValue()].push_back({edgeID, source, target, edge.edgeType});

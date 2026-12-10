@@ -144,11 +144,17 @@ void CommitBuilder::flushWriteBuffer([[maybe_unused]] JobSystem& jobsystem) {
         wb.applyDeletions(tombstones);
     }
 
-    if (wb.containsCreates()) {
+    size_t numCreatedNodes = 0;
+    size_t numCreatedEdges = 0;
+
+    if (wb.containsLiveCreates()) {
         // We create a single datapart when flushing the buffer,
         // to ensure it is synced with the metadata provided when rebasing main
         DataPartBuilder& dpBuilder = newBuilder();
-        wb.buildPending(dpBuilder, tombstones);
+        wb.buildPending(dpBuilder);
+
+        numCreatedNodes = dpBuilder.nodeCount();
+        numCreatedEdges = dpBuilder.edgeCount();
     }
 
     if (wb.containsUpdates()) {
@@ -156,9 +162,6 @@ void CommitBuilder::flushWriteBuffer([[maybe_unused]] JobSystem& jobsystem) {
         DataPartBuilder& dpBuilder = newBuilder();
 
         // Update the firstXID fields so that this builder knows about the new CREATES
-        const size_t numCreatedNodes = wb.numPendingNodes();
-        const size_t numCreatedEdges = wb.numPendingEdges();
-
         dpBuilder._firstNodeID += numCreatedNodes;
         dpBuilder._firstEdgeID += numCreatedEdges;
         dpBuilder._nextNodeID = dpBuilder._firstNodeID;
