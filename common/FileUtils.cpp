@@ -6,8 +6,64 @@
 #include <sys/stat.h>
 #include <regex>
 #include <string.h>
+#include <stdlib.h>
+#include <errno.h>
 
 #include "StringUtils.h"
+
+namespace {
+
+constexpr size_t MAX_SYMLINK_DEPTH = 40;
+
+bool writeAll(int fd, const char* data, size_t size) {
+    while (size > 0) {
+        const ssize_t bytesWritten = write(fd, data, size);
+        const bool interrupted = bytesWritten < 0 && errno == EINTR;
+        if (interrupted) {
+            continue;
+        } else if (bytesWritten <= 0) {
+            return false;
+        }
+
+        data += bytesWritten;
+        size -= static_cast<size_t>(bytesWritten);
+    }
+
+    return true;
+}
+
+bool resolveSymlinks(const FileUtils::Path& path, FileUtils::Path& target) {
+    target = path;
+    for (size_t depth = 0; depth < MAX_SYMLINK_DEPTH; depth++) {
+        std::error_code error;
+        const bool isSymlink = std::filesystem::is_symlink(target, error);
+        if (!isSymlink) {
+            return true;
+        }
+
+        const FileUtils::Path link = std::filesystem::read_symlink(target, error);
+        if (error) {
+            return false;
+        }
+
+        target = target.parent_path() / link;
+    }
+
+    return false;
+}
+
+void syncDirectory(const FileUtils::Path& directory) {
+    const FileUtils::Path openedDirectory = directory.empty() ? FileUtils::Path(".") : directory;
+    const int fd = open(openedDirectory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) {
+        return;
+    }
+
+    fsync(fd);
+    close(fd);
+}
+
+}
 
 bool FileUtils::exists(const FileUtils::Path& path) {
     std::error_code error;
@@ -55,21 +111,43 @@ FileUtils::Path FileUtils::cwd() {
 }
 
 bool FileUtils::writeFile(const Path& path, const std::string& content) {
-    const int fd = open(path.string().c_str(),
-                  O_WRONLY | O_TRUNC | O_CREAT,
-                  S_IRUSR | S_IWUSR);
+    Path target;
+    if (!resolveSymlinks(path, target)) {
+        return false;
+    }
+
+    const char* targetPath = target.c_str();
+    struct stat targetStatus {};
+    const bool targetExists = stat(targetPath, &targetStatus) == 0;
+    const bool targetMissing = !targetExists && errno == ENOENT;
+    const bool targetReplaceable = targetMissing
+                                || (targetExists
+                                    && S_ISREG(targetStatus.st_mode)
+                                    && faccessat(AT_FDCWD, targetPath, W_OK, AT_EACCESS) == 0);
+    if (!targetReplaceable) {
+        return false;
+    }
+
+    std::string temporaryPath = target.string() + ".XXXXXX";
+    const int fd = mkostemp(temporaryPath.data(), O_CLOEXEC);
     if (fd < 0) {
         return false;
     }
 
-    const size_t contentSize = content.size();
-    const ssize_t bytesWritten = write(fd, content.c_str(), contentSize);
-    if (bytesWritten < 0 || bytesWritten < (ssize_t)contentSize) {
-        close (fd);
+    const char* temporaryName = temporaryPath.c_str();
+    if (targetExists) {
+        fchmod(fd, targetStatus.st_mode & 0777);
+    }
+
+    const bool written = writeAll(fd, content.data(), content.size()) && fsync(fd) == 0;
+    const bool closed = close(fd) == 0;
+    const bool renamed = written && closed && rename(temporaryName, targetPath) == 0;
+    if (!renamed) {
+        unlink(temporaryName);
         return false;
     }
 
-    close(fd);
+    syncDirectory(target.parent_path());
 
     return true;
 }
@@ -78,24 +156,6 @@ FileUtils::Path FileUtils::abspath(const Path& relativePath) {
     std::error_code error;
     const auto path = std::filesystem::absolute(relativePath, error);
     return error ? Path() : path;
-}
-
-bool FileUtils::writeBinary(const Path& path, const char* data, size_t size) {
-    const int fd = open(path.string().c_str(),
-                  O_WRONLY | O_TRUNC | O_CREAT,
-                  S_IRUSR | S_IWUSR);
-    if (fd < 0) {
-        return false;
-    }
-
-    const ssize_t bytesWritten = write(fd, data, size);
-    if (bytesWritten < 0 || bytesWritten < (ssize_t)size) {
-        return false;
-    }
-
-    close(fd);
-
-    return true;
 }
 
 FileUtils::Path FileUtils::getFilename(const Path& path) {
