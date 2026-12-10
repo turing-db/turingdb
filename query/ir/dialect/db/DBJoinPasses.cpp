@@ -643,17 +643,6 @@ struct FetchNodesChain {
     llvm::SmallVector<std::pair<Operation*, Value>> _redrivenRowReaders;
 };
 
-// A db.broadcast_constant reads no value of its driver, and a db.lazy_constant none of the
-// rows reaching it: each reads only how many rows there are
-bool readsTheRowsAlone(OpOperand& use) {
-    Operation* const user = use.getOwner();
-    if (BroadcastConstant broadcast = dyn_cast<BroadcastConstant>(user)) {
-        return &use != &broadcast.getValueMutable();
-    }
-
-    return isa<LazyConstant>(user);
-}
-
 // The one op reading the values of @param column, or null when there is not exactly one use
 // reading them
 Operation* soleValueReader(Value column) {

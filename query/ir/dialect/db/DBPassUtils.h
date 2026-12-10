@@ -71,6 +71,10 @@ void keepLabelledRows(llvm::SmallVectorImpl<Value>& columns, ArrayAttr labels, L
 // own included, which compute the same values over any run of the rows.
 bool computesAValuePerRow(Operation* op);
 
+// Whether @param use reads no value of its column, only how many rows it holds: the driver of
+// a db.broadcast_constant and the rows reaching a db.lazy_constant
+bool readsTheRowsAlone(OpOperand& use);
+
 void cloneRowCone(llvm::ArrayRef<Operation*> ops, mlir::IRMapping& mapping, mlir::RewriterBase& rewriter);
 
 void eraseUnusedRowCone(llvm::ArrayRef<Operation*> ops, mlir::RewriterBase& rewriter);

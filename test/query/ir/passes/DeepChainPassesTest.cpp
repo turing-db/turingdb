@@ -189,3 +189,69 @@ func.func @main() {
     EXPECT_EQ(countOps<mlir::db::FilterOp>(*module), CHAIN_LENGTH);
     EXPECT_EQ(filtersInTheFactors, CHAIN_LENGTH / 2);
 }
+
+TEST_F(DeepChainPassesTest, laysAConstantOutPastALongChainOfFilters) {
+    std::string program = R"mlir(
+func.func @main() {
+  %a0 = db.scan_nodes() : !db.column<!storage.node_id>
+  %c = db.constant(32 : i64)
+  %l0 = db.broadcast_constant(%c, %a0) : (!db.column<i64>, !db.column<!storage.node_id>) -> !db.column<i64>
+  %true = db.constant(true)
+)mlir";
+
+    for (size_t link = 1; link <= CHAIN_LENGTH; link++) {
+        const std::string index = std::to_string(link);
+        const std::string previous = std::to_string(link - 1);
+
+        program += "  %a" + index + ", %l" + index + " = db.filter(%true, {%a" + previous + ", %l" + previous + "})"
+                   " : (!db.column<i1>, !db.column<!storage.node_id>, !db.column<i64>)"
+                   " -> (!db.column<!storage.node_id>, !db.column<i64>)\n";
+    }
+
+    const std::string last = std::to_string(CHAIN_LENGTH);
+    program += "  %age = db.get_node_properties(%a" + last + ", \"age\") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>\n";
+    program += "  %eq = db.eq %age, %l" + last + " : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>\n";
+    program += "  db.output(%eq) : !db.column<!storage.bool>\n  return\n}\n";
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(program);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createFoldConstantLayouts()));
+
+    llvm::SmallVector<mlir::db::EqOp> equalities = collect<mlir::db::EqOp>(*module);
+    ASSERT_EQ(equalities.size(), 1u);
+
+    mlir::db::BroadcastConstant layout = equalities.front()->getOperand(1).getDefiningOp<mlir::db::BroadcastConstant>();
+    ASSERT_TRUE(layout);
+    EXPECT_TRUE(layout.getValue().getDefiningOp<mlir::db::ConstantOp>());
+}
+
+TEST_F(DeepChainPassesTest, computesALongChainOverALaidOutConstantOnce) {
+    std::string program = R"mlir(
+func.func @main() {
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %one = db.constant(1 : i64)
+  %true = db.eq %one, %one : (!db.column<i64>, !db.column<i64>) -> !db.column<!storage.bool>
+  %x0 = db.broadcast_constant(%true, %n) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
+)mlir";
+
+    for (size_t link = 1; link <= CHAIN_LENGTH; link++) {
+        program += "  %x" + std::to_string(link) + " = db.not %x" + std::to_string(link - 1)
+                 + " : (!db.column<!storage.bool>) -> !db.column<!storage.bool>\n";
+    }
+
+    program += "  db.output(%x" + std::to_string(CHAIN_LENGTH) + ") : !db.column<!storage.bool>\n  return\n}\n";
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(program);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createFoldConstantLayouts()));
+
+    size_t notsOverRows = 0;
+    for (mlir::db::NotOp notOp : collect<mlir::db::NotOp>(*module)) {
+        if (notOp->getOperand(0).getDefiningOp<mlir::db::BroadcastConstant>()) {
+            notsOverRows++;
+        }
+    }
+
+    EXPECT_EQ(countOps<mlir::db::NotOp>(*module), CHAIN_LENGTH);
+    EXPECT_EQ(notsOverRows, 0u);
+}

@@ -40,6 +40,15 @@ Operation* createHop(Location loc,
 
 const DBPassContext mlir::db::defaultPassContext;
 
+bool mlir::db::readsTheRowsAlone(OpOperand& use) {
+    Operation* const user = use.getOwner();
+    if (BroadcastConstant layout = dyn_cast<BroadcastConstant>(user)) {
+        return &use != &layout.getValueMutable();
+    }
+
+    return isa<LazyConstant>(user);
+}
+
 void mlir::db::eraseIfUnused(Operation* op) {
     if (op && op->use_empty()) {
         op->erase();

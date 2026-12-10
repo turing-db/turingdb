@@ -126,6 +126,16 @@ TEST_F(ConstantCarriedPastRowOpsTest, looksUpEachRowInAKeptListAfterACrossProduc
     expectOneKeptList("MATCH (n:Person) WITH n, LIST AS l MATCH (m:Interest) RETURN n.name, m.name, id(m) IN l");
 }
 
+TEST_F(ConstantCarriedPastRowOpsTest, looksUpEachRowInAListPublishedAloneAfterAnUnwind) {
+    expectOneList("UNWIND range(1, 5) AS i WITH [1, 2, 3] AS l UNWIND range(1, 4) AS j RETURN j, j IN l",
+                  "UNWIND range(1, 5) AS i WITH i UNWIND range(1, 4) AS j RETURN j, j IN [1, 2, 3]");
+}
+
+TEST_F(ConstantCarriedPastRowOpsTest, looksUpEachRowInAListPublishedAloneAfterAFilter) {
+    expectOneList("UNWIND range(1, 5) AS i WITH [1, 2, 3] AS l WHERE size(l) > 2 UNWIND range(1, 4) AS j RETURN j, j IN l",
+                  "UNWIND range(1, 5) AS i WITH i UNWIND range(1, 4) AS j RETURN j, j IN [1, 2, 3]");
+}
+
 TEST_F(ConstantCarriedPastRowOpsTest, looksUpEachRowInAListPublishedAloneAfterACrossProduct) {
     expectOneList("MATCH (p:Person) WITH [32, 33] AS l MATCH (q:Person) WHERE q.age IN l RETURN q.name",
                   "MATCH (p:Person) WITH p MATCH (q:Person) WHERE q.age IN [32, 33] RETURN q.name");

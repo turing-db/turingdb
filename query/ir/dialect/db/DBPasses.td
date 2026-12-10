@@ -247,6 +247,11 @@ def CanonicalizeCoalesce : Pass<"canonicalize_coalesce"> {
     let dependentDialects = ["mlir::db::DB"];
 }
 
+def FoldConstantLayouts : Pass<"fold_constant_layouts"> {
+    let summary = "Read a column an op carries, every row of which holds one constant, as that constant laid out over another column of the op holding rows, and compute an op that raises on no value, over constants laid out over one relation, once over the constants, its result laid out over that relation";
+    let dependentDialects = ["mlir::db::DB"];
+}
+
 def FoldConstantMapKeys : Pass<"fold_constant_map_keys"> {
     let summary = "Fold a dynamic_map_key whose key column holds one string on every row into the static_map_key of that string, where every row of its map holds a map, a node, an edge or null";
     let dependentDialects = ["mlir::db::DB"];
