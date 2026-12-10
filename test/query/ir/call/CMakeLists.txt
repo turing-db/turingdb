@@ -87,6 +87,9 @@ add_call_v3_test(test_query_ir_call_show_indexes CallShowIndexesTest.cpp)
 add_ir_tests(test_query_ir_call_dump_stats CallDumpStatsTest.cpp)
 target_sources(test_query_ir_call_dump_stats PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
 
+add_ir_tests(test_query_ir_call_dump_stats_overwrite CallDumpStatsOverwriteTest.cpp)
+target_sources(test_query_ir_call_dump_stats_overwrite PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
+
 add_call_v3_test(test_query_ir_standalone_call StandaloneCallTest.cpp)
 
 add_call_v3_test(test_query_ir_unwind_node_seed_call_v3 UnwindNodeSeedCallV3Test.cpp)
