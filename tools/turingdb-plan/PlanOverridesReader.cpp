@@ -4,11 +4,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 #include <spdlog/fmt/fmt.h>
 
 #include "ID.h"
+#include "datapart/DegreeProducts.h"
 #include "metadata/GraphMetadata.h"
 #include "metadata/LabelSet.h"
 
@@ -53,6 +55,41 @@ void readEdgeType(const fs::Path& path,
     }
 }
 
+void readDegreeSelection(const fs::Path& path,
+                         const nlohmann::json& selection,
+                         const GraphMetadata& metadata,
+                         std::vector<EdgeTypeID>& edgeTypes,
+                         DegreeSelection& degree) {
+    const nlohmann::json& types = selection.at("types");
+    degree._isEveryType = types.is_null();
+    if (!degree._isEveryType && !types.is_array()) {
+        throwInvalidFile(path, fmt::format("the degree types {} are neither a list nor null", types.dump()));
+    }
+
+    if (!degree._isEveryType) {
+        for (const nlohmann::json& type : types) {
+            std::optional<EdgeTypeID> edgeType;
+            readEdgeType(path, type, metadata, edgeType);
+            if (!edgeType) {
+                throwInvalidFile(path, "a degree selection names a null edge type");
+            }
+
+            edgeTypes.push_back(edgeType.value());
+        }
+    }
+
+    degree._edgeTypes = edgeTypes;
+
+    const std::string direction = selection.at("direction").get<std::string>();
+    if (direction == "out") {
+        degree._isOut = true;
+    } else if (direction == "in") {
+        degree._isOut = false;
+    } else {
+        throwInvalidFile(path, fmt::format("the direction '{}' is neither 'in' nor 'out'", direction));
+    }
+}
+
 size_t readCount(const fs::Path& path, const nlohmann::json& entry) {
     const nlohmann::json& count = entry.at("count");
     if (!count.is_number_unsigned()) {
@@ -83,6 +120,23 @@ void readOverrides(const fs::Path& path,
             readLabelSet(path, edge.at("target"), metadata, key._target);
 
             overrides.setEdgeCount(key, readCount(path, edge));
+        }
+    }
+
+    if (json.contains("degree_products")) {
+        for (const nlohmann::json& products : json.at("degree_products")) {
+            LabelSet labels;
+            readLabelSet(path, products.at("labels"), metadata, labels);
+
+            std::vector<EdgeTypeID> firstTypes;
+            DegreeSelection first;
+            readDegreeSelection(path, products.at("first"), metadata, firstTypes, first);
+
+            std::vector<EdgeTypeID> secondTypes;
+            DegreeSelection second;
+            readDegreeSelection(path, products.at("second"), metadata, secondTypes, second);
+
+            overrides.setDegreeProducts(labels, first, second, readCount(path, products));
         }
     }
 }

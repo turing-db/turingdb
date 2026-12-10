@@ -57,6 +57,20 @@ private:
         size_t _count {0};
     };
 
+    struct ReportedDegree {
+        std::optional<std::vector<std::string>> _edgeTypes;
+        bool _isOut {true};
+
+        auto operator<=>(const ReportedDegree& other) const = default;
+    };
+
+    struct ReportedDegreeProductOverride {
+        std::vector<std::string> _labels;
+        ReportedDegree _first;
+        ReportedDegree _second;
+        size_t _count {0};
+    };
+
     std::vector<ReportedPass> _passes;
     std::string _dbIR;
     std::string _nlIR;
@@ -66,6 +80,7 @@ private:
     DBPassSelection _passSelection;
     std::vector<ReportedNodeOverride> _nodeOverrides;
     std::vector<ReportedEdgeOverride> _edgeOverrides;
+    std::vector<ReportedDegreeProductOverride> _degreeProductOverrides;
 };
 
 }

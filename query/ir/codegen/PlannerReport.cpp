@@ -29,6 +29,28 @@ void fillLabelNames(const LabelSet& labels, const GraphMetadata& metadata, std::
     std::ranges::sort(names);
 }
 
+void fillReportedDegree(const CardinalityOverrides::DegreeKey& degree,
+                        const EdgeTypeMap& edgeTypeMap,
+                        std::optional<std::vector<std::string>>& edgeTypes,
+                        bool& isOut) {
+    isOut = degree._isOut;
+    if (degree._isEveryType) {
+        return;
+    }
+
+    std::vector<std::string>& names = edgeTypes.emplace();
+    for (const EdgeTypeID edgeType : degree._edgeTypes) {
+        names.emplace_back(edgeTypeMap.getName(edgeType).value_or(""));
+    }
+
+    std::ranges::sort(names);
+}
+
+void writeDegree(const std::optional<std::vector<std::string>>& edgeTypes, bool isOut, nlohmann::ordered_json& json) {
+    json["types"] = edgeTypes ? nlohmann::ordered_json(edgeTypes.value()) : nlohmann::ordered_json(nullptr);
+    json["direction"] = isOut ? "out" : "in";
+}
+
 void writeCostModel(const mlir::db::CostModelSettings& costModel, nlohmann::ordered_json& json) {
     const std::span<const mlir::db::CostModelField> fields = mlir::db::PlannerSettingNames::getCostModelFields();
     for (const mlir::db::CostModelField& field : fields) {
@@ -87,9 +109,21 @@ void PlannerReport::recordOverrides(const CardinalityOverrides& overrides, const
         reported._count = count;
     }
 
+    _degreeProductOverrides.clear();
+    for (const auto& [key, count] : overrides.getDegreeProductSums()) {
+        ReportedDegreeProductOverride& reported = _degreeProductOverrides.emplace_back();
+        fillLabelNames(key._labels, metadata, reported._labels);
+        fillReportedDegree(key._first, edgeTypes, reported._first._edgeTypes, reported._first._isOut);
+        fillReportedDegree(key._second, edgeTypes, reported._second._edgeTypes, reported._second._isOut);
+        reported._count = count;
+    }
+
     std::ranges::sort(_nodeOverrides, {}, &ReportedNodeOverride::_labels);
     std::ranges::sort(_edgeOverrides, {}, [](const ReportedEdgeOverride& reported) {
         return std::tie(reported._source, reported._edgeType, reported._target);
+    });
+    std::ranges::sort(_degreeProductOverrides, {}, [](const ReportedDegreeProductOverride& reported) {
+        return std::tie(reported._labels, reported._first, reported._second);
     });
 }
 
@@ -145,9 +179,19 @@ void PlannerReport::write(std::ostream& out) const {
         });
     }
 
+    nlohmann::ordered_json degreeProductOverrides = nlohmann::ordered_json::array();
+    for (const ReportedDegreeProductOverride& reported : _degreeProductOverrides) {
+        nlohmann::ordered_json& entry = degreeProductOverrides.emplace_back();
+        entry["labels"] = reported._labels;
+        writeDegree(reported._first._edgeTypes, reported._first._isOut, entry["first"]);
+        writeDegree(reported._second._edgeTypes, reported._second._isOut, entry["second"]);
+        entry["count"] = reported._count;
+    }
+
     const nlohmann::ordered_json overrides {
         {"nodes", nodeOverrides},
         {"edges", edgeOverrides},
+        {"degree_products", degreeProductOverrides},
     };
 
     const std::string_view hashJoinMode = mlir::db::PlannerSettingNames::getHashJoinModeName(_plannerSettings._hashJoinMode);

@@ -39,6 +39,8 @@ public:
     // Whether an override names @p labels, so a count about it may not be the graph's
     bool isOverridden(const LabelSet& labels) const;
 
+    bool isDegreeProductsOverridden(const LabelSet& labels, const DegreeSelection& first, const DegreeSelection& second) const;
+
 private:
     GraphView _graphView;
     const CardinalityOverrides* _overrides {nullptr};
@@ -48,5 +50,9 @@ private:
                           std::optional<EdgeTypeID> edgeType,
                           const LabelSet& target,
                           size_t& count) const;
+    bool findDegreeProductsOverride(const LabelSet& labels,
+                                    const DegreeSelection& first,
+                                    const DegreeSelection& second,
+                                    size_t& sum) const;
 };
 }
