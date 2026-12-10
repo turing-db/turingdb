@@ -10,6 +10,7 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
 
+#include "IRContext.h"
 #include "NLOutputSink.h"
 #include "QueryInterpreterV3.h"
 #include "QueryStatus.h"
@@ -87,7 +88,7 @@ protected:
     }
 
     void runProgram(const char* programText, RowSink& sink) {
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::nl::NL>();

@@ -12,6 +12,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 
@@ -81,7 +82,7 @@ private:
     const std::string _graphName {"simpledb"};
     std::unique_ptr<TuringTestEnv> _env;
     Graph* _graph {nullptr};
-    mlir::MLIRContext _context;
+    IRContext _context;
 };
 
 // e is checked where the first input hop reaches it, where the second reaches it again, and

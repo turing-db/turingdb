@@ -10,6 +10,7 @@ class MLIRContext;
 namespace db {
 
 class DBPassPipeline;
+class IRContext;
 
 class CompilerContext {
 public:
@@ -19,11 +20,11 @@ public:
     void prepareForQuery();
     void handleCompileError();
 
-    mlir::MLIRContext* getContext() { return _context.get(); }
+    mlir::MLIRContext* getContext();
     DBPassPipeline* getPassPipeline() { return _passPipeline.get(); }
 
 private:
-    std::unique_ptr<mlir::MLIRContext> _context;
+    std::unique_ptr<IRContext> _context;
     std::unique_ptr<DBPassPipeline> _passPipeline;
     size_t _preparedQueries {0};
     bool _needsRebuild {false};

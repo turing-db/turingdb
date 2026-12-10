@@ -20,6 +20,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "DBOps.h"
+#include "IRContext.h"
 #include "NLOps.h"
 #include "StorageDialect.h"
 #include "DBDialectInterpreter.h"
@@ -351,7 +352,7 @@ int main(int argc, char** argv) {
         const GraphReader reader = transaction.readGraph();
         const GraphView& view = reader.getView();
 
-        mlir::MLIRContext context;
+        IRContext context;
         context.loadDialect<mlir::db::DB>();
         context.loadDialect<mlir::nl::NL>();
         context.loadDialect<mlir::storage::Storage>();

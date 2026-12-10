@@ -11,6 +11,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "NLOps.h"
 #include "StorageDialect.h"
@@ -52,7 +53,7 @@ protected:
         EXPECT_TRUE(parses(printed.c_str())) << printed;
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // One chain node, matched and written by its label and one property value

@@ -17,6 +17,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 #include "StorageEnums.h"
@@ -113,7 +114,7 @@ protected:
         }
     }
 
-    mlir::MLIRContext _context;
+    IRContext _context;
     mlir::OwningOpRef<mlir::ModuleOp> _dbModule;
 };
 

@@ -1,10 +1,10 @@
 #include "CompilerContext.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
-#include "mlir/IR/MLIRContext.h"
 
 #include "DBDialect.h"
 #include "DBPassPipeline.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 
@@ -29,7 +29,7 @@ void CompilerContext::prepareForQuery() {
     if (!_context || _needsRebuild || exhausted) {
         _passPipeline.reset();
 
-        _context = std::make_unique<mlir::MLIRContext>(mlir::MLIRContext::Threading::DISABLED);
+        _context = std::make_unique<IRContext>();
         _context->getOrLoadDialect<mlir::func::FuncDialect>();
         _context->getOrLoadDialect<mlir::storage::Storage>();
         _context->getOrLoadDialect<mlir::db::DB>();
@@ -42,6 +42,10 @@ void CompilerContext::prepareForQuery() {
     }
 
     _preparedQueries++;
+}
+
+mlir::MLIRContext* CompilerContext::getContext() {
+    return _context.get();
 }
 
 void CompilerContext::handleCompileError() {

@@ -14,6 +14,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "NLOutputSink.h"
 #include "QueryInterpreterV3.h"
@@ -107,7 +108,7 @@ private:
     std::unique_ptr<TuringTestEnv> _env;
     std::unique_ptr<QueryInterpreterV3> _interpreter;
     Graph* _graph {nullptr};
-    mlir::MLIRContext _context;
+    IRContext _context;
 };
 
 TEST_F(UnwindEqualityHopTest, hopFromTheComparedNodeOpensWithAConstScan) {

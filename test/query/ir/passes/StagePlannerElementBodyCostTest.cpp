@@ -12,6 +12,7 @@
 #include "DBOps.h"
 #include "DBStagePlanner.h"
 #include "DBWrittenOrder.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 #include "IRTestOps.h"
@@ -50,7 +51,7 @@ protected:
         return planner.plan(filters.front(), selectivityOf, stages);
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // MATCH (a) WHERE any(y IN range(1, 100000) WHERE y > id(a)) AND a.name STARTS WITH 'G' RETURN a

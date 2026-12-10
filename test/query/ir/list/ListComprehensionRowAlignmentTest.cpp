@@ -7,6 +7,7 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
 
+#include "IRContext.h"
 #include "TuringException.h"
 
 #include "Graph.h"
@@ -84,7 +85,7 @@ protected:
         interpreter.run();
     }
 
-    mlir::MLIRContext _context;
+    IRContext _context;
     std::unique_ptr<Graph> _graph;
 };
 

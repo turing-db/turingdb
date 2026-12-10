@@ -22,6 +22,7 @@
 #include "DBDialectInterpreter.h"
 #include "DBOps.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "LocalMemory.h"
 #include "NLDialect.h"
 #include "NLOutputSink.h"
@@ -399,7 +400,7 @@ protected:
     }
 
     void runQuery(std::string_view query, NLOutputSink* sink) {
-        mlir::MLIRContext context;
+        IRContext context;
         mlir::OwningOpRef<mlir::ModuleOp> module;
         generateProgram(query, context, module);
 
@@ -918,7 +919,7 @@ TEST_F(DistinctTest, ordersDistinctSourcesThenLimitsAcrossACrossProduct) {
 // result - which is what makes the sort order the distinct rows rather than the raw
 // ones. The reverse order would sort every duplicate and dedup the sorted rows.
 TEST_F(DistinctTest, dedupsBeforeSorting) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (a)-->(b) RETURN DISTINCT b ORDER BY b", context, module);
 
@@ -949,7 +950,7 @@ TEST_F(DistinctTest, dedupsBeforeSorting) {
 // are one row repeated, so a db.remove_duplicates would be keyed on columns that never
 // vary. It is a db.limit of one row instead, which is what keeps the first row.
 TEST_F(DistinctTest, capsAConstantProjectionInsteadOfDedupingIt) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN DISTINCT 5", context, module);
 

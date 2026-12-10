@@ -15,6 +15,7 @@
 #include "DBDialect.h"
 #include "DBLowering.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageAttributes.h"
 #include "StorageDialect.h"
@@ -127,7 +128,7 @@ protected:
         CypherAnalyzer analyzer(&ast, view, &_parameters);
         analyzer.analyze();
 
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();

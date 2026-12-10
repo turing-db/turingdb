@@ -13,6 +13,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "IRConstantColumn.h"
+#include "IRContext.h"
 #include "IRRaiseEffect.h"
 #include "StorageDialect.h"
 
@@ -61,7 +62,7 @@ func.func @main(%integer: !integers) {
         return main.getBody().front().getTerminator()->getPrevNode();
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
     mlir::OwningOpRef<mlir::ModuleOp> _module;
 };
 

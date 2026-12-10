@@ -10,6 +10,7 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
 
+#include "IRContext.h"
 #include "metadata/GraphMetadata.h"
 #include "metadata/LabelSetHandle.h"
 #include "versioning/CommitJournal.h"
@@ -46,7 +47,7 @@ protected:
     // write context. The CommitWriteBuffer accumulates pending nodes/edges so
     // the caller can inspect them without committing.
     void runCreateProgram(const char* programText) {
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();

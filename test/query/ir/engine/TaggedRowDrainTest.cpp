@@ -12,6 +12,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "SimpleGraph.h"
 #include "reader/GraphReader.h"
 #include "versioning/Transaction.h"
@@ -78,7 +79,7 @@ protected:
         replaceAll(program, "%ODD_TAG%", oddTag);
         replaceAll(program, "%EVEN_TAG%", evenTag);
 
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::nl::NL>();

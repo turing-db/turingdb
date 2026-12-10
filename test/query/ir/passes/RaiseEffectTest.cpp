@@ -12,6 +12,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "IRRaiseEffect.h"
 #include "StorageDialect.h"
 
@@ -68,7 +69,7 @@ func.func @main(%bool: !bools, %string: !strings, %cell: !cells, %integer: !inte
         return _unread && db::hasNoEffectButRaising(_unread);
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
     mlir::OwningOpRef<mlir::ModuleOp> _module;
     mlir::Operation* _unread {nullptr};
 };

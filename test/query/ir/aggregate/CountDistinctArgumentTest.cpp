@@ -21,6 +21,7 @@
 #include "DBDialectInterpreter.h"
 #include "DBOps.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "LocalMemory.h"
 #include "NLDialect.h"
 #include "NLOutputSink.h"
@@ -389,7 +390,7 @@ protected:
     }
 
     void runQuery(std::string_view query, NLOutputSink* sink) {
-        mlir::MLIRContext context;
+        IRContext context;
         mlir::OwningOpRef<mlir::ModuleOp> module;
         generateProgram(query, context, module);
 
@@ -501,7 +502,7 @@ protected:
     // The db dialect program of a query, so a test can assert on the op the frontend
     // generated rather than only on the rows it produces
     std::string generatedProgram(std::string_view query) {
-        mlir::MLIRContext context;
+        IRContext context;
         mlir::OwningOpRef<mlir::ModuleOp> module;
         generateProgram(query, context, module);
 

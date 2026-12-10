@@ -13,6 +13,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "JobSystem.h"
 #include "columns/ColumnConst.h"
 #include "columns/ColumnIDs.h"
@@ -1389,7 +1390,7 @@ protected:
                     const GraphView& view,
                     size_t chunkSize,
                     NLOutputSink& sink) {
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::nl::NL>();
@@ -1405,7 +1406,7 @@ protected:
 
     // Parses a program that MLIR accepts but the translator must reject
     void expectTranslationFailure(const char* programText) {
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::nl::NL>();

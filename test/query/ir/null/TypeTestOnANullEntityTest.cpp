@@ -13,6 +13,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 
@@ -295,7 +296,7 @@ protected:
         ASSERT_TRUE(mlir::succeeded(mlir::verify(*module)));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(TypeTestFlagThroughLabelFusionTest, stackedFiltersKeepTheFlag) {

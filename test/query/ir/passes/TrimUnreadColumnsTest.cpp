@@ -13,6 +13,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 #include "StorageEnums.h"
 
@@ -42,7 +43,7 @@ protected:
         return mlir::succeeded(passManager.run(module));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // MATCH (a)-->(b)-->(c) RETURN c

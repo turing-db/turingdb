@@ -19,6 +19,7 @@
 #include "DBDialectInterpreter.h"
 #include "DBLowering.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "LocalMemory.h"
 #include "NLDialect.h"
 #include "NLOps.h"
@@ -156,7 +157,7 @@ protected:
         CypherAnalyzer analyzer(&ast, view);
         analyzer.analyze();
 
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();
@@ -271,7 +272,7 @@ TEST_F(OptionalMatchCutTest, limitsBeyondTheRowsEmitsThemAll) {
 // stops taking steps once the cut is spent rather than walking every remaining node and
 // re-running the pattern for each
 TEST_F(OptionalMatchCutTest, boundsTheScanDrivingTheJoin) {
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -290,7 +291,7 @@ TEST_F(OptionalMatchCutTest, boundsTheScanDrivingTheJoin) {
 // A sort between the cut and the join is a pipeline breaker of the whole relation, so the
 // scan must still see every row: the budget stops at the sort's emit loop
 TEST_F(OptionalMatchCutTest, leavesTheScanUnboundedUnderASort) {
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -342,7 +343,7 @@ TEST_F(OptionalMatchCutTest, limitsTheRowsTheJoinReads) {
 }
 
 TEST_F(OptionalMatchCutTest, boundsTheLoopsOfThePattern) {
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -356,7 +357,7 @@ TEST_F(OptionalMatchCutTest, boundsTheLoopsOfThePattern) {
 }
 
 TEST_F(OptionalMatchCutTest, boundsTheLoopsOfChainedPatterns) {
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -372,7 +373,7 @@ TEST_F(OptionalMatchCutTest, boundsTheLoopsOfChainedPatterns) {
 // A matched row the filter drops never reaches the cut, so the pattern has to be walked
 // whole to find the rows it missed
 TEST_F(OptionalMatchCutTest, leavesThePatternUnboundedUnderAFilter) {
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -390,7 +391,7 @@ TEST_F(OptionalMatchCutTest, leavesThePatternUnboundedUnderAFilter) {
 }
 
 TEST_F(OptionalMatchCutTest, leavesThePatternUnboundedUnderAMatch) {
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();

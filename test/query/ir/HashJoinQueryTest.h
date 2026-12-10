@@ -11,6 +11,7 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/OwningOpRef.h"
 
+#include "IRContext.h"
 #include "ProcedureManager.h"
 
 #include "DBPasses.h"
@@ -56,7 +57,7 @@ protected:
 
     std::unique_ptr<db::Graph> _graph;
     db::ProcedureManager _procedures;
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 
     void generate(std::string_view query,
                   const db::GraphView& view,

@@ -11,6 +11,7 @@
 #include "mlir/IR/OwningOpRef.h"
 #include "mlir/Parser/Parser.h"
 
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 
@@ -182,7 +183,7 @@ protected:
         return verifies(substituted(valued, "$R", accumulator));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(CellReadVerifierTest, toAnyReadsACellChunk) {

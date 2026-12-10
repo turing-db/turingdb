@@ -13,6 +13,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 #include "StorageTypes.h"
 
@@ -70,7 +71,7 @@ protected:
         EXPECT_EQ(countOps<mlir::db::ScanNodes>(module) + countOps<mlir::db::ScanNodesByLabel>(module), 1u);
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // MATCH (n) WHERE n.age = 32 RETURN n

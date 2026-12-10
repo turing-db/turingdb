@@ -11,6 +11,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "DBDialect.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 
@@ -46,7 +47,7 @@ protected:
         return static_cast<bool>(module);
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(ComputedColumnTypeVerifierTest, acceptsTheColumnItsOperandsGive) {

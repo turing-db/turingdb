@@ -11,6 +11,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "NLOps.h"
 #include "StorageDialect.h"
@@ -33,7 +34,7 @@ protected:
         return static_cast<bool>(mlir::parseSourceString<mlir::ModuleOp>(std::string(program), mlir::ParserConfig(&_context)));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 constexpr std::string_view DB_NULL_TESTS = R"mlir(

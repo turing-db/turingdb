@@ -18,6 +18,7 @@
 
 #include "DBDialect.h"
 #include "DBLowering.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 
@@ -87,7 +88,7 @@ protected:
         printFunction(lowering.lower(dbFunction, *target), text);
     }
 
-    mlir::MLIRContext _context;
+    IRContext _context;
     mlir::OwningOpRef<mlir::ModuleOp> _dbModule;
     mlir::OwningOpRef<mlir::ModuleOp> _nlModule;
 };

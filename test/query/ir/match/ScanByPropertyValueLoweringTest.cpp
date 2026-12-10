@@ -12,6 +12,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "JobSystem.h"
 #include "columns/ColumnIDs.h"
 #include "iterators/ChunkConfig.h"
@@ -116,7 +117,7 @@ protected:
         const GraphReader reader = transaction.readGraph();
         const GraphView view = reader.getView();
 
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();

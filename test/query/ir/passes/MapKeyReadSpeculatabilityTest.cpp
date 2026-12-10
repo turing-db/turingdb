@@ -12,6 +12,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 using mlir::Speculation::NotSpeculatable;
@@ -65,7 +66,7 @@ func.func @main(%string: !strings, %cell: !cells, %unresolved: !unresolved, %map
         return mlir::cast<mlir::ConditionallySpeculatable>(keyRead).getSpeculatability();
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(MapKeyReadSpeculatabilityTest, readsAColumnOfMapsNodesOrEdges) {

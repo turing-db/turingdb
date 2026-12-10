@@ -7,6 +7,7 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Verifier.h"
 
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "NLOps.h"
 #include "NLTypes.h"
@@ -56,7 +57,7 @@ protected:
         return mlir::succeeded(mlir::verify(function));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(NLMakeMapKeysTest, verifierAcceptsDistinctKeys) {

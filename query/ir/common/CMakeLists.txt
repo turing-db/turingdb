@@ -3,6 +3,7 @@ set(ir_common_sources
     IRModuleInspector.cpp
     ExplainReport.cpp
     IRConstantColumn.cpp
+    IRContext.cpp
     IRRaiseEffect.cpp
     IRRange.cpp
     IRRowAlignment.cpp

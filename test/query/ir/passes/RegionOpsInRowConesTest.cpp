@@ -15,6 +15,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 #include "IRTestOps.h"
@@ -42,7 +43,7 @@ protected:
         return mlir::succeeded(passManager.run(module)) && mlir::succeeded(mlir::verify(module));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
     mlir::db::DBPassContext _passContext;
 };
 

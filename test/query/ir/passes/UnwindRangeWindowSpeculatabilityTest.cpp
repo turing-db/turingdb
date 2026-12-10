@@ -12,6 +12,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 using mlir::Speculation::NotSpeculatable;
@@ -54,7 +55,7 @@ func.func @main(%cell: !cells, %integer: !i64s) {
         return mlir::cast<mlir::ConditionallySpeculatable>(tested).getSpeculatability();
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(UnwindRangeWindowSpeculatabilityTest, countsOutAWindowOfIntegerBounds) {

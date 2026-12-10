@@ -13,6 +13,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "QueryInterpreterV3.h"
 #include "QueryStatus.h"
 #include "StorageDialect.h"
@@ -186,7 +187,7 @@ TEST_F(ContainerIndexCodegenTest, seedsAPatternOffTheReadElement) {
 // The read raises on a row whose index is neither a position nor a key, so an unread one is
 // still run
 TEST(ContainerIndexEffectTest, isKeptThoughNothingReadsIt) {
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();

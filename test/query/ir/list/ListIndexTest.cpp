@@ -24,6 +24,7 @@
 #include "DBDialectInterpreter.h"
 #include "DBLowering.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "LocalMemory.h"
 #include "NLDialect.h"
 #include "NLOps.h"
@@ -254,7 +255,7 @@ protected:
         const FrozenCommitTx transaction = _graph->openTransaction();
         const GraphView view = transaction.viewGraph();
 
-        mlir::MLIRContext context;
+        IRContext context;
         mlir::OwningOpRef<mlir::ModuleOp> module;
         generateProgram(query, view, procedures, context, module);
 
@@ -315,7 +316,7 @@ protected:
         const FrozenCommitTx transaction = _graph->openTransaction();
         const GraphView view = transaction.viewGraph();
 
-        mlir::MLIRContext context;
+        IRContext context;
         mlir::OwningOpRef<mlir::ModuleOp> module;
         generateProgram(query, view, procedures, context, module);
 

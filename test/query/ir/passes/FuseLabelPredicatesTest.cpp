@@ -16,6 +16,7 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "columns/ColumnIDs.h"
 #include "iterators/ChunkConfig.h"
 #include "reader/GraphReader.h"
@@ -489,7 +490,7 @@ protected:
         EXPECT_EQ(afterRows, beforeRows);
     }
 
-    mlir::MLIRContext _context;
+    IRContext _context;
 };
 
 TEST_F(FuseLabelPredicatesTest, foldsAnOrIntoTwoAlternatives) {

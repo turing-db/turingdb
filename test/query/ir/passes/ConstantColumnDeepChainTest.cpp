@@ -12,6 +12,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "IRConstantColumn.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 class ConstantColumnDeepChainTest : public ::testing::Test {
@@ -57,7 +58,7 @@ protected:
         return filter.getMask();
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(ConstantColumnDeepChainTest, classifiesALongDisjunctionOverConstants) {

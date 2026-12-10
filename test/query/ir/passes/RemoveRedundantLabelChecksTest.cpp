@@ -13,6 +13,7 @@
 #include "mlir/Pass/PassManager.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "columns/ColumnIDs.h"
 #include "iterators/ChunkConfig.h"
 #include "reader/GraphReader.h"
@@ -249,7 +250,7 @@ protected:
         sink.sortedPairs(pairs);
     }
 
-    mlir::MLIRContext _context;
+    IRContext _context;
     std::unique_ptr<Graph> _graph;
 };
 

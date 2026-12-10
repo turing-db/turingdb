@@ -24,6 +24,7 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/OwningOpRef.h"
 
+#include "IRContext.h"
 #include "TuringTestEnv.h"
 #include "SimpleGraph.h"
 #include "SystemManager.h"
@@ -140,7 +141,7 @@ int fuzzOne(const char* data, size_t size) {
         return 0;
     }
 
-    mlir::MLIRContext context;
+    db::IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();

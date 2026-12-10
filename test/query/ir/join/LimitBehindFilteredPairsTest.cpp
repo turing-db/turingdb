@@ -14,6 +14,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "JobSystem.h"
 #include "columns/ColumnIDs.h"
 #include "metadata/PropertyType.h"
@@ -215,7 +216,7 @@ protected:
     }
 
     void runLoweredProgram(const char* programText, const GraphView& view, NLOutputSink& sink, size_t chunkSize) {
-        mlir::MLIRContext context;
+        IRContext context;
         loadDialects(context);
 
         mlir::OwningOpRef<mlir::ModuleOp> nlModule;

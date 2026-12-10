@@ -9,6 +9,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "DBDialect.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 
@@ -71,7 +72,7 @@ protected:
         EXPECT_TRUE(parse(printed.c_str())) << printed;
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(CollectSubqueryYieldFormatTest, roundTripsATaggedYield) {

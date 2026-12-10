@@ -14,6 +14,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 #include "IRTestOps.h"
@@ -65,7 +66,7 @@ protected:
         return mlir::cast<mlir::db::CaseYield>(region.front().getTerminator());
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // MATCH (n) RETURN CASE WHEN n.isFrench THEN 1 WHEN n:Founder THEN 2 ELSE n:Exotic END

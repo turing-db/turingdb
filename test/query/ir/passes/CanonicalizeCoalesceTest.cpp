@@ -11,6 +11,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 #include "IRTestOps.h"
@@ -54,7 +55,7 @@ protected:
         return yield.getValue().getDefiningOp();
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // MATCH (n) RETURN coalesce(null, n.age, null, n.dob, null)

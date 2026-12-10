@@ -13,6 +13,7 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "JobSystem.h"
 #include "metadata/LabelSet.h"
 #include "metadata/PropertyType.h"
@@ -137,7 +138,7 @@ protected:
         CypherAnalyzer analyzer(&ast, view);
         analyzer.analyze();
 
-        mlir::MLIRContext mlirContext;
+        IRContext mlirContext;
         mlirContext.getOrLoadDialect<mlir::func::FuncDialect>();
         mlirContext.getOrLoadDialect<mlir::storage::Storage>();
         mlirContext.getOrLoadDialect<mlir::db::DB>();

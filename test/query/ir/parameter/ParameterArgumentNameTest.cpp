@@ -7,6 +7,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "DBDialect.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 namespace {
@@ -27,7 +28,7 @@ protected:
         return static_cast<bool>(module);
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 constexpr const char* twoNamedArguments = R"mlir(

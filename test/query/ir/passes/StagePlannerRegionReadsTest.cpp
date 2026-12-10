@@ -12,6 +12,7 @@
 #include "DBOps.h"
 #include "DBStagePlanner.h"
 #include "DBWrittenOrder.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 #include "IRTestOps.h"
@@ -56,7 +57,7 @@ protected:
         return planner.plan(filters.front(), selectivityOf, stages);
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // MATCH (s)-->(t) WHERE s.age > 10 AND any(y IN [1, 3] WHERE y < t.age) RETURN s, with the

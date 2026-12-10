@@ -11,6 +11,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 namespace {
@@ -92,7 +93,7 @@ protected:
         EXPECT_TRUE(verifies(op, value, diagnostics)) << diagnostics;
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(RegionReadFromAboveTest, acceptsACarriedColumnAndAConstant) {

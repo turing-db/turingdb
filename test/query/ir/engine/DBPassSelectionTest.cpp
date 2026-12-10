@@ -11,6 +11,7 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "SimpleGraph.h"
 #include "reader/GraphReader.h"
 #include "versioning/Transaction.h"
@@ -90,7 +91,7 @@ protected:
         }
     }
 
-    mlir::MLIRContext _mlirContext;
+    IRContext _mlirContext;
     std::unique_ptr<DBPassPipeline> _passPipeline;
     std::unique_ptr<Graph> _graph;
     std::vector<std::string_view> _passNames;

@@ -9,6 +9,7 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include "DBDialect.h"
+#include "IRContext.h"
 #include "StorageAttributes.h"
 #include "StorageDialect.h"
 #include "StorageTypes.h"
@@ -46,7 +47,7 @@ protected:
         return printed;
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 constexpr const char* PARAMETER_TEXT = "#storage.parameter<\"label\"> : !storage.label_id";

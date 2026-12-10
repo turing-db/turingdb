@@ -13,6 +13,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "IRConstantColumn.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 using mlir::Speculation::NotSpeculatable;
@@ -72,7 +73,7 @@ func.func @main(%cell: !cells, %unresolved: !unresolved) {
         return tested && db::yieldsConstantColumn(tested->getResult(0));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
     mlir::OwningOpRef<mlir::ModuleOp> _module;
 };
 

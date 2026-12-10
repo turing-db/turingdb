@@ -20,6 +20,7 @@
 #include "DBDialect.h"
 #include "DBDialectInterpreter.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "LocalMemory.h"
 #include "NLDialect.h"
 #include "NLOutputSink.h"
@@ -211,7 +212,7 @@ protected:
     }
 
     void runQueryOn(Graph* graph, std::string_view query, NLOutputSink* sink, size_t chunkSize) {
-        mlir::MLIRContext context;
+        IRContext context;
         mlir::OwningOpRef<mlir::ModuleOp> module;
 
         {

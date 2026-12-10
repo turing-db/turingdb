@@ -10,6 +10,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "DBDialect.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 namespace {
@@ -46,7 +47,7 @@ module {
         return static_cast<bool>(mlir::parseSourceString<mlir::ModuleOp>(text, mlir::ParserConfig(&_context)));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 }

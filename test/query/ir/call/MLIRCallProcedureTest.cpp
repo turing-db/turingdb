@@ -15,6 +15,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "JobSystem.h"
 #include "Procedure.h"
 #include "ProcedureContext.h"
@@ -1497,7 +1498,7 @@ protected:
                            const GraphView& view,
                            NLOutputSink& sink,
                            size_t chunkSize = ChunkConfig::CHUNK_SIZE) {
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();
@@ -1551,7 +1552,7 @@ protected:
         CypherAnalyzer analyzer(&ast, view);
         analyzer.analyze();
 
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();
@@ -1629,7 +1630,7 @@ protected:
     // errors lowering raises. Takes the whole module by value, as the runner does, so
     // the MLIR context outlives the lowering.
     void lowerProgram(const char* programText, const GraphView& view) {
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();
@@ -2325,7 +2326,7 @@ TEST_F(MLIRCallProcedureTest, rejectsArgumentCountMismatch) {
 }
 
 TEST_F(MLIRCallProcedureTest, dbCallProcedureRoundTrips) {
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -2359,7 +2360,7 @@ func.func @main() {
 }
 )mlir";
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::nl::NL>();
@@ -2497,7 +2498,7 @@ TEST_F(MLIRCallProcedureTest, cypherCallWithConstantArgumentsGeneratesACrossProd
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateDbModule("MATCH (n) CALL test.constantArg(3) YIELD v RETURN v",
                      reader.getView(),
@@ -2531,7 +2532,7 @@ TEST_F(MLIRCallProcedureTest, cypherCallReadingAMatchedColumnGeneratesACarrySet)
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateDbModule("MATCH (n) CALL test.nodeScore(n) YIELD score RETURN n, score",
                      reader.getView(),
@@ -2562,7 +2563,7 @@ TEST_F(MLIRCallProcedureTest, cypherCallMixingConstantAndMatchedArgumentsGenerat
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateDbModule("MATCH (n) CALL gnn.neighbourhoodSample(n, 2, 42) YIELD tgt RETURN n, tgt",
                      reader.getView(),

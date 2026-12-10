@@ -11,6 +11,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 #include "IRTestOps.h"
@@ -38,7 +39,7 @@ protected:
         return mlir::succeeded(passManager.run(module));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // MATCH p = (n:Person)-[*1..2]->(m) WHERE none(x IN relationships(p) WHERE x.duration = 200) RETURN m

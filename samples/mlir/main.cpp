@@ -15,6 +15,7 @@
 #include "mlir/IR/BuiltinTypes.h"
 
 #include "DBOps.h"
+#include "IRContext.h"
 #include "NLOps.h"
 #include "NLInterpreter.h"
 #include "DBDialectInterpreter.h"
@@ -884,7 +885,7 @@ int main(int argc, char** argv) {
     }
 
     try {
-        mlir::MLIRContext ctxt;
+        IRContext ctxt;
         ctxt.loadDialect<mlir::db::DB>();
         ctxt.loadDialect<mlir::nl::NL>();
         ctxt.loadDialect<mlir::storage::Storage>();

@@ -10,6 +10,7 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Pass/Pass.h"
 
+#include "IRContext.h"
 #include "PlannerObserver.h"
 
 #include "DBPassPipeline.h"
@@ -77,7 +78,7 @@ protected:
         return mlir::cast<mlir::func::FuncOp>(body->front());
     }
 
-    mlir::MLIRContext _mlirContext;
+    IRContext _mlirContext;
     mlir::OwningOpRef<mlir::ModuleOp> _module;
     EndRecordingPlannerObserver _observer;
     mlir::db::DBPassContext _passContext;

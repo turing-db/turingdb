@@ -13,6 +13,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "IRConstantColumn.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 using mlir::Speculation::NotSpeculatable;
@@ -62,7 +63,7 @@ func.func @main(%integer: !i64s, %count: !u64s, %real: !reals, %duration: !durat
         return mlir::cast<mlir::ConditionallySpeculatable>(tested).getSpeculatability();
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
     mlir::OwningOpRef<mlir::ModuleOp> _module;
 };
 

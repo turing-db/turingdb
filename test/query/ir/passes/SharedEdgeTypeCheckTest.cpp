@@ -14,6 +14,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 
@@ -82,7 +83,7 @@ protected:
         expectEdgeTypes(scans.front().getEdgeTypes(), edgeTypes);
     }
 
-    mlir::MLIRContext _context;
+    IRContext _context;
 };
 
 TEST_F(SharedEdgeTypeCheckTest, aMaskReadTwiceKeepsItsCheckAndItsScansTypes) {

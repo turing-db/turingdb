@@ -14,6 +14,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "JobSystem.h"
 #include "columns/ColumnConst.h"
 #include "columns/ColumnIDs.h"
@@ -2316,7 +2317,7 @@ protected:
                            const GraphView& view,
                            NLOutputSink& sink,
                            size_t chunkSize = ChunkConfig::CHUNK_SIZE) {
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();
@@ -2446,7 +2447,7 @@ TEST_F(DBLoweringTest, lowersSetNodeProperty) {
     const GraphReader reader = transaction.readGraph();
     const GraphView& view = reader.getView();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -2482,7 +2483,7 @@ TEST_F(DBLoweringTest, lowersDeleteNode) {
     const GraphReader reader = transaction.readGraph();
     const GraphView& view = reader.getView();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -3792,7 +3793,7 @@ TEST_F(DBLoweringTest, lowersCrossProductToNestedLoops) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4012,7 +4013,7 @@ TEST_F(DBLoweringTest, lowersLimitToHandleUpdateAndLoopOperands) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4093,7 +4094,7 @@ TEST_F(DBLoweringTest, boundsTheDrivingLoopOfACutOverConstants) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4153,7 +4154,7 @@ TEST_F(DBLoweringTest, hoistsAConstListAboveTheDrivingLoop) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4214,7 +4215,7 @@ TEST_F(DBLoweringTest, keepsTheErasedElementTypeOfAConstList) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4253,7 +4254,7 @@ TEST_F(DBLoweringTest, leavesTheDrivingLoopUnboundedPastAReduction) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4302,7 +4303,7 @@ TEST_F(DBLoweringTest, lowersChainedLimitToProducerLoopOnly) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4382,7 +4383,7 @@ TEST_F(DBLoweringTest, lowersTwoLimitsToTwoHandles) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4655,7 +4656,7 @@ TEST_F(DBLoweringTest, lowersTerminalSkipToFoldedOutput) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4778,7 +4779,7 @@ TEST_F(DBLoweringTest, skipThenLimitFoldsLimitButKeepsSkipCopy) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -4865,7 +4866,7 @@ TEST_F(DBLoweringTest, lowersChainedSkipWithConsumerEdgeLoop) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -5048,7 +5049,7 @@ TEST_F(DBLoweringTest, lowersSortToBufferCollectAndEmitLoop) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -5232,7 +5233,7 @@ TEST_F(DBLoweringTest, lowersTopKToBoundedSortBufferWithoutLimitOps) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -5350,7 +5351,7 @@ TEST_F(DBLoweringTest, lowersSortSkipLimitToALimitOnTheEmitLoopOnly) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -5522,7 +5523,7 @@ TEST_F(DBLoweringTest, lowersRemoveDuplicatesLimitToStreamingFilter) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -5640,7 +5641,7 @@ TEST_F(DBLoweringTest, lowersCountToPipelineBreaker) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -5752,7 +5753,7 @@ TEST_F(DBLoweringTest, lowersAggregateToPipelineBreaker) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -5817,7 +5818,7 @@ TEST_F(DBLoweringTest, lowersCountLimitWithoutBoundingTheCountingLoop) {
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphReader reader = transaction.readGraph();
 
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();
@@ -5880,7 +5881,7 @@ TEST_F(DBLoweringTest, lowersAggregateLimitWithoutBoundingTheFoldingLoop) {
     // Every value reduction is its own db op, so each is checked: a limit over any of
     // them must leave the folding loop unbounded.
     for (const char* const op : {"sum", "min", "max", "avg"}) {
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();

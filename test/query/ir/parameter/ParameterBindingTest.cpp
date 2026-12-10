@@ -12,6 +12,7 @@
 #include "CompilerException.h"
 #include "DBDialect.h"
 #include "DBDialectInterpreter.h"
+#include "IRContext.h"
 #include "LocalMemory.h"
 #include "NLDialect.h"
 #include "ParameterMap.h"
@@ -45,7 +46,7 @@ void ParameterBindingTest::terminate() {
 }
 
 void ParameterBindingTest::execute(const char* programText, const ParameterMap* parameters, StringRowSink& sink) {
-    mlir::MLIRContext context;
+    IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
     context.getOrLoadDialect<mlir::db::DB>();

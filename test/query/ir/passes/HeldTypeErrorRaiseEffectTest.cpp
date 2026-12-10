@@ -12,6 +12,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 using mlir::Speculation::NotSpeculatable;
@@ -69,7 +70,7 @@ func.func @main(%string: !strings, %cell: !cells, %integer: !integers, %real: !r
         EXPECT_EQ(mlir::cast<mlir::ConditionallySpeculatable>(unread).getSpeculatability(), Speculatable) << op;
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
     mlir::OwningOpRef<mlir::ModuleOp> _module;
 };
 

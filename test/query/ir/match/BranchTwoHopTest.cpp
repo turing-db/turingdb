@@ -10,6 +10,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "columns/ColumnIDs.h"
 #include "iterators/ChunkConfig.h"
 #include "reader/GraphReader.h"
@@ -82,7 +83,7 @@ func.func @main() {
 class BranchTwoHopTest : public TuringTest {
 protected:
     void runProgram(const char* programText, const GraphView& view, NLOutputSink& sink) {
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::nl::NL>();

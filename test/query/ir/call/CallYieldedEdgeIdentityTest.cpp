@@ -10,6 +10,7 @@
 #include "mlir/IR/MLIRContext.h"
 
 #include "Graph.h"
+#include "IRContext.h"
 #include "ProcedureContext.h"
 #include "ProcedureManager.h"
 #include "columns/ColumnVector.h"
@@ -100,7 +101,7 @@ protected:
         CypherAnalyzer analyzer(&ast, view);
         analyzer.analyze();
 
-        mlir::MLIRContext context;
+        IRContext context;
         context.getOrLoadDialect<mlir::func::FuncDialect>();
         context.getOrLoadDialect<mlir::storage::Storage>();
         context.getOrLoadDialect<mlir::db::DB>();

@@ -12,6 +12,7 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
 
+#include "IRContext.h"
 #include "IRTestRows.h"
 #include "NLDialect.h"
 #include "NLExecutor.h"
@@ -114,7 +115,7 @@ protected:
         interpreter.run();
     }
 
-    mlir::MLIRContext _context;
+    IRContext _context;
     std::unique_ptr<Graph> _graph;
 };
 

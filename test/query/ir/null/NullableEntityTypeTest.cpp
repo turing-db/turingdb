@@ -6,6 +6,7 @@
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/MLIRContext.h"
 
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 // A node or an edge column holds its own null as an invalid ID, a path column as the path
@@ -25,7 +26,7 @@ protected:
         return static_cast<bool>(mlir::parseType(typeText, &_context));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(NullableEntityTypeTest, rejectsANullableNode) {

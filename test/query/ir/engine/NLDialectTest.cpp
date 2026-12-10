@@ -8,6 +8,7 @@
 #include "mlir/IR/Verifier.h"
 #include "mlir/Parser/Parser.h"
 
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "NLOps.h"
 #include "NLTypes.h"
@@ -47,7 +48,7 @@ protected:
         return static_cast<bool>(module);
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // The columns an nl.collect_update carries are the buffer's grouping keys, then at least

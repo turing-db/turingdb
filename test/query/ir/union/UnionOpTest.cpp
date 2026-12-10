@@ -11,6 +11,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 namespace {
@@ -71,7 +72,7 @@ protected:
         return mlir::parseSourceString<mlir::ModuleOp>(programText, mlir::ParserConfig(&_context));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(UnionOpTest, parsesTwoBranches) {

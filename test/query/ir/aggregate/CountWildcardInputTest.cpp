@@ -13,6 +13,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "StorageDialect.h"
 
@@ -92,7 +93,7 @@ protected:
     Graph* _graph {nullptr};
 
     std::unique_ptr<CypherAST> _ast;
-    mlir::MLIRContext _context;
+    IRContext _context;
     mlir::OwningOpRef<mlir::ModuleOp> _module;
     std::unique_ptr<DBProgramGenerator> _generator;
 };

@@ -11,6 +11,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "NLOps.h"
 #include "StorageDialect.h"
@@ -63,7 +64,7 @@ func.func @main(%a: !node, %b: !node, %k: !node, %x: !edge, %pe: !walk) {
         return static_cast<bool>(mlir::parseSourceString<mlir::ModuleOp>(program, mlir::ParserConfig(&_context)));
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 constexpr std::string_view OPENS_ON_A_NODE_AND_HOPS = "(%a, %x, %b) : (!node, !edge, !node) -> !path";

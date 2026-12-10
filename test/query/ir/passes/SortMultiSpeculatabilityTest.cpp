@@ -12,6 +12,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 using mlir::Speculation::NotSpeculatable;
@@ -61,7 +62,7 @@ func.func @main(%integer: !integers, %cell: !cells, %names: !fields, %map: !db.c
         return mlir::cast<mlir::ConditionallySpeculatable>(sort).getSpeculatability();
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(SortMultiSpeculatabilityTest, sortsALiteralListOfMapsOnLiteralFields) {

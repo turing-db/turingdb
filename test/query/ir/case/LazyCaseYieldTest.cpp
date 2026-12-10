@@ -11,6 +11,7 @@
 
 #include "DBDialect.h"
 #include "DBOps.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 
 namespace {
@@ -68,7 +69,7 @@ protected:
         return static_cast<bool>(module);
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(LazyCaseYieldTest, acceptsAYieldOfAColumn) {

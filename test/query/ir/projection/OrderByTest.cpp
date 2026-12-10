@@ -21,6 +21,7 @@
 #include "DBDialectInterpreter.h"
 #include "DBOps.h"
 #include "DBProgramGenerator.h"
+#include "IRContext.h"
 #include "LocalMemory.h"
 #include "NLDialect.h"
 #include "NLOutputSink.h"
@@ -175,7 +176,7 @@ protected:
     }
 
     void runQuery(std::string_view query, NLOutputSink* sink) {
-        mlir::MLIRContext context;
+        IRContext context;
         mlir::OwningOpRef<mlir::ModuleOp> module;
         generateProgram(query, context, module);
 
@@ -279,7 +280,7 @@ TEST_F(OrderByTest, projectedAliasAsKey) {
 // The alias names the column the projection already carries, so the sort takes it rather
 // than reading the property a second time into a column of its own.
 TEST_F(OrderByTest, projectedAliasKeyIsNotDuplicated) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN n.name AS personName ORDER BY personName", context, module);
 
@@ -361,7 +362,7 @@ TEST_F(OrderByTest, orderByThenSkipLimit) {
 // column - one more property read, and one more column buffered for every row. Matching
 // by what the expression names keeps the projection the sort's only column.
 TEST_F(OrderByTest, projectedPropertyKeyIsNotDuplicated) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN n.name ORDER BY n.name", context, module);
 
@@ -403,7 +404,7 @@ TEST_F(OrderByTest, constantKeysGenerateNoSort) {
     for (const std::string& key : keys) {
         const std::string query = "MATCH (n) RETURN n ORDER BY " + key;
 
-        mlir::MLIRContext context;
+        IRContext context;
         mlir::OwningOpRef<mlir::ModuleOp> module;
         generateProgram(query, context, module);
 
@@ -426,7 +427,7 @@ TEST_F(OrderByTest, constantKeyIsDroppedFromAMultiKeySort) {
 // The same query seen in the generated program: the sort is keyed on the projection's
 // only column, once, rather than on three columns of which two never differ.
 TEST_F(OrderByTest, constantKeyIsNotGivenToTheSort) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN n.name ORDER BY 1, n.name DESC, true", context, module);
 
@@ -468,7 +469,7 @@ TEST_F(OrderByTest, constantContainerKeysGenerateNoSort) {
     for (const std::string& key : keys) {
         const std::string query = "MATCH (n) RETURN n.name ORDER BY " + key;
 
-        mlir::MLIRContext context;
+        IRContext context;
         mlir::OwningOpRef<mlir::ModuleOp> module;
         generateProgram(query, context, module);
 
@@ -482,7 +483,7 @@ TEST_F(OrderByTest, constantContainerKeysGenerateNoSort) {
 // A map holding a property reads a row through it, so it is a column of one map per row
 // and the key is kept rather than taken for a constant and dropped
 TEST_F(OrderByTest, mapKeyReadingARowIsAppended) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN n.name ORDER BY {a: n.age}", context, module);
 
@@ -503,7 +504,7 @@ TEST_F(OrderByTest, mapKeyReadingARowIsAppended) {
 // it is a column of one list per row and the key is kept rather than taken for a constant
 // and dropped. The projection returns n.name alone, so the list is the appended column
 TEST_F(OrderByTest, listKeyReadingARowIsAppended) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN n.name ORDER BY [1, n.age]", context, module);
 
@@ -523,7 +524,7 @@ TEST_F(OrderByTest, listKeyReadingARowIsAppended) {
 // The map reads a row, so the list holding it varies with it and the key is kept rather
 // than taken for a constant and dropped
 TEST_F(OrderByTest, listKeyHoldingAMapReadingARowIsAppended) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN n.name ORDER BY [{age: n.age}]", context, module);
 
@@ -541,7 +542,7 @@ TEST_F(OrderByTest, listKeyHoldingAMapReadingARowIsAppended) {
 // A call over constant arguments answers the same in every row, so it ties them all and
 // is dropped like any other constant: this is ORDER BY n.name, keyed once
 TEST_F(OrderByTest, constantCallKeyIsDropped) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN n.name ORDER BY toInteger('42'), n.name", context, module);
 
@@ -568,7 +569,7 @@ TEST_F(OrderByTest, patternPropertyMapIsUnaffected) {
 // The mirror case: a key the projection does not carry has no column to be matched to,
 // so it is appended and the sort receives one column more than the projection.
 TEST_F(OrderByTest, unprojectedKeyIsAppended) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN n ORDER BY n.name", context, module);
 
@@ -675,7 +676,7 @@ TEST_F(OrderByTest, personPairsByAgeDifference) {
 // structurally still finds the projected column, so the sort takes it and the property
 // behind it is read once.
 TEST_F(OrderByTest, projectedExpressionKeyIsNotDuplicated) {
-    mlir::MLIRContext context;
+    IRContext context;
     mlir::OwningOpRef<mlir::ModuleOp> module;
     generateProgram("MATCH (n) RETURN n.age + 42 ORDER BY n.age + 42", context, module);
 

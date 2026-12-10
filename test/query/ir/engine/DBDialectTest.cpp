@@ -14,6 +14,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "StorageDialect.h"
 #include "StorageTypes.h"
 
@@ -100,7 +101,7 @@ protected:
         EXPECT_EQ(reparsedAggregate.getDistinct(), distinct) << op;
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 // MATCH (a), (b) RETURN a, b: two disconnected scans, one column yielded per

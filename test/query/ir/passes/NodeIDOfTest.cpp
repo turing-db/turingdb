@@ -16,6 +16,7 @@
 #include "DBDialect.h"
 #include "DBOps.h"
 #include "DBPasses.h"
+#include "IRContext.h"
 #include "NLDialect.h"
 #include "NLOps.h"
 #include "StorageDialect.h"
@@ -248,7 +249,7 @@ protected:
         return mlir::dyn_cast<mlir::Value>(results.front());
     }
 
-    mlir::MLIRContext _context;
+    db::IRContext _context;
 };
 
 TEST_F(NodeIDOfTest, readsAValueOfAnyTypeAndANode) {

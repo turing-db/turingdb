@@ -13,6 +13,7 @@
 
 #include "DBDialect.h"
 #include "DBLowering.h"
+#include "IRContext.h"
 #include "IRTestRows.h"
 #include "NLDialect.h"
 #include "NLInterpreter.h"
@@ -414,7 +415,7 @@ protected:
         }
     }
 
-    mlir::MLIRContext _context;
+    IRContext _context;
     std::unique_ptr<Graph> _graph;
 };
 
