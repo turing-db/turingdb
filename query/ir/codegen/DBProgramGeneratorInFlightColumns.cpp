@@ -466,20 +466,123 @@ void DBProgramGenerator::alignConstantOperandsToDriver(mlir::Block::iterator fir
 
     const auto isConstant = [this](mlir::Value value) { return yieldsConstantColumn(value, _constantColumns); };
 
+    llvm::SmallVector<mlir::Operation*> translated;
+    for (mlir::Operation& op : llvm::make_range(first, last)) {
+        translated.push_back(&op);
+    }
+
     const mlir::Location loc = _opBuilder.getUnknownLoc();
     const mlir::OpBuilder::InsertionGuard insertionGuard(_opBuilder);
 
-    for (mlir::Operation& op : llvm::make_range(first, last)) {
-        const bool readsConstantsAlone = op.getNumOperands() > 0 && llvm::all_of(op.getOperands(), isConstant);
-        const bool runsPerRow = !llvm::all_of(op.getResults(), isConstant);
+    llvm::SmallVector<mlir::Value> reads;
+    for (mlir::Operation* const op : translated) {
+        const bool readsConstantsAlone = op->getNumOperands() > 0 && llvm::all_of(op->getOperands(), isConstant);
+        const bool runsPerRow = !llvm::all_of(op->getResults(), isConstant);
         if (!readsConstantsAlone || !runsPerRow) {
             continue;
         }
 
-        _opBuilder.setInsertionPoint(&op);
-        for (mlir::OpOperand& operand : op.getOpOperands()) {
+        reads.clear();
+        collectValuesRead(op, reads);
+
+        const bool computesOneValue = op->hasTrait<mlir::OpTrait::ConstantThroughOperands>()
+                                   && !op->hasTrait<mlir::OpTrait::ReadsGraph>()
+                                   && op->getNumResults() == 1
+                                   && llvm::all_of(reads, isConstant);
+        if (computesOneValue) {
+            keepForTheRows(op, driver);
+            continue;
+        }
+
+        _opBuilder.setInsertionPoint(op);
+        for (mlir::OpOperand& operand : op->getOpOperands()) {
             operand.set(_opBuilder.create<mlir::db::BroadcastConstant>(loc, operand.get(), driver).getResult());
         }
+    }
+}
+
+void DBProgramGenerator::keepForTheRows(mlir::Operation* op, mlir::Value rows) {
+    const mlir::Location loc = _opBuilder.getUnknownLoc();
+    mlir::Value computed = op->getResult(0);
+
+    _opBuilder.setInsertionPoint(op);
+    mlir::db::LazyConstant lazy = _opBuilder.create<mlir::db::LazyConstant>(loc, computed.getType(), rows);
+
+    mlir::Block* const body = &lazy.getBody().emplaceBlock();
+    op->moveBefore(body, body->end());
+
+    _opBuilder.setInsertionPointToEnd(body);
+    mlir::db::Yield yield = _opBuilder.create<mlir::db::Yield>(loc, mlir::ValueRange {computed});
+
+    const mlir::Value kept = lazy.getResult();
+    computed.replaceAllUsesExcept(kept, yield);
+
+    for (auto& [expr, column] : _part._exprMap) {
+        if (column == computed) {
+            column = kept;
+        }
+    }
+
+    // What read the computation was classified as reading a row
+    _constantColumns.clear();
+}
+
+bool DBProgramGenerator::holdsAKeptValue(mlir::Value column, llvm::DenseMap<mlir::Value, bool>& keptCones) {
+    llvm::SmallVector<std::pair<mlir::Value, bool>> worklist {{column, false}};
+    llvm::SmallVector<mlir::Value> reads;
+
+    while (!worklist.empty()) {
+        const auto [value, readsWalked] = worklist.pop_back_val();
+        mlir::Operation* const definingOp = value.getDefiningOp();
+
+        if (keptCones.contains(value)) {
+            continue;
+        } else if (!definingOp || mlir::isa<mlir::db::LazyConstant>(definingOp)) {
+            const bool kept = definingOp != nullptr;
+            keptCones[value] = kept;
+            continue;
+        }
+
+        reads.clear();
+        collectValuesRead(definingOp, reads);
+
+        if (readsWalked) {
+            const bool kept = llvm::any_of(reads, [&keptCones](mlir::Value read) { return keptCones.lookup(read); });
+            keptCones[value] = kept;
+            continue;
+        }
+
+        worklist.emplace_back(value, true);
+        for (const mlir::Value read : reads) {
+            if (!keptCones.contains(read)) {
+                worklist.emplace_back(read, false);
+            }
+        }
+    }
+
+    return keptCones.lookup(column);
+}
+
+void DBProgramGenerator::layOutKeptConstants(std::vector<const VariableDependency*>& laidOut) {
+    const mlir::Value driver = resolveRowCarryingColumn();
+    if (!driver) {
+        return;
+    }
+
+    const mlir::Location loc = _opBuilder.getUnknownLoc();
+    llvm::DenseMap<mlir::Value, bool> keptCones;
+
+    for (auto& [var, values] : _part._varMap) {
+        const mlir::Value column = values.back();
+        const bool keptForTheRows = yieldsConstantColumn(column, _constantColumns) && holdsAKeptValue(column, keptCones);
+        if (!keptForTheRows) {
+            continue;
+        }
+
+        const mlir::Value laidOutColumn = _opBuilder.create<mlir::db::BroadcastConstant>(loc, column, driver).getResult();
+        rebindProjectedColumns(column, laidOutColumn);
+        values.push_back(laidOutColumn);
+        laidOut.push_back(var);
     }
 }
 

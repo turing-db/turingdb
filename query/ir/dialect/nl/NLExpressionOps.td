@@ -392,38 +392,46 @@ def InTable : NLOp<"in_table", [Pure, RowAlignedWithFirstOperand]> {
 */
 // NOT Pure: each nl.lazy_slot is a slot of its own, so two must never be CSE'd into one,
 // and emptying it each time its block runs is a side effect, as resetting an nl.count is.
-def LazySlot : NLOp<"lazy_slot", []> {
+// ConstantResult: each value it holds stands for every row of the run.
+def LazySlot : NLOp<"lazy_slot", [ConstantResult]> {
   let summary = "Open an empty slot for the values an nl.lazy_fill computes";
   let description = [{
     Each run of the block holding it opens the slot empty, so the nl.lazy_fill naming it
-    computes again in the first step of that run a row reaches it. The result type is
-    buildable and omitted.
+    computes again in the first step of that run a row reaches it. The values are the ones
+    that fill keeps, read as constants anywhere in the block, as C++ reads a function-local
+    static anywhere past its declaration. Every op reading them runs after the fill, in its
+    loop or in a later fill. The state's type is buildable and omitted.
 
-      %slot = nl.lazy_slot
+      %slot, %list = nl.lazy_slot : !nl.chunk<!storage.list<i64>>
   }];
 
-  let results = (outs NLLazyState:$state);
-  let assemblyFormat = "attr-dict";
+  let results = (outs NLLazyStateHandle:$state, Variadic<AnyTypeOf<[NLChunk, NLMembershipTableHandle]>>:$values);
+  let assemblyFormat = "attr-dict ( `:` qualified(type($values))^ )?";
+  let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    // The one nl.lazy_fill naming the slot
+    LazyFill getFill();
+  }];
 }
 
 /**
 * LazyFill
 */
 // NOT Pure: it fills its slot, and its region may raise, so it runs exactly where it sits.
-// ConstantResult: what it hands back is one value standing for every row of the step.
-def LazyFill : NLOp<"lazy_fill", [ConstantResult]> {
+def LazyFill : NLOp<"lazy_fill", []> {
   let summary = "Compute values over constants in the first step a row reaches, and keep them";
   let description = [{
     The region computes over the one row its argument holds and yields one row of each
-    value. In the first step of a run whose rows chunk holds a row, the op runs the region
-    and keeps each row in the slot, read as the constant it is; a membership table is kept
-    as the region built it. Every later step of the run reads the kept values. A step with
-    no row runs nothing and leaves the slot empty, so the region raises only where a row
-    reaches the op, in the first step one does:
+    value the slot holds. In the first step of a run whose rows chunk holds a row, the op
+    runs the region and keeps each row in the slot, read as the constant it is; a membership
+    table is kept as the region built it. Every later step of the run reads the kept values.
+    A step with no row runs nothing and leaves the slot empty, so the region raises only
+    where a row reaches the op, in the first step one does:
 
-      %slot = nl.lazy_slot
+      %slot, %list = nl.lazy_slot : !nl.chunk<!storage.list<i64>>
       nl.for %i in %rows {
-        %list = nl.lazy_fill %slot, %i {
+        nl.lazy_fill %slot, %i : !nl.chunk<!storage.nullable<i64>> {
         ^bb0(%row):
           %from = nl.broadcast_constant %one, %row
           %to = nl.broadcast_constant %n, %row
@@ -437,16 +445,18 @@ def LazyFill : NLOp<"lazy_fill", [ConstantResult]> {
   // The slot, then a chunk of the step's rows, which says whether a row reaches the op
   let arguments = (ins NLLazyStateHandle:$state, NLChunk:$rows);
 
-  // One kept value per value the region yields
-  let results = (outs Variadic<AnyTypeOf<[NLChunk, NLMembershipTableHandle]>>:$results);
-
   // One block, whose one argument is the row it computes over, ending in an nl.lazy_yield
   let regions = (region SizedRegion<1>:$body);
 
   let assemblyFormat = [{
-    $state `,` $rows attr-dict `:` qualified(type($rows)) `->` `(` qualified(type($results)) `)` $body
+    $state `,` $rows attr-dict `:` qualified(type($rows)) $body
   }];
   let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    // The nl.lazy_slot holding what the fill keeps
+    LazySlot getSlot();
+  }];
 }
 
 /**

@@ -160,17 +160,17 @@ LogicalResult MembershipTable::verify() {
 MembershipTable InTable::getBuiltTable() {
     Value table = getTable();
 
-    if (LazyFill fill = table.getDefiningOp<LazyFill>()) {
-        Region& body = fill.getBody();
-        LazyYield yield = body.empty() || body.front().empty() ? LazyYield() : dyn_cast<LazyYield>(body.front().back());
-        const unsigned resultNumber = cast<OpResult>(table).getResultNumber();
+    if (LazySlot slot = table.getDefiningOp<LazySlot>()) {
+        LazyFill fill = slot.getFill();
+        LazyYield yield = !fill || fill.getBody().front().empty() ? LazyYield() : dyn_cast<LazyYield>(fill.getBody().front().back());
+        const size_t valueIndex = cast<OpResult>(table).getResultNumber() - 1;
 
-        const bool yieldsTheTable = yield && resultNumber < yield.getValues().size();
+        const bool yieldsTheTable = yield && valueIndex < yield.getValues().size();
         if (!yieldsTheTable) {
             return MembershipTable();
         }
 
-        table = yield.getValues()[resultNumber];
+        table = yield.getValues()[valueIndex];
     }
 
     return table.getDefiningOp<MembershipTable>();
@@ -184,6 +184,29 @@ LogicalResult InTable::verify() {
     return success();
 }
 
+LazyFill LazySlot::getFill() {
+    for (Operation* const user : getState().getUsers()) {
+        if (LazyFill fill = dyn_cast<LazyFill>(user)) {
+            return fill;
+        }
+    }
+
+    return LazyFill();
+}
+
+LogicalResult LazySlot::verify() {
+    const size_t fillCount = llvm::count_if(getState().getUsers(), [](Operation* user) { return isa<LazyFill>(user); });
+    if (fillCount > 1) {
+        return emitOpError("requires at most one nl.lazy_fill naming it");
+    }
+
+    return success();
+}
+
+LazySlot LazyFill::getSlot() {
+    return getState().getDefiningOp<LazySlot>();
+}
+
 LogicalResult LazyFill::verify() {
     Block& body = getBody().front();
 
@@ -192,11 +215,14 @@ LogicalResult LazyFill::verify() {
         return emitOpError("requires a region taking the one row it computes over");
     }
 
+    LazySlot slot = getSlot();
     LazyYield yield = body.empty() ? LazyYield() : dyn_cast<LazyYield>(body.back());
-    if (!yield) {
+    if (!slot) {
+        return emitOpError("requires the slot an nl.lazy_slot opens");
+    } else if (!yield) {
         return emitOpError("requires a region ending in an nl.lazy_yield");
-    } else if (yield.getValues().getTypes() != getResultTypes()) {
-        return emitOpError("requires one result of each type its region yields");
+    } else if (yield.getValues().getTypes() != slot.getValues().getTypes()) {
+        return emitOpError("requires its region to yield one value of each type its slot holds");
     }
 
     return success();

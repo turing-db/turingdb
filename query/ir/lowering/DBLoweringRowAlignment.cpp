@@ -20,6 +20,22 @@ using namespace db;
 namespace nl = mlir::nl;
 namespace storage = mlir::storage;
 
+namespace {
+
+// Whether @param first comes before @param second in the order the function runs its ops
+bool comesBefore(mlir::Operation* first, mlir::Operation* second) {
+    for (mlir::Operation* secondAncestor = second; secondAncestor; secondAncestor = secondAncestor->getParentOp()) {
+        mlir::Operation* const firstAncestor = secondAncestor->getBlock()->findAncestorOpInBlock(*first);
+        if (firstAncestor) {
+            return firstAncestor != secondAncestor && firstAncestor->isBeforeInBlock(secondAncestor);
+        }
+    }
+
+    return false;
+}
+
+}
+
 bool DBLowering::isConstantReadAsRows(mlir::Value chunk) {
     const auto chunkType = mlir::dyn_cast<nl::ChunkType>(chunk.getType());
     if (!chunkType) {
@@ -99,7 +115,7 @@ bool DBLowering::computesOnceOverConstants(mlir::Operation& operation) {
 
     return llvm::all_of(reads, [this](mlir::Value read) {
         const mlir::Value chunk = _valueMap.lookup(read);
-        return !chunk || yieldsConstantColumn(chunk, _constantColumns);
+        return !chunk || (yieldsConstantColumn(chunk, _constantColumns) && !isKeptValue(chunk));
     });
 }
 
@@ -142,63 +158,85 @@ void DBLowering::lowerOverReachingRows(mlir::Operation& operation) {
 
 bool DBLowering::computesLazilyOverConstants(mlir::Operation& operation) {
     const bool constantThroughOperands = operation.hasTrait<mlir::OpTrait::ConstantThroughOperands>();
-    if (!constantThroughOperands || operation.hasTrait<mlir::OpTrait::ReadsGraph>()) {
+    if (!constantThroughOperands || operation.hasTrait<mlir::OpTrait::ReadsGraph>() || !runsWithoutRaising(&operation)) {
         return false;
     }
 
-    llvm::SmallVector<mlir::Value, 4> reads;
-    collectValuesRead(&operation, reads);
-
-    llvm::SmallVector<mlir::Value, 4> chunks;
-    llvm::SmallVector<mlir::Value, 4> constants;
-    bool readsAKeptValue = false;
-
-    for (const mlir::Value read : reads) {
-        const mlir::Value chunk = _valueMap.lookup(read);
-        const mlir::Value constant = chunk ? laidOutConstant(chunk) : mlir::Value();
-        if (!constant) {
-            return false;
-        }
-
-        chunks.push_back(chunk);
-        constants.push_back(constant);
-        readsAKeptValue = readsAKeptValue || constant.getDefiningOp<nl::LazyFill>();
-    }
-
-    const bool computedOnFirstReach = readsAKeptValue || !runsWithoutRaising(&operation);
-    const mlir::Value rows = chunks.empty() ? mlir::Value() : reachingRows(chunks);
-    if (!computedOnFirstReach || !rows) {
-        return false;
-    }
-
-    mlir::Block* const rowsBlock = ownerBlock(rows);
-
-    return llvm::all_of(constants, [rowsBlock](mlir::Value constant) {
-        return enclosesBlock(ownerBlock(constant), rowsBlock);
-    });
+    return readsAKeptValueAlone(operation);
 }
 
 void DBLowering::lowerLazilyOverConstants(mlir::Operation& operation) {
     llvm::SmallVector<mlir::Value, 4> reads;
     collectValuesRead(&operation, reads);
 
-    llvm::SmallVector<mlir::Value, 4> chunks;
     llvm::SmallVector<mlir::Value, 4> constants;
     for (const mlir::Value read : reads) {
-        const mlir::Value chunk = mapValue(read);
-        chunks.push_back(chunk);
-        constants.push_back(laidOutConstant(chunk));
+        constants.push_back(mapValue(read));
     }
 
-    const mlir::Value rows = reachingRows(chunks);
+    nl::LazyFill fill = openLazyFill(constants, lastKeptFill(constants), operation.getNumResults());
+    lowerInLazyFill(operation, fill);
 
-    nl::LazyFill fill = openLazyFill(constants, rows, operation.getNumResults());
+    const mlir::Value row = fill.getBody().front().getArgument(0);
+
+    llvm::SmallVector<mlir::Value, 2> values;
+    for (const mlir::Value result : operation.getResults()) {
+        values.push_back(rowAlignedChunk(mapValue(result), row));
+    }
+
+    closeLazyFill(fill, values);
+
+    nl::LazySlot slot = fill.getSlot();
+    for (const auto [result, kept] : llvm::zip_equal(operation.getResults(), slot.getValues())) {
+        _valueMap[result] = kept;
+    }
+}
+
+bool DBLowering::readsAKeptValueAlone(mlir::Operation& operation) {
+    llvm::SmallVector<mlir::Value, 4> reads;
+    collectValuesRead(&operation, reads);
+
+    bool readsAKeptValue = false;
+    for (const mlir::Value read : reads) {
+        const mlir::Value chunk = _valueMap.lookup(read);
+        if (!chunk || !yieldsConstantColumn(chunk, _constantColumns)) {
+            return false;
+        }
+
+        readsAKeptValue = readsAKeptValue || isKeptValue(chunk);
+    }
+
+    return readsAKeptValue;
+}
+
+void DBLowering::lowerLazyConstant(mlir::db::LazyConstant lazy) {
+    llvm::SmallVector<mlir::Value, 4> reads;
+    collectValuesRead(lazy, reads);
+
+    llvm::SmallVector<mlir::Value, 4> constants;
+    for (const mlir::Value read : llvm::drop_begin(reads, lazy->getNumOperands())) {
+        constants.push_back(mapValue(read));
+    }
+
+    mlir::Block& body = lazy.getBody().front();
+    mlir::db::Yield yield = mlir::cast<mlir::db::Yield>(body.getTerminator());
+
+    const mlir::Value rows = mapValue(lazy.getRows());
+    setInsertionInto(ownerBlock(rows));
+    nl::LazyFill fill = openLazyFill(constants, rows, 1);
+    for (mlir::Operation& operation : body.without_terminator()) {
+        lowerInLazyFill(operation, fill);
+    }
+
+    const mlir::Value row = fill.getBody().front().getArgument(0);
+    closeLazyFill(fill, {rowAlignedChunk(mapValue(yield.getColumns().front()), row)});
+
+    _valueMap[lazy.getResult()] = fill.getSlot().getValues().front();
+}
+
+void DBLowering::lowerInLazyFill(mlir::Operation& operation, nl::LazyFill fill) {
     mlir::Block* const body = &fill.getBody().front();
     const mlir::Value row = body->getArgument(0);
-
-    for (size_t readIndex = 0; readIndex < reads.size(); readIndex++) {
-        _valueMap[reads[readIndex]] = constants[readIndex];
-    }
 
     mlir::Block* const previousInnermostRegionBody = _innermostRegionBody;
     const mlir::Value previousInnermostCardinality = _innermostCardinality;
@@ -209,21 +247,6 @@ void DBLowering::lowerLazilyOverConstants(mlir::Operation& operation) {
 
     _innermostRegionBody = previousInnermostRegionBody;
     _innermostCardinality = previousInnermostCardinality;
-
-    llvm::SmallVector<mlir::Value, 2> values;
-    for (const mlir::Value result : operation.getResults()) {
-        values.push_back(rowAlignedChunk(mapValue(result), row));
-    }
-
-    closeLazyFill(fill, values);
-
-    for (size_t readIndex = 0; readIndex < reads.size(); readIndex++) {
-        _valueMap[reads[readIndex]] = chunks[readIndex];
-    }
-
-    for (const auto [result, kept] : llvm::zip_equal(operation.getResults(), fill.getResults())) {
-        _valueMap[result] = rowAlignedChunk(kept, rows);
-    }
 }
 
 mlir::Value DBLowering::laidOutConstant(mlir::Value chunk) {
@@ -237,29 +260,45 @@ mlir::Value DBLowering::laidOutConstant(mlir::Value chunk) {
     return laysOutAConstant ? layout.getValue() : mlir::Value();
 }
 
-mlir::Value DBLowering::reachingRows(llvm::ArrayRef<mlir::Value> chunks) {
+bool DBLowering::isKeptValue(mlir::Value chunk) {
+    return chunk.getDefiningOp<nl::LazySlot>() != nullptr;
+}
+
+nl::LazyFill DBLowering::lastKeptFill(llvm::ArrayRef<mlir::Value> chunks) {
+    nl::LazyFill last;
     for (const mlir::Value chunk : chunks) {
-        nl::BroadcastConstant layout = chunk.getDefiningOp<nl::BroadcastConstant>();
-        if (layout && layout.getCardinality()) {
-            return layout.getCardinality();
+        nl::LazySlot slot = chunk.getDefiningOp<nl::LazySlot>();
+        nl::LazyFill fill = slot ? slot.getFill() : nl::LazyFill();
+
+        if (fill && (!last || comesBefore(last, fill))) {
+            last = fill;
         }
     }
 
-    return rowsInFlight();
+    return last;
+}
+
+nl::LazyFill DBLowering::openLazyFill(llvm::ArrayRef<mlir::Value> constants, nl::LazyFill after, size_t resultCount) {
+    _builder.setInsertionPointAfter(after);
+
+    return openLazyFill(constants, after.getRows(), resultCount);
 }
 
 nl::LazyFill DBLowering::openLazyFill(llvm::ArrayRef<mlir::Value> constants, mlir::Value rows, size_t resultCount) {
     const mlir::Location loc = _builder.getUnknownLoc();
+    mlir::MLIRContext* const context = _builder.getContext();
+
+    // The values take the types of what the region yields, which closeLazyFill knows
+    const nl::ChunkType rowType = nl::ChunkType::get(context, _builder.getIntegerType(64, false));
+    const llvm::SmallVector<mlir::Type, 2> valueTypes(resultCount, rowType);
+
+    const mlir::OpBuilder::InsertPoint fillPoint = _builder.saveInsertionPoint();
 
     _builder.setInsertionPointToStart(lazyRunBlock(constants));
-    const mlir::Value slot = _builder.create<nl::LazySlot>(loc).getState();
+    nl::LazySlot slot = _builder.create<nl::LazySlot>(loc, nl::LazyStateType::get(context), valueTypes);
 
-    setInsertionInto(ownerBlock(rows));
-
-    // The results take the types of what the region yields, which closeLazyFill knows
-    const nl::ChunkType rowType = nl::ChunkType::get(_builder.getContext(), _builder.getIntegerType(64, false));
-    const llvm::SmallVector<mlir::Type, 2> resultTypes(resultCount, rowType);
-    nl::LazyFill fill = _builder.create<nl::LazyFill>(loc, resultTypes, slot, rows);
+    _builder.restoreInsertionPoint(fillPoint);
+    nl::LazyFill fill = _builder.create<nl::LazyFill>(loc, slot.getState(), rows);
 
     mlir::Block* const body = &fill.getBody().emplaceBlock();
     body->addArgument(rowType, loc);
@@ -278,8 +317,9 @@ void DBLowering::closeLazyFill(nl::LazyFill fill, llvm::ArrayRef<mlir::Value> va
     _builder.create<nl::LazyYield>(_builder.getUnknownLoc(), values);
     eraseOp(placeholderYield);
 
-    for (auto [result, value] : llvm::zip_equal(fill.getResults(), values)) {
-        result.setType(value.getType());
+    nl::LazySlot slot = fill.getSlot();
+    for (auto [kept, value] : llvm::zip_equal(slot.getValues(), values)) {
+        kept.setType(value.getType());
     }
 }
 
@@ -287,9 +327,7 @@ mlir::Block* DBLowering::lazyRunBlock(llvm::ArrayRef<mlir::Value> constants) {
     mlir::Block* runBlock = _entryBlock;
 
     for (const mlir::Value constant : constants) {
-        nl::LazyFill fill = constant.getDefiningOp<nl::LazyFill>();
-        mlir::Block* const bindingBlock = fill ? ownerBlock(fill.getState()) : ownerBlock(constant);
-        runBlock = deeperOfBlocks(runBlock, bindingBlock);
+        runBlock = deeperOfBlocks(runBlock, ownerBlock(constant));
     }
 
     mlir::Block* const constantBlock = _constantComputationBlock ? _constantComputationBlock : _entryBlock;

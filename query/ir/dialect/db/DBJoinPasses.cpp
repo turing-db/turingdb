@@ -640,14 +640,18 @@ struct FetchNodesChain {
     Operation* _scan {nullptr};
     ArrayAttr _labels;
     llvm::SmallVector<OpResult> _links;
-    llvm::SmallVector<std::pair<BroadcastConstant, Value>> _redrivenBroadcasts;
+    llvm::SmallVector<std::pair<Operation*, Value>> _redrivenRowReaders;
 };
 
-// A db.broadcast_constant reads no value of its driver, only how many rows it holds
+// A db.broadcast_constant reads no value of its driver, and a db.lazy_constant none of the
+// rows reaching it: each reads only how many rows there are
 bool readsTheRowsAlone(OpOperand& use) {
-    BroadcastConstant broadcast = dyn_cast<BroadcastConstant>(use.getOwner());
+    Operation* const user = use.getOwner();
+    if (BroadcastConstant broadcast = dyn_cast<BroadcastConstant>(user)) {
+        return &use != &broadcast.getValueMutable();
+    }
 
-    return broadcast && &use != &broadcast.getValueMutable();
+    return isa<LazyConstant>(user);
 }
 
 // The one op reading the values of @param column, or null when there is not exactly one use
@@ -688,11 +692,11 @@ Value siblingColumnOf(Value column, Operation* reader) {
     return {};
 }
 
-// The broadcasts counting the rows of @param column, which the fetch removes, each paired
-// with the column it counts instead: one @param reader hands on beside it, else
-// @param fallback, else none when the column was the only one holding those rows. False
-// when that column is not bound ahead of a broadcast reading it.
-bool collectRedrivenBroadcasts(Value column, Operation* reader, Value fallback, FetchNodesChain& chain) {
+// The ops counting the rows of @param column, which the fetch removes, each paired with the
+// column it counts instead: one @param reader hands on beside it, else @param fallback, else
+// none when the column was the only one holding those rows. False when that column is not
+// bound ahead of an op counting it.
+bool collectRedrivenRowReaders(Value column, Operation* reader, Value fallback, FetchNodesChain& chain) {
     const Value sibling = siblingColumnOf(column, reader);
     mlir::DominanceInfo dominance;
 
@@ -701,18 +705,18 @@ bool collectRedrivenBroadcasts(Value column, Operation* reader, Value fallback, 
             continue;
         }
 
-        BroadcastConstant broadcast = cast<BroadcastConstant>(use.getOwner());
+        Operation* const rowReader = use.getOwner();
 
         Value driver;
-        if (sibling && dominance.properlyDominates(sibling, broadcast)) {
+        if (sibling && dominance.properlyDominates(sibling, rowReader)) {
             driver = sibling;
-        } else if (fallback && dominance.properlyDominates(fallback, broadcast)) {
+        } else if (fallback && dominance.properlyDominates(fallback, rowReader)) {
             driver = fallback;
         } else if (sibling || fallback) {
             return false;
         }
 
-        chain._redrivenBroadcasts.emplace_back(broadcast, driver);
+        chain._redrivenRowReaders.emplace_back(rowReader, driver);
     }
 
     return true;
@@ -779,9 +783,9 @@ bool matchFetchNodesChain(Value nodes, Value ids, FetchNodesChain& chain) {
     }
 
     chain._links.clear();
-    chain._redrivenBroadcasts.clear();
+    chain._redrivenRowReaders.clear();
 
-    if (!collectRedrivenBroadcasts(nodes, chain._filter, ids, chain)) {
+    if (!collectRedrivenRowReaders(nodes, chain._filter, ids, chain)) {
         return false;
     }
 
@@ -802,7 +806,7 @@ bool matchFetchNodesChain(Value nodes, Value ids, FetchNodesChain& chain) {
             return false;
         }
 
-        if (!collectRedrivenBroadcasts(handedOn, reader, Value(), chain)) {
+        if (!collectRedrivenRowReaders(handedOn, reader, Value(), chain)) {
             return false;
         }
 
@@ -1009,11 +1013,20 @@ void inlineTheFactorLeft(CrossProduct product, mlir::RewriterBase& rewriter) {
     rewriter.eraseOp(product);
 }
 
-void fuseFetchNodes(FetchNodesChain& chain, mlir::RewriterBase& rewriter) {
-    for (const std::pair<BroadcastConstant, Value>& redriven : chain._redrivenBroadcasts) {
-        BroadcastConstant broadcast = redriven.first;
-        const Value driver = redriven.second;
+// A lazy constant no relation drives computes its value where it stands, as codegen emits it
+// in a scope no relation drives
+void inlineLazyConstant(LazyConstant lazy, mlir::RewriterBase& rewriter) {
+    Block& body = lazy.getBody().front();
+    Operation* const yield = body.getTerminator();
+    const Value kept = yield->getOperand(0);
 
+    rewriter.eraseOp(yield);
+    rewriter.inlineBlockBefore(&body, lazy);
+    rewriter.replaceOp(lazy, kept);
+}
+
+void redriveRowReader(Operation* rowReader, Value driver, mlir::RewriterBase& rewriter) {
+    if (BroadcastConstant broadcast = dyn_cast<BroadcastConstant>(rowReader)) {
         rewriter.modifyOpInPlace(broadcast, [&broadcast, driver] {
             mlir::MutableOperandRange driverOperand = broadcast.getDriverMutable();
             if (driver) {
@@ -1022,6 +1035,19 @@ void fuseFetchNodes(FetchNodesChain& chain, mlir::RewriterBase& rewriter) {
                 driverOperand.clear();
             }
         });
+    } else if (driver) {
+        LazyConstant lazy = cast<LazyConstant>(rowReader);
+        rewriter.modifyOpInPlace(lazy, [&lazy, driver] {
+            lazy.getRowsMutable().assign(driver);
+        });
+    } else {
+        inlineLazyConstant(cast<LazyConstant>(rowReader), rewriter);
+    }
+}
+
+void fuseFetchNodes(FetchNodesChain& chain, mlir::RewriterBase& rewriter) {
+    for (const auto& [rowReader, driver] : chain._redrivenRowReaders) {
+        redriveRowReader(rowReader, driver, rewriter);
     }
 
     FilterOp filter = chain._filter;

@@ -8,6 +8,7 @@
 
 #include "NLOps.h"
 
+#include "IRConstantColumn.h"
 #include "IRException.h"
 #include "llvm/Support/Casting.h"
 
@@ -44,6 +45,31 @@ void DBLowering::lowerCrossProduct(mlir::db::CrossProduct product) {
     // where an enclosing factor roots when this product is itself a factor - the
     // three-way MATCH (a), (b), (c).
     buildLoopForSource(cross.getResult(), product.getOperation());
+
+    llvm::SmallVector<mlir::Value, 8> factorColumns(outerColumns.begin(), outerColumns.end());
+    factorColumns.append(innerColumns.begin(), innerColumns.end());
+    layOutCrossedConstants(product->getResults(), factorColumns);
+}
+
+void DBLowering::layOutCrossedConstants(mlir::ValueRange results, llvm::ArrayRef<mlir::Value> factorColumns) {
+    mlir::Value pairs;
+    for (const auto [result, factorColumn] : llvm::zip_equal(results, factorColumns)) {
+        if (!factorColumn.getDefiningOp<nl::BroadcastConstant>()) {
+            pairs = mapValue(result);
+            break;
+        }
+    }
+
+    if (!pairs) {
+        return;
+    }
+
+    for (const auto [result, factorColumn] : llvm::zip_equal(results, factorColumns)) {
+        nl::BroadcastConstant layout = factorColumn.getDefiningOp<nl::BroadcastConstant>();
+        if (layout && yieldsConstantColumn(layout.getValue(), _constantColumns)) {
+            _valueMap[result] = rowAlignedChunk(layout.getValue(), pairs);
+        }
+    }
 }
 
 void DBLowering::lowerHashJoin(mlir::db::HashJoin join) {

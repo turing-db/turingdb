@@ -267,7 +267,7 @@ private:
     void lowerOperationByKind(mlir::Operation& operation);
 
     // Whether @param operation computes a constant its lowering would otherwise compute
-    // once per row
+    // once per row. One reading a value an nl.lazy_slot keeps waits for its fill, so it is not.
     bool computesOnceOverConstants(mlir::Operation& operation);
 
     // Lowers @param operation over the single row its constants are laid out on, ahead of
@@ -282,33 +282,53 @@ private:
     // Lowers @param operation with its constants laid out over the rows reaching it
     void lowerOverReachingRows(mlir::Operation& operation);
 
-    // Whether @param operation reads constants alone, as they are or laid out over the rows
-    // in flight, and may raise on them or reads what an nl.lazy_fill keeps: it is then
-    // computed in the first step of a run a row reaches it, and kept for the rest of the run
+    // Whether @param operation reads constants alone, one of them a value an nl.lazy_slot
+    // keeps, and cannot raise: it is computed when what it reads is, once per run
     bool computesLazilyOverConstants(mlir::Operation& operation);
 
-    // Lowers @param operation into an nl.lazy_fill over the rows reaching it, and lays the
-    // values it keeps out over those rows, where the db program reads its results
+    // Lowers @param operation into an nl.lazy_fill over the rows the kept values it reads
+    // are computed for, and reads each result as the value its slot keeps
     void lowerLazilyOverConstants(mlir::Operation& operation);
+
+    // Whether @param operation reads constants alone, one of them a value an nl.lazy_slot
+    // keeps, so it runs where a row reached that value's fill
+    bool readsAKeptValueAlone(mlir::Operation& operation);
+
+    // Lowers the body of @param lazy into an nl.lazy_fill over the rows reaching it
+    void lowerLazyConstant(mlir::db::LazyConstant lazy);
+
+    // Reads each of @param results whose factor yields a constant laid out over its rows,
+    // @param factorColumns, as that constant laid out over the pairs
+    void layOutCrossedConstants(mlir::ValueRange results, llvm::ArrayRef<mlir::Value> factorColumns);
+
+    // Lowers @param operation in the region of @param fill, its constants laid out over the
+    // fill's one row
+    void lowerInLazyFill(mlir::Operation& operation, mlir::nl::LazyFill fill);
 
     // The constant @param chunk holds for every row: the chunk itself, or the constant an
     // nl.broadcast_constant lays out over rows. Null for a chunk of rows.
     mlir::Value laidOutConstant(mlir::Value chunk);
 
-    // The rows an op reading @param chunks is reached by: those a layout among them is laid
-    // out over, or the rows in flight
-    mlir::Value reachingRows(llvm::ArrayRef<mlir::Value> chunks);
+    // Whether @param chunk is a value an nl.lazy_slot keeps
+    static bool isKeptValue(mlir::Value chunk);
 
-    // Opens an nl.lazy_slot ahead of the loops of the block each run of which binds
-    // @param constants anew, and an nl.lazy_fill of @param resultCount values over
-    // @param rows in the block binding them. The builder is left in its region, before a
-    // placeholder yield that closeLazyFill replaces with @param values.
+    // The nl.lazy_fill a computation over @param chunks waits for: the one filling the kept
+    // value among them that is computed last
+    static mlir::nl::LazyFill lastKeptFill(llvm::ArrayRef<mlir::Value> chunks);
+
+    // Opens an nl.lazy_slot of @param resultCount values ahead of the loops of the block each
+    // run of which binds @param constants anew, and the nl.lazy_fill filling it over
+    // @param rows at the builder's insertion point. The builder is left in its region, before
+    // a placeholder yield that closeLazyFill replaces with @param values.
     mlir::nl::LazyFill openLazyFill(llvm::ArrayRef<mlir::Value> constants, mlir::Value rows, size_t resultCount);
+
+    // The same, the fill computing over the values @param after keeps, right after it
+    mlir::nl::LazyFill openLazyFill(llvm::ArrayRef<mlir::Value> constants, mlir::nl::LazyFill after, size_t resultCount);
     void closeLazyFill(mlir::nl::LazyFill fill, llvm::ArrayRef<mlir::Value> values);
 
-    // The block each run of which binds @param constants anew: the deepest block binding one,
-    // the slot's block for a value an nl.lazy_fill keeps. A WHEN's block stands in for the
-    // blocks enclosing it, as it does for a computation over constants.
+    // The block each run of which binds @param constants anew: the deepest block binding one.
+    // A WHEN's block stands in for the blocks enclosing it, as it does for a computation over
+    // constants.
     mlir::Block* lazyRunBlock(llvm::ArrayRef<mlir::Value> constants);
 
     // Erases the nl.broadcast_constant ops nothing reads: the layouts a computation over

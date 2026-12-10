@@ -1292,9 +1292,24 @@ private:
 
     // An op that runs once per row, such as db.range, reads no row of its own when every
     // operand is a constant, so nothing ties it to the relation it runs over: a pass erasing
-    // that relation's scan would leave it one row. Pins the constant operands of each such
-    // op in [@param first, @param last) to the driver instead.
+    // that relation's scan would leave it one row. Each such op in [@param first, @param last)
+    // that computes one value over constants is kept for the driver's rows; any other has its
+    // constant operands pinned to the driver.
     void alignConstantOperandsToDriver(mlir::Block::iterator first, mlir::Block::iterator last);
+
+    // Moves @param op, which computes one value over constants but may raise, into a
+    // db.lazy_constant over @param rows, and reads the value it keeps in its place
+    void keepForTheRows(mlir::Operation* op, mlir::Value rows);
+
+    // Whether @param column is computed from a value a db.lazy_constant keeps for the rows
+    // reaching it, so that no op reading it can stand above those rows. @param keptCones
+    // remembers the answer for every value the walk passes.
+    bool holdsAKeptValue(mlir::Value column, llvm::DenseMap<mlir::Value, bool>& keptCones);
+
+    // Lays each variable holding a value a db.lazy_constant keeps out over the rows in
+    // flight, so a cross product takes it along as a column of its left factor, and appends
+    // those variables to @param laidOut
+    void layOutKeptConstants(std::vector<const VariableDependency*>& laidOut);
 
     // Translates @param expr for a clause over the rows in flight, with the ops it emits
     // aligned to the driver as alignConstantOperandsToDriver does

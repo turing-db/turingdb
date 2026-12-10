@@ -185,7 +185,8 @@ struct FuseUnwindEquality : public impl::FuseUnwindEqualityBase<FuseUnwindEquali
 
 // What an unwound list is when it is a run of a range: the range, the one slice taken of it
 // in its own order - db.tail being the slice from 1 - and whether the run is reversed. The
-// chain holds the ops above the range, from the unwind down.
+// chain holds the ops from the unwind down to the range, bar those a db.lazy_constant holds,
+// which go with it.
 struct RangeRun {
     Range _range;
     Value _from;
@@ -201,6 +202,10 @@ bool matchRangeRun(Value list, RangeRun& run) {
 
     Value current = list;
     while (Operation* const op = current.getDefiningOp()) {
+        if (!isa<LazyConstant>(op->getParentOp())) {
+            run._chain.push_back(op);
+        }
+
         if (Range range = dyn_cast<Range>(op)) {
             // A slice is cut in the range's own order, so a reversal under it is no run
             if (run._sliced && pendingReversal) {
@@ -210,6 +215,8 @@ bool matchRangeRun(Value list, RangeRun& run) {
             run._range = range;
             run._reversed = run._reversed != pendingReversal;
             return true;
+        } else if (LazyConstant lazy = dyn_cast<LazyConstant>(op)) {
+            current = lazy.getBody().front().getTerminator()->getOperand(0);
         } else if (Reverse reverse = dyn_cast<Reverse>(op)) {
             pendingReversal = !pendingReversal;
             current = reverse.getInput();
@@ -237,8 +244,6 @@ bool matchRangeRun(Value list, RangeRun& run) {
         } else {
             return false;
         }
-
-        run._chain.push_back(op);
     }
 
     return false;
@@ -251,6 +256,16 @@ bool fuseUnwindRange(Unwind unwind, mlir::RewriterBase& rewriter) {
     }
 
     Range range = run._range;
+    const Value bounds[] = {range.getStart(), range.getEnd(), range.getStep(), run._from, run._to};
+    Region* const unwindRegion = unwind->getParentRegion();
+
+    const bool boundsReachTheUnwind = llvm::all_of(bounds, [unwindRegion](Value bound) {
+        return !bound || bound.getParentRegion()->isAncestor(unwindRegion);
+    });
+    if (!boundsReachTheUnwind) {
+        return false;
+    }
+
     const Location loc = unwind.getLoc();
     rewriter.setInsertionPoint(unwind);
 
@@ -279,8 +294,6 @@ bool fuseUnwindRange(Unwind unwind, mlir::RewriterBase& rewriter) {
     for (Operation* const op : run._chain) {
         eraseIfUnused(op, rewriter);
     }
-
-    eraseIfUnused(range.getOperation(), rewriter);
 
     return true;
 }

@@ -332,8 +332,18 @@ void DBProgramGenerator::generateCall(const CallStmt* callStmt) {
     // A call reading none of those rows produces the same rows for every one of them, which
     // is their cartesian product rather than anything a carry set can express. Taking no
     // argument is one way to read none of them; taking only constant ones is another.
-    if (!inFlight._columns.empty() && !readsAnyColumn(inputs, inFlight._columns)) {
-        generateCrossedCall(procedureName, yieldedNames, yieldedTypes, yielded, inputs, inFlight);
+    llvm::DenseMap<mlir::Value, bool> keptCones;
+    const bool readsAKeptConstant = llvm::any_of(inputs, [this, &keptCones](mlir::Value input) {
+        return yieldsConstantColumn(input, _constantColumns) && holdsAKeptValue(input, keptCones);
+    });
+
+    if (!inFlight._columns.empty() && !readsAKeptConstant && !readsAnyColumn(inputs, inFlight._columns)) {
+        std::vector<const VariableDependency*> laidOut;
+        layOutKeptConstants(laidOut);
+
+        InFlightColumns crossed;
+        collectInFlightColumns(crossed);
+        generateCrossedCall(procedureName, yieldedNames, yieldedTypes, yielded, inputs, crossed);
         generateYieldFilter(yieldItems);
         return;
     }
@@ -431,6 +441,9 @@ void DBProgramGenerator::generateLoadCSV(const LoadCSVStmt* loadCSVStmt) {
                                                     loadCSVStmt->skipOnError());
     };
 
+    std::vector<const VariableDependency*> laidOut;
+    layOutKeptConstants(laidOut);
+
     InFlightColumns inFlight;
     collectInFlightColumns(inFlight);
 
@@ -507,9 +520,11 @@ void DBProgramGenerator::generateVectorSearch(const VectorSearchStmt* vectorSear
     VectorSearchOperands operands;
     translateVectorSearchOperands(vectorSearchStmt, operands);
 
+    llvm::DenseMap<mlir::Value, bool> keptCones;
     llvm::SmallVector<mlir::Value, 3> rowValues;
     for (const mlir::Value bound : {operands._boundIndexName, operands._boundNeighbourCount, operands._boundQueryVector}) {
-        const bool readsTheRow = bound && !::db::readsNoRow(bound) && !yieldsConstantColumn(bound, _constantColumns);
+        const bool floatsAboveTheRows = bound && yieldsConstantColumn(bound, _constantColumns) && !holdsAKeptValue(bound, keptCones);
+        const bool readsTheRow = bound && !::db::readsNoRow(bound) && !floatsAboveTheRows;
         if (readsTheRow) {
             rowValues.push_back(bound);
         }
@@ -521,7 +536,12 @@ void DBProgramGenerator::generateVectorSearch(const VectorSearchStmt* vectorSear
     if (!rowValues.empty()) {
         generatePerRowVectorSearch(yieldItems, operands, rowValues, inFlight);
     } else if (!inFlight._columns.empty()) {
-        generateCrossedVectorSearch(yieldItems, operands, inFlight);
+        std::vector<const VariableDependency*> laidOut;
+        layOutKeptConstants(laidOut);
+
+        InFlightColumns crossed;
+        collectInFlightColumns(crossed);
+        generateCrossedVectorSearch(yieldItems, operands, crossed);
     } else {
         mlir::db::VectorSearch search = createVectorSearch(operands);
         publishVectorSearchYields(yieldItems, search.getIds(), search.getScores());
@@ -786,10 +806,13 @@ void DBProgramGenerator::hoistConstantsOutOfLeftFactor(mlir::db::CrossProduct cr
     // moves and nothing left outside reads what stayed in. Each op of that cone is asked
     // in turn, so an answer is kept for the ops above it rather than rewalked under each.
     llvm::DenseMap<mlir::Value, bool> classified;
+    llvm::DenseMap<mlir::Value, bool> keptCones;
 
     llvm::SmallVector<mlir::Operation*> constantOps;
     for (mlir::Operation& op : *leftBlock) {
-        const bool yieldsAConstant = op.getNumResults() > 0 && yieldsConstantColumn(op.getResult(0), classified);
+        const bool yieldsAConstant = op.getNumResults() > 0
+                                  && yieldsConstantColumn(op.getResult(0), classified)
+                                  && !holdsAKeptValue(op.getResult(0), keptCones);
 
         if (yieldsAConstant) {
             constantOps.push_back(&op);

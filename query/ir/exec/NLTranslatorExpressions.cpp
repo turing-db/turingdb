@@ -356,7 +356,7 @@ void NLTranslator::translateLazyFill(nl::LazyFill fill, NLStmtContainer* body) {
     translateBlock(region, data->getStmts());
 
     nl::LazyYield yield = mlir::cast<nl::LazyYield>(region.back());
-    for (const auto [kept, yielded] : llvm::zip_equal(fill.getResults(), yield.getValues())) {
+    for (const auto [kept, yielded] : llvm::zip_equal(fill.getSlot().getValues(), yield.getValues())) {
         const mlir::Type yieldedType = yielded.getType();
 
         if (mlir::isa<nl::MembershipTableType>(yieldedType)) {

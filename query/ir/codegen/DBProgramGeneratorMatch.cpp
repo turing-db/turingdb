@@ -216,6 +216,9 @@ void DBProgramGenerator::generateTraversal(std::span<Stmt* const> stmts) {
     // rows are crossed with theirs. A scope of constants alone carries no rows to cross:
     // one value stands for every row of either factor
     if (!mainComponent._vars.empty()) {
+        _opBuilder.setInsertionPointToEnd(mainBlock);
+        layOutKeptConstants(mainComponent._vars);
+
         takeMainDataflow(mainBlock, mainComponent);
         components.insert(components.begin(), std::move(mainComponent));
     }
@@ -486,8 +489,9 @@ void DBProgramGenerator::takeMainDataflow(mlir::Block* mainBlock, TranslatedComp
     mlir::Block* const scratch = new mlir::Block(); // Region destructor frees scratch
     component._region->push_back(scratch);
 
-    const auto bindsAConstant = [this](mlir::Value result) {
-        return yieldsConstantColumn(result, _constantColumns);
+    llvm::DenseMap<mlir::Value, bool> keptCones;
+    const auto bindsAConstant = [this, &keptCones](mlir::Value result) {
+        return yieldsConstantColumn(result, _constantColumns) && !holdsAKeptValue(result, keptCones);
     };
 
     // A constant is left above the product: it holds one value standing for every row, so

@@ -232,7 +232,7 @@ void DBLowering::lowerOperation(mlir::Operation& operation) {
         lowerOnceOverConstants(operation);
     } else if (computesLazilyOverConstants(operation)) {
         lowerLazilyOverConstants(operation);
-    } else if (raisesOverConstants(operation)) {
+    } else if (raisesOverConstants(operation) || readsAKeptValueAlone(operation)) {
         lowerOverReachingRows(operation);
     } else if (readsConstantsAsRows(operation)) {
         lowerWithConstantsLaidOut(operation, rowsReadBy(operation), [this](mlir::Value chunk) {
@@ -517,6 +517,8 @@ void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
         lowerBroadcastConstant(broadcast);
     } else if (mlir::db::RowConstant rowConstant = mlir::dyn_cast<mlir::db::RowConstant>(operation)) {
         lowerRowConstant(rowConstant);
+    } else if (mlir::db::LazyConstant lazy = mlir::dyn_cast<mlir::db::LazyConstant>(operation)) {
+        lowerLazyConstant(lazy);
     } else if (mlir::db::ToNullable toNullable = mlir::dyn_cast<mlir::db::ToNullable>(operation)) {
         lowerToNullable(toNullable);
     } else if (mlir::db::CheckedCast checkedCast = mlir::dyn_cast<mlir::db::CheckedCast>(operation)) {
@@ -984,12 +986,12 @@ void DBLowering::lowerIn(mlir::db::InOp in) {
 mlir::Value DBLowering::buildMembershipTable(mlir::Value listChunk) {
     mlir::Operation* const definition = listChunk.getDefiningOp();
 
-    if (nl::LazyFill listFill = mlir::dyn_cast_or_null<nl::LazyFill>(definition)) {
-        nl::LazyFill tableFill = openLazyFill({listChunk}, listFill.getRows(), 1);
+    if (nl::LazySlot listSlot = mlir::dyn_cast_or_null<nl::LazySlot>(definition)) {
+        nl::LazyFill tableFill = openLazyFill({listChunk}, listSlot.getFill(), 1);
         nl::MembershipTable table = _builder.create<nl::MembershipTable>(_builder.getUnknownLoc(), listChunk);
         closeLazyFill(tableFill, {table.getTable()});
 
-        return tableFill.getResult(0);
+        return tableFill.getSlot().getValues().front();
     } else if (definition) {
         _builder.setInsertionPointAfter(definition);
     } else {

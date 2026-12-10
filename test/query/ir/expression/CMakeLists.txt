@@ -199,3 +199,5 @@ add_turing_test(test_query_ir_raising_constant_on_first_reach RaisingConstantOnF
 # db.lazy_constant: a value over constants that may raise, computed for the rows reaching it.
 add_ir_tests(test_query_ir_lazy_constant_op LazyConstantOpTest.cpp)
 
+add_ir_tests(test_query_ir_constant_carried_past_row_ops ConstantCarriedPastRowOpsTest.cpp)
+target_sources(test_query_ir_constant_carried_past_row_ops PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
