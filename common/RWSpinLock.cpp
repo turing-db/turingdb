@@ -65,7 +65,7 @@ void RWSpinLock::lock() {
     // Wait for readers to leave
     yield();
     for (;;) {
-        const auto phase3 = _status.load(std::memory_order_relaxed);
+        const auto phase3 = _status.load(std::memory_order_acquire);
         if (phase3 == UNIQUE_LOCKED) {
             return;
         }
