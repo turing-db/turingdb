@@ -40,13 +40,24 @@ namespace {
 
 class DBRemarkStreamer : public remark::detail::MLIRRemarkStreamerBase {
 public:
-    DBRemarkStreamer(::db::PlannerObserver* observer, const ::db::PlannerPass* pass)
+    DBRemarkStreamer(::db::PlannerObserver* observer, DBPlannerInstrumentation* instrumentation)
         : _observer(observer),
-        _pass(pass)
+        _pass(instrumentation->getPass()),
+        _callbackBoundary(instrumentation->getCallbackBoundary())
     {
     }
 
     void streamOptimizationRemark(const remark::detail::Remark& remark) override {
+        _callbackBoundary->guard([this, &remark] { reportRemark(remark); });
+    }
+
+private:
+    ::db::PlannerObserver* _observer {nullptr};
+    const ::db::PlannerPass* _pass {nullptr};
+    DBCallbackBoundary* _callbackBoundary {nullptr};
+    std::vector<::db::PlannerRemarkArg> _args;
+
+    void reportRemark(const remark::detail::Remark& remark) {
         const llvm::StringRef name = remark.getRemarkName();
 
         ::db::PlannerRemark plannerRemark {
@@ -68,11 +79,6 @@ public:
         plannerRemark._args = _args;
         _observer->onRemark(*_pass, plannerRemark);
     }
-
-private:
-    ::db::PlannerObserver* _observer {nullptr};
-    const ::db::PlannerPass* _pass {nullptr};
-    std::vector<::db::PlannerRemarkArg> _args;
 };
 
 }
@@ -95,9 +101,32 @@ DBPlannerInstrumentation::~DBPlannerInstrumentation() {
 
 void DBPlannerInstrumentation::restart() {
     _position = _firstPosition;
+    _callbackBoundary.clear();
+}
+
+void DBPlannerInstrumentation::throwIfFailed() const {
+    _callbackBoundary.throwIfFailed();
 }
 
 void DBPlannerInstrumentation::runBeforePass(Pass* pass, Operation* op) {
+    const bool started = _callbackBoundary.guard([this, pass, op] { startPass(pass, op); });
+    if (!started) {
+        signalPassFailure(pass);
+    }
+}
+
+void DBPlannerInstrumentation::runAfterPass(Pass* pass, Operation* op) {
+    const bool ended = _callbackBoundary.guard([this, op] { endPass(op); });
+    if (!ended) {
+        signalPassFailure(pass);
+    }
+}
+
+void DBPlannerInstrumentation::runAfterPassFailed(Pass* pass, Operation* op) {
+    _callbackBoundary.guard([this, op] { endPass(op); });
+}
+
+void DBPlannerInstrumentation::startPass(Pass* pass, Operation* op) {
     ::db::PlannerObserver* observer = _context->_observer;
     if (observer) {
         const llvm::StringRef passName = pass->getArgument();
@@ -116,14 +145,6 @@ void DBPlannerInstrumentation::runBeforePass(Pass* pass, Operation* op) {
     if (observer) {
         _startTime = std::chrono::steady_clock::now();
     }
-}
-
-void DBPlannerInstrumentation::runAfterPass(Pass* pass, Operation* op) {
-    endPass(op);
-}
-
-void DBPlannerInstrumentation::runAfterPassFailed(Pass* pass, Operation* op) {
-    endPass(op);
 }
 
 size_t DBPlannerInstrumentation::positionOfCurrentPass() const {
@@ -163,7 +184,7 @@ void DBPlannerInstrumentation::endPass(Operation* op) {
     observer->onPassEnded(_pass, endTime - _startTime, _changedTheIR, _moduleAfter);
 }
 
-DBPlannerRemarkScope::DBPlannerRemarkScope(MLIRContext* context, ::db::PlannerObserver* observer, const ::db::PlannerPass* pass) {
+DBPlannerRemarkScope::DBPlannerRemarkScope(MLIRContext* context, ::db::PlannerObserver* observer, DBPlannerInstrumentation* instrumentation) {
     if (!observer) {
         return;
     }
@@ -176,7 +197,7 @@ DBPlannerRemarkScope::DBPlannerRemarkScope(MLIRContext* context, ::db::PlannerOb
         .failed = everyCategory,
     };
 
-    std::unique_ptr<DBRemarkStreamer> streamer = std::make_unique<DBRemarkStreamer>(observer, pass);
+    std::unique_ptr<DBRemarkStreamer> streamer = std::make_unique<DBRemarkStreamer>(observer, instrumentation);
     std::unique_ptr<remark::RemarkEmittingPolicyAll> policy = std::make_unique<remark::RemarkEmittingPolicyAll>();
     const LogicalResult enabled = remark::enableOptimizationRemarks(*context, std::move(streamer), std::move(policy), categories);
     bioassert(succeeded(enabled), "the remark engine did not start");

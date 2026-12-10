@@ -141,7 +141,7 @@ void DBPassPipeline::runPassManager(mlir::PassManager& passManager,
 
     mlir::LogicalResult result = mlir::failure();
     try {
-        const mlir::db::DBPlannerRemarkScope remarks(module.getContext(), passContext._observer, instrumentation->getPass());
+        const mlir::db::DBPlannerRemarkScope remarks(module.getContext(), passContext._observer, instrumentation);
         result = passManager.run(module);
     } catch (...) {
         _passContext = mlir::db::DBPassContext {};
@@ -149,6 +149,7 @@ void DBPassPipeline::runPassManager(mlir::PassManager& passManager,
     }
 
     _passContext = mlir::db::DBPassContext {};
+    instrumentation->throwIfFailed();
 
     if (mlir::failed(result)) {
         throw FatalException("DB pass pipeline failed");

@@ -138,15 +138,18 @@ void DBProgramGenerator::runExplainedPasses() {
 
         std::unique_ptr<mlir::db::DBPlannerInstrumentation> instrumentation = std::make_unique<mlir::db::DBPlannerInstrumentation>(&_passContext, passIndex);
         instrumentation->trackChanges();
-        const mlir::db::DBPlannerInstrumentation* changeTracker = instrumentation.get();
+        mlir::db::DBPlannerInstrumentation* const changeTracker = instrumentation.get();
 
         mlir::PassManager passManager(_mlirCtxt);
         passManager.enableVerifier(false);
         passManager.addPass(std::move(pass));
         passManager.addInstrumentation(std::move(instrumentation));
 
-        const mlir::db::DBPlannerRemarkScope remarks(_mlirCtxt, _passContext._observer, changeTracker->getPass());
-        if (mlir::failed(passManager.run(*_module))) {
+        const mlir::db::DBPlannerRemarkScope remarks(_mlirCtxt, _passContext._observer, changeTracker);
+        const mlir::LogicalResult result = passManager.run(*_module);
+        changeTracker->throwIfFailed();
+
+        if (mlir::failed(result)) {
             throw FatalException("DB pass pipeline failed");
         }
 

@@ -48,8 +48,16 @@ set_source_files_properties(
   PROPERTIES COMPILE_FLAGS "-Wno-uninitialized -Wno-ambiguous-reversed-operator"
 )
 
+# MLIR calls back into these, and no exception may unwind through its -fno-exceptions frames
+set_source_files_properties(
+  DBCallbackBoundary.cpp
+  DBPlannerInstrumentation.cpp
+  PROPERTIES COMPILE_OPTIONS "-fexceptions"
+)
+
 # Compiles .cpp files; needs the codegen first, hence the DEPENDS clause
 add_mlir_library(turing_db_ir_dbdialect_s
+  DBCallbackBoundary.cpp
   DBCanonicalizePasses.cpp
   DBCarriedColumns.cpp
   DBColumnElement.cpp
