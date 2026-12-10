@@ -448,6 +448,31 @@ LogicalResult RowConstant::verify() {
     return success();
 }
 
+LogicalResult LazyConstant::verify() {
+    Block& body = getBody().front();
+    Yield yield = body.empty() ? Yield() : dyn_cast<Yield>(body.back());
+
+    if (body.getNumArguments() != 0) {
+        return emitOpError("requires a body taking no argument");
+    } else if (!yield || yield.getColumns().size() != 1) {
+        return emitOpError("requires a body ending in a db.yield of one column");
+    } else if (yield.getColumns().front().getType() != getResult().getType()) {
+        return emitOpError("requires the body to yield a column of the result's type");
+    } else if (::db::yieldsConstantColumn(getRows())) {
+        return emitOpError("requires the rows reaching it, not a constant");
+    }
+
+    llvm::SmallVector<Value> reads;
+    ::db::collectValuesRead(getOperation(), reads);
+    for (const Value read : llvm::drop_begin(reads, getOperation()->getNumOperands())) {
+        if (!::db::yieldsConstantColumn(read)) {
+            return emitOpError("requires a body reading constants alone");
+        }
+    }
+
+    return success();
+}
+
 Speculation::Speculatability CheckedCast::getSpeculatability() {
     return speculatableOverKnownTypes(getOperation()->getOperands());
 }

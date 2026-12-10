@@ -92,6 +92,36 @@ def RowConstant : TuringOp<"row_constant", [Pure, ConstantResult, SameOperandsAn
   let hasVerifier = 1;
 }
 
+def LazyConstant : TuringOp<"lazy_constant", [ConstantResult, RecursiveMemoryEffects]> {
+  let summary = "Compute a value over constants in the first step a row reaches it, and keep it";
+  let description = [{
+    An op over constants that may raise holds one value, but raises only where a row
+    reaches it. The body computes that value over constants, query parameters and other
+    values a run computes once, and yields it. It runs in the first step of a run a row of
+    `rows` reaches the op, and every later step reads the value it kept, as C++ reads a
+    function-local static once control has passed its declaration. A run no row reaches
+    computes nothing and raises nothing. The run is that of the block binding the constants
+    the body reads: the query, or a body run once per row.
+
+      %i = db.unwind_range(%from, %to, %step, {}) : ...
+      %l = db.lazy_constant(%i) : (!db.column<!storage.nullable<i64>>) -> !db.column<!storage.list<i64>> {
+        %range = db.range(%one, %n) : (!db.column<i64>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.list<i64>>
+        db.yield %range : !db.column<!storage.list<i64>>
+      }
+      %found = db.in %i, %l : ...
+
+    The result holds one value for every row, so no op carries it.
+  }];
+
+  let arguments = (ins Column:$rows);
+  let results = (outs Column:$result);
+  let regions = (region SizedRegion<1>:$body);
+
+  let assemblyFormat = "`(` $rows `)` attr-dict `:` functional-type(operands, results) $body";
+
+  let hasVerifier = 1;
+}
+
 def ToNullable : TuringOp<"to_nullable", [Pure, ConstantThroughOperands, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns"]>]> {
   let summary = "Read a column as the nullable column of its values, holding a value in every row";
   let description = [{

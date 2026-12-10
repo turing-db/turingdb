@@ -134,7 +134,7 @@ def HashJoin : TuringOp<"hash_join", [Pure, DeclareOpInterfaceMethods<ColumnCarr
 /**
 * Yield
 */
-def Yield : TuringOp<"yield", [Pure, Terminator, ParentOneOf<["CrossProduct", "HashJoin", "Union", "Conditional", "ExplorePaths"]>]> {
+def Yield : TuringOp<"yield", [Pure, Terminator, ParentOneOf<["CrossProduct", "HashJoin", "Union", "Conditional", "ExplorePaths", "LazyConstant"]>]> {
   let summary = "Name the columns a region contributes to the result of the op holding it";
 
   let description = [{
@@ -148,7 +148,7 @@ def Yield : TuringOp<"yield", [Pure, Terminator, ParentOneOf<["CrossProduct", "H
     db.conditional, naming the rows that branch adds to them. It terminates each
     condition of a db.conditional and the hop region of a db.explore_paths too, yielding
     one boolean column: whether the row takes the branch, or which candidates of a hop
-    pass its predicate.
+    pass its predicate. It ends the body of a db.lazy_constant with the one value it keeps.
   }];
 
   let arguments = (ins Variadic<Column>:$columns);

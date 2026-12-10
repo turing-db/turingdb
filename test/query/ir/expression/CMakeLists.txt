@@ -195,3 +195,7 @@ add_turing_test(test_query_ir_string_predicate_over_a_non_string StringPredicate
 add_allocation_counting_test(test_query_ir_raising_constant_once_per_run RaisingConstantOncePerRunTest.cpp)
 
 add_turing_test(test_query_ir_raising_constant_on_first_reach RaisingConstantOnFirstReachTest.cpp)
+
+# db.lazy_constant: a value over constants that may raise, computed for the rows reaching it.
+add_ir_tests(test_query_ir_lazy_constant_op LazyConstantOpTest.cpp)
+
