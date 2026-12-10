@@ -574,9 +574,11 @@ double RowEstimator::countSelectedEdges(const ::db::LabelSet& labels, const ::db
 double RowEstimator::getDegreeLift(const ::db::LabelSet& labels,
                                    const ::db::DegreeSelection& previous,
                                    const ::db::DegreeSelection& next) const {
-    // Degree products cannot be overridden, so over an overridden label set the graph's
-    // products would scale the lift by the override's factor: assume uniform degrees.
-    if (_estimation.isOverridden(labels)) {
+    // Over an overridden label set, the graph's products would scale the lift by the
+    // override's factor: assume uniform degrees unless the products are overridden too.
+    const bool isOverridden = _estimation.isOverridden(labels);
+    const bool hasOverriddenProducts = isOverridden && _estimation.isDegreeProductsOverridden(labels, previous, next);
+    if (isOverridden && !hasOverriddenProducts) {
         return 1;
     }
 

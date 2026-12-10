@@ -226,7 +226,8 @@ TEST_F(PlanToolTest, takesTheOverridesByName) {
         "edges": [
             {"source": [], "type": null, "target": ["Interest"], "count": 9},
             {"source": ["Person"], "type": "INTERESTED_IN", "target": ["Interest"], "count": 7}
-        ]
+        ],
+        "degree_products": []
     })");
     EXPECT_EQ(json["settings"]["overrides"], expectedOverrides);
 }

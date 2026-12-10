@@ -34,6 +34,17 @@ bool CardinalityEstimation::findEdgeOverride(const LabelSet& source,
     return _overrides->findEdgeCount({source, edgeType, target}, count);
 }
 
+bool CardinalityEstimation::findDegreeProductsOverride(const LabelSet& labels,
+                                                       const DegreeSelection& first,
+                                                       const DegreeSelection& second,
+                                                       size_t& sum) const {
+    if (!_overrides) {
+        return false;
+    }
+
+    return _overrides->findDegreeProducts(labels, first, second, sum);
+}
+
 size_t CardinalityEstimation::estimateNodeCount(const LabelSet& labelset) const {
     size_t count = 0;
     if (findNodeOverride(labelset, count)) {
@@ -74,6 +85,11 @@ size_t CardinalityEstimation::estimateEdgeCount(const LabelSet& source, EdgeType
 size_t CardinalityEstimation::estimateDegreeProducts(const LabelSet& labels,
                                                      const DegreeSelection& first,
                                                      const DegreeSelection& second) const {
+    size_t sum = 0;
+    if (findDegreeProductsOverride(labels, first, second, sum)) {
+        return sum;
+    }
+
     CommitStatistics& statistics = _graphView.statistics();
 
     return statistics.sumDegreeProducts(_graphView.dataparts(), _graphView.tombstones(), labels.handle(), first, second);
@@ -103,4 +119,12 @@ size_t CardinalityEstimation::estimateInEdgeCount(const LabelSet& labelset) cons
 
 bool CardinalityEstimation::isOverridden(const LabelSet& labels) const {
     return _overrides && _overrides->namesLabelSet(labels);
+}
+
+bool CardinalityEstimation::isDegreeProductsOverridden(const LabelSet& labels,
+                                                       const DegreeSelection& first,
+                                                       const DegreeSelection& second) const {
+    size_t sum = 0;
+
+    return findDegreeProductsOverride(labels, first, second, sum);
 }

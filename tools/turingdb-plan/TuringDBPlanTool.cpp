@@ -87,7 +87,7 @@ int main(int argc, const char** argv) {
 
     parser.add_argument("--overrides")
         .metavar("FILE")
-        .help("A JSON file of node and edge counts the planner reads in place of the statistics");
+        .help("A JSON file of node counts, edge counts and degree products the planner reads in place of the statistics");
 
     parser.add_argument("--hash-join")
         .metavar("MODE")
