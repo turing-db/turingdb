@@ -116,17 +116,10 @@ public:
 private:
     using ChunkPredicate = llvm::function_ref<bool(mlir::Value)>;
 
-    struct ProducerWalkVisit {
-        bool _reachedALoop {false};
-        bool _rowsDroppedBeforeTheCut {false};
-    };
-
     struct ProducerWalkFrame {
         mlir::Value _column;
-        bool _rowsDroppedBeforeTheCut {false};
         bool _reachedALoop {false};
         llvm::SmallVector<mlir::Value, 2> _operands;
-        bool _operandsRowsDropped {false};
         size_t _nextOperand {0};
     };
 
@@ -238,17 +231,13 @@ private:
     // body again, which makes new handles.
     llvm::DenseMap<mlir::Operation*, mlir::Operation*> _loopLimits;  // db producer -> db.limit or db.optional_match
 
-    // The cross products and hash joins whose rows reach their cut through an op that
-    // drops rows: their handle stops them, but does not cut their steps
-    llvm::DenseSet<mlir::Operation*> _wholeStepLoops;
-
     // The cut every row of an optional match reaches. Its pattern's loops are bounded by
     // what that cut still admits at each step.
     llvm::DenseMap<mlir::Operation*, mlir::Operation*> _optionalMatchLimits;  // db.optional_match -> db.limit
 
     // The columns one limit's walk has reached, so a column reached along many paths of
     // the dataflow is walked once rather than once per path
-    llvm::DenseMap<mlir::Value, ProducerWalkVisit> _producerWalkVisits;
+    llvm::DenseMap<mlir::Value, bool> _producerWalkVisits;  // column -> whether its walk reached a loop
 
     // Whether a value holds the same value in every row, so a chain of ops over constants
     // is walked once rather than once per op lowered along it
@@ -952,22 +941,16 @@ private:
     // its input chunk's loop. The first limit to claim a producer keeps it.
     // Returns whether the walk reached a loop at all: a column computed from constants
     // alone is produced by none, which is what sends the handle to the driving relation.
-    // @param rowsDroppedBeforeTheCut is set once the walk has passed an op that
-    // drops rows, which keeps a cross product or a hash join below it on whole steps.
     bool assignProducerLoops(mlir::Value column,
                              mlir::Operation* limitOwner,
-                             bool rowsDroppedBeforeTheCut,
                              mlir::Operation* holder);
 
     // Claims @param column's producer for @param limitOwner and lists in @param frame the
     // columns the walk goes on to, without walking them
     void visitProducer(mlir::Value column,
                        mlir::Operation* limitOwner,
-                       bool rowsDroppedBeforeTheCut,
                        mlir::Operation* holder,
                        ProducerWalkFrame& frame);
-
-    bool findCoveringProducerVisit(mlir::Value column, bool rowsDroppedBeforeTheCut, bool& reachedALoop) const;
 
     // Records that the loops producing the relation which drives @param limit's projection
     // carry its handle, so a cut charged to constants alone stops its nest as any other

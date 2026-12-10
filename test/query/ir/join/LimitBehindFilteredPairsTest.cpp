@@ -6,15 +6,12 @@
 #include <array>
 #include <memory>
 #include <span>
-#include <string>
 #include <vector>
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
-#include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
-#include "llvm/Support/raw_ostream.h"
 
 #include "Graph.h"
 #include "JobSystem.h"
@@ -111,22 +108,6 @@ func.func @main() {
 }
 )mlir";
 
-// MATCH (l:L), (r:R) RETURN l, r LIMIT 6: every pair the product makes reaches the limit
-constexpr const char* limitedProductProgram = R"mlir(
-func.func @main() {
-  %0:2 = db.cross_product factor {
-    %l = db.scan_nodes_by_label(["L"]) : !db.column<!storage.node_id>
-    db.yield %l : !db.column<!storage.node_id>
-  } factor {
-    %r = db.scan_nodes_by_label(["R"]) : !db.column<!storage.node_id>
-    db.yield %r : !db.column<!storage.node_id>
-  }
-  %la, %lb = db.limit(%0#0, %0#1) count 6 : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
-  db.output(%la, %lb) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
-  return
-}
-)mlir";
-
 // MATCH (l:L), (r:R) WHERE l.tag = r.tag AND l.tag > -1 RETURN l, r, as the fusion pass
 // leaves it. Every node carries tag 0, so every probe row matches every build row.
 constexpr const char* filteredJoinProgram = R"mlir(
@@ -168,45 +149,11 @@ func.func @main() {
 }
 )mlir";
 
-constexpr const char* wholeStepsOverAScan = R"mlir(
-func.func @main() {
-  %h = nl.limit(3)
-  %s = nl.scan_nodes_by_label(["L"])
-  nl.for %n in %s limit %h whole_steps : !nl.iter<!nl.chunk<!storage.node_id>> {
-  }
-  return
-}
-)mlir";
-
-constexpr const char* wholeStepsUnderNoLimit = R"mlir(
-func.func @main() {
-  %s = nl.scan_nodes_by_label(["L"])
-  nl.for %a in %s : !nl.iter<!nl.chunk<!storage.node_id>> {
-    %t = nl.scan_nodes_by_label(["R"])
-    nl.for %b in %t : !nl.iter<!nl.chunk<!storage.node_id>> {
-      %p = nl.cross_product{%a} {%b} : {!nl.chunk<!storage.node_id>} {!nl.chunk<!storage.node_id>}
-      nl.for %x, %y in %p whole_steps : !nl.iter<!nl.chunk<!storage.node_id>, !nl.chunk<!storage.node_id>> {
-      }
-    }
-  }
-  return
-}
-)mlir";
-
-size_t countOccurrences(const std::string& text, const std::string& part) {
-    size_t count = 0;
-    for (size_t position = text.find(part); position != std::string::npos; position = text.find(part, position + 1)) {
-        count++;
-    }
-
-    return count;
 }
 
-}
-
-// A LIMIT behind a filter over a cross product or a hash join. The filter can drop pairs, so
-// the pair loop does not cut its steps to the budget, but it stops once the budget is spent:
-// the 6 rows take ceil(6 / chunk size) steps, not every step of the chunks in flight.
+// A LIMIT behind a filter over a cross product or a hash join stops the pair loop once the
+// budget is spent: the 6 rows take ceil(6 / chunk size) steps, not every step of the chunks in
+// flight.
 class LimitBehindFilteredPairsTest : public TuringTest {
 protected:
     void initialize() override {
@@ -280,40 +227,6 @@ protected:
         interpreter.run();
     }
 
-    // The lowered program as text, after checking that the text parses back
-    void printLoweredProgram(const char* programText, std::string& text) {
-        auto graph = buildGraph();
-        const FrozenCommitTx transaction = graph->openTransaction();
-        const GraphReader reader = transaction.readGraph();
-
-        mlir::MLIRContext context;
-        loadDialects(context);
-
-        mlir::OwningOpRef<mlir::ModuleOp> nlModule;
-        lowerProgram(programText, reader.getView(), context, nlModule);
-        ASSERT_TRUE(nlModule);
-
-        llvm::raw_string_ostream stream(text);
-        nlModule->print(stream);
-
-        const mlir::OwningOpRef<mlir::ModuleOp> reparsed = mlir::parseSourceString<mlir::ModuleOp>(text, mlir::ParserConfig(&context));
-        EXPECT_TRUE(reparsed) << text;
-    }
-
-    // The error an nl program fails to parse or verify with, empty when it verifies
-    void parseNL(const char* programText, std::string& error) {
-        mlir::MLIRContext context;
-        loadDialects(context);
-
-        const mlir::ScopedDiagnosticHandler handler(&context, [&error](mlir::Diagnostic& diagnostic) {
-            error += diagnostic.str();
-            return mlir::success();
-        });
-
-        const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(programText, mlir::ParserConfig(&context));
-        EXPECT_EQ(static_cast<bool>(module), error.empty());
-    }
-
     // The limited program keeps the first 6 rows of the program without the limit, and
     // stops once it has them
     void expectStopsOnceSpent(const char* program, const char* limitedProgram) {
@@ -350,28 +263,4 @@ TEST_F(LimitBehindFilteredPairsTest, stopsTheProductOnceTheLimitIsSpent) {
 
 TEST_F(LimitBehindFilteredPairsTest, stopsTheJoinOnceTheLimitIsSpent) {
     expectStopsOnceSpent(filteredJoinProgram, limitedFilteredJoinProgram);
-}
-
-TEST_F(LimitBehindFilteredPairsTest, keepsWholeStepsOnlyOnThePairLoopBehindTheFilter) {
-    std::string filtered;
-    printLoweredProgram(limitedFilteredProductProgram, filtered);
-    EXPECT_EQ(countOccurrences(filtered, " whole_steps : "), 1u) << filtered;
-
-    std::string joined;
-    printLoweredProgram(limitedFilteredJoinProgram, joined);
-    EXPECT_EQ(countOccurrences(joined, " whole_steps : "), 1u) << joined;
-
-    std::string unfiltered;
-    printLoweredProgram(limitedProductProgram, unfiltered);
-    EXPECT_EQ(countOccurrences(unfiltered, " whole_steps : "), 0u) << unfiltered;
-}
-
-TEST_F(LimitBehindFilteredPairsTest, rejectsWholeStepsOffALimitedLoopOverPairs) {
-    std::string overAScan;
-    parseNL(wholeStepsOverAScan, overAScan);
-    EXPECT_NE(overAScan.find("keeps whole steps over an iterator that is not"), std::string::npos) << overAScan;
-
-    std::string underNoLimit;
-    parseNL(wholeStepsUnderNoLimit, underNoLimit);
-    EXPECT_NE(underNoLimit.find("keeps whole steps under no limit"), std::string::npos) << underNoLimit;
 }

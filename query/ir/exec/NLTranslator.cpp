@@ -716,13 +716,12 @@ void NLTranslator::translateFor(nl::For forLoop, NLStmtContainer* body) {
     } else if (config._kind == IteratorKind::CrossProduct) {
         // A product expands the rows it is given rather than accumulating them, so -
         // like a hop - a downstream LIMIT can bound its loop through the ordinary
-        // early-exit, and unless the loop keeps whole steps a step lays out only the
-        // prefix the budget can emit.
-        translateCrossProductLoop(config, loopBody, limit, forLoop.getWholeSteps(), body);
+        // early-exit, and size its steps from the budget.
+        translateCrossProductLoop(config, loopBody, limit, body);
     } else if (config._kind == IteratorKind::HashJoinProbe) {
         // A probe expands the rows it is given the way a product does, so a downstream
         // LIMIT bounds its loop through the same early-exit.
-        translateHashJoinProbeLoop(config, loopBody, limit, forLoop.getWholeSteps(), body);
+        translateHashJoinProbeLoop(config, loopBody, limit, body);
     } else if (config._kind == IteratorKind::EachRow) {
         translateEachRowLoop(config, loopBody, limit, body);
     } else if (config._kind == IteratorKind::AllRows) {
