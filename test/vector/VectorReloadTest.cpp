@@ -65,16 +65,18 @@ TEST_F(VectorReloadTest, exactSearchAfterReload) {
         const auto libRes = db.createLibrary("reloadlib", dimension, DistanceMetric::EUCLIDEAN_DIST);
         ASSERT_TRUE(libRes);
 
-        VecLibAccessor accessor = db.getLibrary("reloadlib");
-        ASSERT_TRUE(accessor.isValid());
+        {
+            VecLibAccessor accessor = db.getLibrary("reloadlib");
+            ASSERT_TRUE(accessor.isValid());
 
-        BatchVectorCreate batch;
-        accessor.prepareCreateBatch(&batch);
-        for (size_t i = 0; i < vectors.size(); i++) {
-            batch.addPoint(static_cast<int64_t>(i), vectors[i]);
+            BatchVectorCreate batch;
+            accessor.prepareCreateBatch(&batch);
+            for (size_t i = 0; i < vectors.size(); i++) {
+                batch.addPoint(static_cast<int64_t>(i), vectors[i]);
+            }
+
+            ASSERT_TRUE(accessor.addEmbeddings(&batch));
         }
-
-        ASSERT_TRUE(accessor.addEmbeddings(&batch));
 
         // Sanity check: exact search works before any reload.
         int64_t firstId = -1;
