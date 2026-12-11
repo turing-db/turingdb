@@ -40,6 +40,7 @@ namespace {
 
 constexpr size_t STATION_COUNT = 2000;
 constexpr size_t DEPARTURE_COUNT = 100;
+constexpr size_t DAY_COUNT = 10;
 constexpr size_t MEGABYTE = 1024 * 1024;
 
 // MATCH (s:Station)-->(d) RETURN s, d.minute, each station joined to its departures
@@ -64,6 +65,29 @@ func.func @main() {
   %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
   %s1, %minute = db.dependent_join(%f, %s, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)
   %LIMIT_JOIN%
+  return
+}
+)mlir";
+
+// MATCH (s:Station), (:Day) MATCH (s)-->(d) RETURN s, d.minute: each station comes 10 times in a
+// row, once per day
+constexpr std::string_view DAILY_DEPARTURES_JOIN = R"mlir(
+func.func @main() {
+  %f = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %k1, %e, %t, %d = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    %minute = db.get_node_properties(%d, "minute") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    db.yield %k1, %minute : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>
+  }
+  %sd:2 = db.cross_product factor {
+    %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+    db.yield %s : !db.column<!storage.node_id>
+  } factor {
+    %day = db.scan_nodes_by_label(["Day"]) : !db.column<!storage.node_id>
+    db.yield %day : !db.column<!storage.node_id>
+  }
+  %s1, %minute, %day1 = db.dependent_join(%f, %sd#0, {%sd#1}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>, !db.column<!storage.node_id>)
+  db.output(%s1, %minute) names ["s", "minute"] : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>
   return
 }
 )mlir";
@@ -183,7 +207,8 @@ size_t countOccurrences(std::string_view text, std::string_view word) {
 // A dependent join runs each chunk on one of two paths: the kept path pairs the chunk's rows
 // with the rows its table keeps, and the chain path runs the factor's body over the chunk's own
 // rows and keeps nothing. The ops after the join, up to the next pipeline breaker, are lowered
-// on both. Each of 2,000 stations has its own 100 departures, so no key repeats.
+// on both. Each of 2,000 stations has its own 100 departures, so no key repeats. 10 days repeat
+// each station they are paired with.
 class DependentJoinPathsTest : public TuringTest {
 protected:
     void initialize() override {
@@ -200,6 +225,10 @@ protected:
                 writer.addNodeProperty<types::Int64>(departureID, "minute", static_cast<int64_t>(departure));
                 writer.addEdge("DEPARTS", stationID, departureID);
             }
+        }
+
+        for (size_t day = 0; day < DAY_COUNT; day++) {
+            writer.addNode({"Day"});
         }
 
         writer.submit();
@@ -416,4 +445,18 @@ TEST_F(DependentJoinPathsTest, feedsTheOneSortAfterTwoJoinsFromEachPath) {
     print(join, printed);
     EXPECT_EQ(countOccurrences(printed, "nl.sort_collect"), 1) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 1) << printed;
+}
+
+// A chunk of 65,536 rows brings about 6,554 stations, each 10 times, none seen before. The table
+// runs the body once a station where the chain runs it once a row, so it keeps the chunk.
+TEST_F(DependentJoinPathsTest, keepsAChunkWhoseKeysRepeatWithinIt) {
+    HeapSamplingSink sink;
+    run(DAILY_DEPARTURES_JOIN, 65536, NLDependentJoinSettings(), sink);
+
+    EXPECT_EQ(sink.getRowCount(), STATION_COUNT * DAY_COUNT * DEPARTURE_COUNT);
+
+    const bool samplesTheHeap = sink.getGrowthSinceStart() > 0;
+    if (samplesTheHeap) {
+        EXPECT_GT(sink.getGrowthSinceStart(), 3 * MEGABYTE) << "grew by " << sink.getGrowthSinceStart();
+    }
 }

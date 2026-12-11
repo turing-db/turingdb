@@ -54,7 +54,8 @@ public:
     const std::vector<size_t>& getRowSlots() const { return _keyTable.getRowGroups(); }
     const std::vector<size_t>& getKeyRowsToCompute() const { return _keyRowsToCompute; }
 
-    // The rows of the last enter whose key an earlier enter had numbered
+    // The rows of the last enter whose key an earlier row numbered, in this chunk or an
+    // earlier one: the rows whose body the table saves once it keeps their keys
     size_t getKnownRowCount() const { return _knownRowCount; }
 
     // Drop the open batch and the rows filed under it: its keys stay numbered, the table holds

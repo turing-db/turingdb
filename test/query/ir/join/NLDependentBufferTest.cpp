@@ -86,18 +86,18 @@ TEST(NLDependentBufferTest, entersNoNewKeyForKeysSeenInAnEarlierChunk) {
     EXPECT_EQ(buffer.getKeyRowsToCompute(), (std::vector<size_t> {1}));
 }
 
-TEST(NLDependentBufferTest, countsTheRowsWhoseKeyAnEarlierEnterNumbered) {
+TEST(NLDependentBufferTest, countsTheRowsWhoseKeyAnEarlierRowNumbered) {
     NLDependentBuffer buffer;
     addNodeKey(buffer);
     buffer.chooseTable();
 
     ColumnVector<NodeID> keys;
     enter(buffer, {7, 3, 7}, keys);
-    EXPECT_EQ(buffer.getKnownRowCount(), 0u);
+    EXPECT_EQ(buffer.getKnownRowCount(), 1u);
     buffer.seal();
 
     enter(buffer, {7, 5, 5, 3}, keys);
-    EXPECT_EQ(buffer.getKnownRowCount(), 2u);
+    EXPECT_EQ(buffer.getKnownRowCount(), 3u);
 }
 
 // A join that keeps no row of a chunk abandons its batch: the keys stay numbered, and the next
