@@ -24,6 +24,26 @@ using namespace mlir::nl;
 
 namespace storage = mlir::storage;
 
+namespace {
+
+// The key count of the nl.dependent_buffer making @param state, which @param op enters or
+// collects @param keyCount key columns of
+LogicalResult verifyDependentKeyCount(Operation* op, Value state, size_t keyCount) {
+    if (keyCount == 0) {
+        return op->emitOpError("requires at least one key column");
+    }
+
+    DependentBuffer buffer = state.getDefiningOp<DependentBuffer>();
+    if (buffer && buffer.getKeys() != keyCount) {
+        return op->emitOpError("has ") << keyCount << " key columns, but its nl.dependent_buffer has "
+                                       << buffer.getKeys();
+    }
+
+    return success();
+}
+
+}
+
 #define GET_OP_CLASSES
 #include "NLOps.cpp.inc"
 
@@ -132,6 +152,44 @@ LogicalResult HashJoinProbe::verify() {
             return emitOpError("chunk ") << columnIndex
                                          << " must have the same type as probe column "
                                          << columnIndex;
+        }
+    }
+
+    return success();
+}
+
+LogicalResult DependentEnter::inferReturnTypes(MLIRContext* context,
+                                               std::optional<Location> location,
+                                               DependentEnter::Adaptor adaptor,
+                                               SmallVectorImpl<Type>& inferredReturnTypes) {
+    inferredReturnTypes.push_back(ChunkType::get(context, IntegerType::get(context, 64, IntegerType::Unsigned)));
+    for (const Value key : adaptor.getKeys()) {
+        inferredReturnTypes.push_back(key.getType());
+    }
+
+    return success();
+}
+
+LogicalResult DependentEnter::verify() {
+    return verifyDependentKeyCount(getOperation(), getState(), getKeys().size());
+}
+
+LogicalResult DependentCollect::verify() {
+    return verifyDependentKeyCount(getOperation(), getState(), getKeys().size());
+}
+
+// The iterator's chunks are the probed columns, then the table's
+LogicalResult DependentProbe::verify() {
+    const OperandRange columns = getColumns();
+    const ArrayRef<Type> chunkTypes = cast<IteratorType>(getResult().getType()).getChunkTypes();
+    if (chunkTypes.size() < columns.size()) {
+        return emitOpError("expects a chunk per column it pairs and per column of the table, but has ")
+               << chunkTypes.size() << " chunks for " << columns.size() << " columns";
+    }
+
+    for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+        if (columns[columnIndex].getType() != chunkTypes[columnIndex]) {
+            return emitOpError("chunk ") << columnIndex << " must have the type of column " << columnIndex;
         }
     }
 
