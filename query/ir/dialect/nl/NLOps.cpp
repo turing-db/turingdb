@@ -167,6 +167,8 @@ LogicalResult DependentEnter::inferReturnTypes(MLIRContext* context,
         inferredReturnTypes.push_back(key.getType());
     }
 
+    inferredReturnTypes.push_back(IntegerType::get(context, 1));
+
     return success();
 }
 

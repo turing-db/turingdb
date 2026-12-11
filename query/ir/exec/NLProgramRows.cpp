@@ -140,6 +140,14 @@ NLLazyValue::NLLazyValue(const Column* row, Column* constant, NLUnaryFn read)
 {
 }
 
+NLIfData::NLIfData(const bool* condition)
+    : _condition(condition)
+{
+}
+
+NLIfData::~NLIfData() {
+}
+
 NLLazyFillData::NLLazyFillData(NLLazyState* state, const Column* rows)
     : _state(state),
     _rows(rows)

@@ -218,17 +218,17 @@ def DependentEnter : NLOp<"dependent_enter", [InferTypeOpAdaptor]> {
     Gives each row of the chunk the slot of its key, and a key the table has not seen a
     new slot. Its results are the slot of each row, then one row per key the factor's
     body has to run over: the keys new to the table, once each, in the order they first
-    appear. The body runs over those rows and nl.dependent_collect files what it makes
-    under their slots.
+    appear, then whether the join keeps the chunk's rows in the table. The body runs over
+    those rows and nl.dependent_collect files what it makes under their slots.
 
-      %slot, %newFirst, %newDestination = nl.dependent_enter %rides, (%first, %destination)
+      %slot, %newFirst, %newDestination, %keeps = nl.dependent_enter %rides, (%first, %destination)
           : !nl.chunk<!storage.node_id>, !nl.chunk<!storage.node_id>
 
-    The results' types are those of the slots, then those of the keys.
+    The results' types are those of the slots, then those of the keys, then i1.
   }];
 
   let arguments = (ins NLDependentStateHandle:$state, Variadic<NLChunk>:$keys);
-  let results   = (outs NLUInt64Chunk:$slots, Variadic<NLChunk>:$new_keys);
+  let results   = (outs NLUInt64Chunk:$slots, Variadic<NLChunk>:$new_keys, I1:$keeps);
 
   let assemblyFormat = [{
     $state `,` `(` $keys `)` attr-dict `:` qualified(type($keys))

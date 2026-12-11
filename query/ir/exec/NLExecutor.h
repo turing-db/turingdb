@@ -158,6 +158,7 @@ public:
     // Run a lazy fill's region in the first step of the slot's run its rows chunk holds a row
     // in, and keep each row it yields as the constant it is
     static void runLazyFill(NLExecutionContext* context, NLFunctionData* data);
+    static void runIf(NLExecutionContext* context, NLFunctionData* data);
 
     // Reset a limit counter to its budget; runs each time its block runs.
     static void runLimitInit(NLExecutionContext* context, NLFunctionData* data);

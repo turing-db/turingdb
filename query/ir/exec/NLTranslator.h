@@ -308,6 +308,9 @@ private:
     llvm::DenseMap<mlir::Value, NLDependentSite*> _openDependentSites;
     llvm::DenseMap<mlir::Value, NLDependentSite*> _dependentSitesBySlots;
 
+    // i1 SSA value -> the flag the op defining it writes once per step, which an nl.if reads
+    llvm::DenseMap<mlir::Value, const bool*> _conditions;
+
     // nl.distinct handle SSA value -> the runtime seen-set it produces, so the
     // nl.distinct_filter that names the handle finds the same set
     llvm::DenseMap<mlir::Value, NLDistinctState*> _distinctStates;
@@ -952,6 +955,7 @@ private:
     void translateMembershipTable(mlir::nl::MembershipTable table, NLStmtContainer* body);
     void translateLazySlot(mlir::nl::LazySlot slot, NLStmtContainer* body);
     void translateLazyFill(mlir::nl::LazyFill fill, NLStmtContainer* body);
+    void translateIf(mlir::nl::If ifOp, NLStmtContainer* body);
     void translateInTable(mlir::nl::InTable inTable, NLStmtContainer* body);
 
     void translateShortestPathBuffer(mlir::nl::ShortestPathBuffer buffer, NLStmtContainer* body);
