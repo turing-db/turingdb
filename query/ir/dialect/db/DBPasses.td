@@ -252,6 +252,11 @@ def FoldConstantLayouts : Pass<"fold_constant_layouts"> {
     let dependentDialects = ["mlir::db::DB"];
 }
 
+def FormDependentFactors : Pass<"form_dependent_factors"> {
+    let summary = "Compute once per distinct key what a hop or a walk and the ops after it compute from that key alone, constants and parameters, as a db.dependent_factor, and join each row to the rows of its key";
+    let dependentDialects = ["mlir::db::DB"];
+}
+
 def FoldConstantMapKeys : Pass<"fold_constant_map_keys"> {
     let summary = "Fold a dynamic_map_key whose key column holds one string on every row into the static_map_key of that string, where every row of its map holds a map, a node, an edge or null";
     let dependentDialects = ["mlir::db::DB"];

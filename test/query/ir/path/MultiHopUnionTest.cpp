@@ -174,7 +174,9 @@ TEST_F(MultiHopUnionTest, gathersTheThreeHopNeighbourhood) {
 
 // Each hop on its own, so the union above is read against what its branches contribute:
 // the four of hop 1, the four of hop 2, and the seven of hop 3 - of which only Maxime(8),
-// Animals(10) and Martina(11) are new.
+// Animals(10) and Martina(11) are new. The third hop is a dependent join, which hands on the
+// rows of each row it reads in turn, so Martina, past Cooking(5), comes before Animals, past
+// Luc(9).
 TEST_F(MultiHopUnionTest, gathersTheSameNodesOneHopAtATime) {
     expectRows("MATCH (s {name: 'Remy'})--(a) RETURN DISTINCT id(a) AS id",
                idRows({"1", "6", "2", "3"}));
@@ -183,7 +185,7 @@ TEST_F(MultiHopUnionTest, gathersTheSameNodesOneHopAtATime) {
                idRows({"0", "4", "5", "9"}));
 
     expectRows("MATCH (s {name: 'Remy'})--()--()--(c) RETURN DISTINCT id(c) AS id",
-               idRows({"1", "6", "2", "3", "8", "10", "11"}));
+               idRows({"1", "6", "2", "3", "8", "11", "10"}));
 }
 
 // The hops are walks and not simple paths, so they revisit heavily: 6 walks at one hop, 15

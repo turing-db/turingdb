@@ -63,6 +63,7 @@ add_mlir_library(turing_db_ir_dbdialect_s
   DBColumnElement.cpp
   DBCrossProducts.cpp
   DBDialect.cpp
+  DBDependentPasses.cpp
   DBExplorePasses.cpp
   DBFactorPasses.cpp
   DBFilterMigration.cpp
