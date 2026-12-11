@@ -283,22 +283,22 @@ void DBLowering::foldBroadcastsIntoOutputs(mlir::func::FuncOp nlFunction) {
 
 void DBLowering::lowerFilter(mlir::db::FilterOp filter) {
     llvm::SmallVector<mlir::Value, 4> columnChunks;
-    llvm::SmallVector<mlir::Type, 4> resultTypes;
     for (const mlir::Value column : filter.getColumnsToFilter()) {
-        const mlir::Value columnChunk = mapValue(column);
-        const mlir::Type chunkType = columnChunk.getType();
-
-        columnChunks.push_back(columnChunk);
-        resultTypes.push_back(chunkType);
+        columnChunks.push_back(mapValue(column));
     }
 
-    // A predicate over constants alone holds one value standing for every row, and the cut
-    // reads a mask row by row: it is laid out over the rows of the columns it cuts, so the
-    // mask has exactly as many rows as they do - the driving relation's when a column of
-    // it is what the cut carries, and the single row a projection of constants is when
-    // nothing drives it.
-    const mlir::Value maskDriver = cardinalityDriver(columnChunks);
-    const mlir::Value maskChunk = rowAlignedChunk(mapValue(filter.getMask()), maskDriver);
+    // A constant holds one value standing for every row, and the cut reads its mask and its
+    // columns row by row: each constant among them is laid out over the rows the cut carries -
+    // the driving relation's when a column of it is what the cut carries, and the single row a
+    // projection of constants is when nothing drives it.
+    const mlir::Value rowsDriver = cardinalityDriver(columnChunks);
+    const mlir::Value maskChunk = rowAlignedChunk(mapValue(filter.getMask()), rowsDriver);
+
+    llvm::SmallVector<mlir::Type, 4> resultTypes;
+    for (mlir::Value& columnChunk : columnChunks) {
+        columnChunk = rowAlignedChunk(columnChunk, rowsDriver);
+        resultTypes.push_back(columnChunk.getType());
+    }
 
     // Inserted into the deepest block, where all operands are defined
     mlir::Value insertionReference = maskChunk;
