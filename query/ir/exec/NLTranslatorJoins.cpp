@@ -209,6 +209,162 @@ NLJoinKeyFunctions NLTranslator::selectJoinKeyFunctionsForChunkType(mlir::Type c
     return NLExecutor::selectJoinKeyFunctions(chunkKindFromElementType(elementType));
 }
 
+void NLTranslator::translateDependentBuffer(nl::DependentBuffer buffer, NLStmtContainer* body) {
+    NLDependentBuffer* table = _program->allocDependentBuffer();
+    _dependentBuffers[buffer.getState()] = table;
+
+    NLDependentResetData* resetData = _program->allocFunctionData<NLDependentResetData>(table);
+    body->emplaceStmt(&NLExecutor::runDependentReset, resetData);
+}
+
+void NLTranslator::translateDependentEnter(nl::DependentEnter enter, NLStmtContainer* body) {
+    const mlir::Value state = enter.getState();
+    NLDependentBuffer* table = dependentBufferFor(state);
+    keyDependentBuffer(state, enter.getKeys());
+
+    ColumnVector<uint64_t>* slots = static_cast<ColumnVector<uint64_t>*>(allocColumn(enter.getSlots()));
+    NLDependentEnterData* data = _program->allocFunctionData<NLDependentEnterData>(table, slots);
+
+    for (const auto [key, newKey] : llvm::zip_equal(enter.getKeys(), enter.getNewKeys())) {
+        data->addKey(NLCarriedColumn(getColumn(key),
+                                     allocColumn(newKey),
+                                     selectGatherForChunkType(key.getType())));
+    }
+
+    body->emplaceStmt(&NLExecutor::runDependentEnter, data);
+}
+
+void NLTranslator::translateDependentCollect(nl::DependentCollect collect, NLStmtContainer* body) {
+    const mlir::Value state = collect.getState();
+    NLDependentBuffer* table = dependentBufferFor(state);
+    keyDependentBuffer(state, collect.getKeys());
+
+    const mlir::OperandRange columns = collect.getColumns();
+    llvm::SmallVector<mlir::Type, 4>& columnTypes = _dependentColumnTypes[state];
+    const bool allocatesTheTable = table->getColumnBuffers().empty() && columnTypes.empty();
+
+    if (allocatesTheTable) {
+        for (const mlir::Value column : columns) {
+            columnTypes.push_back(column.getType());
+            table->addColumnBuffer(allocColumnForChunkType(column.getType()));
+        }
+    }
+
+    if (columns.size() != columnTypes.size()) {
+        throw IRException("every nl.dependent_collect of a table must collect its columns");
+    }
+
+    NLDependentCollectData* data = _program->allocFunctionData<NLDependentCollectData>(table);
+    for (const mlir::Value key : collect.getKeys()) {
+        data->addKeyColumn(getColumn(key));
+    }
+
+    for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+        const mlir::Value column = columns[columnIndex];
+        const mlir::Type chunkType = column.getType();
+        if (chunkType != columnTypes[columnIndex]) {
+            throw IRException("every nl.dependent_collect of a table must collect columns of its types");
+        }
+
+        Column* bufferColumn = table->getColumnBuffers()[columnIndex];
+        const NLOwnedAppendFunction appendOwned = NLExecutor::selectOwnedAppendFunction(bufferColumn);
+        const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(chunkType);
+
+        data->addAppend(NLSortCollectData::Append {getColumn(column),
+                                                   bufferColumn,
+                                                   append,
+                                                   appendOwned});
+    }
+
+    body->emplaceStmt(&NLExecutor::runDependentCollect, data);
+}
+
+void NLTranslator::translateDependentProbeLoop(const IteratorConfig& config,
+                                               mlir::Block& loopBody,
+                                               NLLimitState* limit,
+                                               NLStmtContainer* body) {
+    const mlir::Value state = config._dependentState;
+    NLDependentBuffer* table = dependentBufferFor(state);
+    const std::span<const mlir::Value> columns = config._probeColumns;
+
+    // The table's buffers are allocated by the collect, which the lowering places in the
+    // factor's body ahead of this probe
+    const llvm::SmallVector<mlir::Type, 4>& tableTypes = _dependentColumnTypes[state];
+    if (loopBody.getNumArguments() != columns.size() + tableTypes.size()) {
+        throw IRException("nl.dependent_probe emits one column per column it pairs and per column of its table");
+    }
+
+    const ColumnVector<uint64_t>* slots = static_cast<const ColumnVector<uint64_t>*>(getColumn(config._dependentSlots));
+    NLDependentProbeLoopData* data = _program->allocFunctionData<NLDependentProbeLoopData>(table, slots);
+    data->setLimit(limit);
+
+    data->getProbeIndices()->reserve(_program->getChunkSize());
+    data->getTableIndices()->reserve(_program->getChunkSize());
+
+    for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+        const mlir::Value column = columns[columnIndex];
+
+        Column* output = allocColumnForChunkType(column.getType());
+        _valueSlots[loopBody.getArgument(static_cast<unsigned>(columnIndex))] = output;
+
+        data->addProbeColumn(NLCarriedColumn(getColumn(column),
+                                             output,
+                                             selectGatherForChunkType(column.getType())));
+    }
+
+    for (size_t columnIndex = 0; columnIndex < tableTypes.size(); columnIndex++) {
+        const mlir::Value bound = loopBody.getArgument(static_cast<unsigned>(columns.size() + columnIndex));
+        const mlir::Type tableType = tableTypes[columnIndex];
+
+        if (bound.getType() != tableType) {
+            throw IRException("nl.dependent_probe must declare each column of its table as the chunk type the nl.dependent_collect appended");
+        }
+
+        Column* output = allocColumnForChunkType(tableType);
+        _valueSlots[bound] = output;
+
+        data->addTableColumn(NLCarriedColumn(table->getColumnBuffers()[columnIndex],
+                                             output,
+                                             selectGatherForChunkType(tableType)));
+    }
+
+    body->emplaceStmt(&NLExecutor::runDependentProbeLoop, data);
+
+    translateBlock(loopBody, data->getStmts());
+}
+
+NLDependentBuffer* NLTranslator::dependentBufferFor(mlir::Value handle) const {
+    const auto bufferIt = _dependentBuffers.find(handle);
+    if (bufferIt == _dependentBuffers.end()) {
+        throw IRException("dependent join handle must be produced by an nl.dependent_buffer");
+    }
+
+    return bufferIt->second;
+}
+
+void NLTranslator::keyDependentBuffer(mlir::Value handle, mlir::ValueRange keys) {
+    llvm::SmallVector<mlir::Type, 4>& keyTypes = _dependentKeyTypes[handle];
+    if (!keyTypes.empty()) {
+        const bool keysAlike = llvm::equal(keyTypes, keys.getTypes());
+        if (!keysAlike) {
+            throw IRException("every nl.dependent_enter and nl.dependent_collect of a table must key it alike");
+        }
+
+        return;
+    }
+
+    NLDependentBuffer* table = dependentBufferFor(handle);
+    for (const mlir::Value key : keys) {
+        keyTypes.push_back(key.getType());
+
+        NLGroupHashKey hashKey;
+        buildGroupHashKey(key.getType(), hashKey);
+        table->addKey(hashKey);
+    }
+
+    table->chooseTable();
+}
+
 void NLTranslator::translateCrossProductLoop(const IteratorConfig& config,
                                              mlir::Block& loopBody,
                                              NLLimitState* limit,

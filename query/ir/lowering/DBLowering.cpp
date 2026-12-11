@@ -176,6 +176,7 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
     _fusedLimits.clear();
     _loweredAhead.clear();
     _blocksHoldingAWrite.clear();
+    _dependentBuffers.clear();
 
     for (const auto [dbArgument, nlArgument] : llvm::zip_equal(dbFunction.getArguments(), nlFunction.getArguments())) {
         _valueMap[dbArgument] = nlArgument;
@@ -265,6 +266,7 @@ void DBLowering::eraseOps(const llvm::SetVector<mlir::Operation*>& operations) {
     forgetValuesDefinedWithin(operations, _limitHandles);
     forgetValuesDefinedWithin(operations, _propertyTypes);
     forgetValuesDefinedWithin(operations, _edgeTypeSets);
+    forgetValuesDefinedWithin(operations, _dependentBuffers);
 
     while (_lastHoisted && operations.contains(_lastHoisted)) {
         _lastHoisted = _lastHoisted->getPrevNode();
@@ -461,6 +463,8 @@ void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
         lowerCrossProduct(crossProduct);
     } else if (mlir::db::HashJoin hashJoin = mlir::dyn_cast<mlir::db::HashJoin>(operation)) {
         lowerHashJoin(hashJoin);
+    } else if (mlir::db::DependentJoin dependentJoin = mlir::dyn_cast<mlir::db::DependentJoin>(operation)) {
+        lowerDependentJoin(dependentJoin);
     } else if (mlir::db::Union unionOp = mlir::dyn_cast<mlir::db::Union>(operation)) {
         lowerUnion(unionOp);
     } else if (mlir::db::Conditional conditional = mlir::dyn_cast<mlir::db::Conditional>(operation)) {
@@ -607,6 +611,8 @@ void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
         lowerBinaryFunction(&operation);
     } else if (mlir::isa<mlir::func::ReturnOp>(operation)) {
         // We already added a ReturnOp to the nl function
+    } else if (mlir::isa<mlir::db::DependentFactor>(operation)) {
+        // Each join of the factor lowers its body where the join runs
     } else if (!lowerSystemCommand(operation)) {
         throw IRException("DBLowering cannot lower operation '"
                           + operation.getName().getStringRef().str() + "'");

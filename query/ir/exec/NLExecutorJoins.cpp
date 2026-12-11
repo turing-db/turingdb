@@ -427,6 +427,110 @@ void NLExecutor::runHashJoinCollect(NLExecutionContext* context, NLFunctionData*
     }
 }
 
+void NLExecutor::runDependentReset(NLExecutionContext* context, NLFunctionData* data) {
+    const NLDependentResetData* reset = static_cast<NLDependentResetData*>(data);
+    reset->getBuffer()->reset();
+}
+
+void NLExecutor::runDependentEnter(NLExecutionContext* context, NLFunctionData* data) {
+    NLDependentEnterData* enter = static_cast<NLDependentEnterData*>(data);
+    NLDependentBuffer* buffer = enter->getBuffer();
+
+    const std::vector<const Column*>& keys = enter->getKeyColumns();
+    const size_t rowCount = keys.front()->size();
+    buffer->enter(keys, rowCount);
+
+    const std::vector<size_t>& rowSlots = buffer->getRowSlots();
+    std::vector<uint64_t>& slots = enter->getSlots()->getRaw();
+    slots.resize(rowCount);
+    std::copy_n(rowSlots.begin(), rowCount, slots.begin());
+
+    const std::span<const size_t> newKeyRows = buffer->getNewKeyRows();
+    for (const NLCarriedColumn& key : enter->getNewKeys()) {
+        const NLGatherFunction gather = key.getGatherFunc();
+        gather(key.getInput(), newKeyRows, key.getOutput());
+    }
+}
+
+void NLExecutor::runDependentCollect(NLExecutionContext* context, NLFunctionData* data) {
+    NLDependentCollectData* collect = static_cast<NLDependentCollectData*>(data);
+    NLDependentBuffer* buffer = collect->getBuffer();
+
+    const std::vector<const Column*>& keys = collect->getKeyColumns();
+    buffer->file(keys, keys.front()->size());
+
+    for (const NLSortCollectData::Append& append : collect->appends()) {
+        appendCollectedChunk(append, buffer->values());
+    }
+}
+
+void NLExecutor::runDependentProbeLoop(NLExecutionContext* context, NLFunctionData* data) {
+    NLDependentProbeLoopData* probe = static_cast<NLDependentProbeLoopData*>(data);
+    NLDependentBuffer* buffer = probe->getBuffer();
+    buffer->seal();
+
+    const std::vector<uint64_t>& slots = probe->getSlots()->getRaw();
+    const size_t rowCount = slots.size();
+
+    const size_t chunkSize = context->getChunkSize();
+    const NLLimitState* limit = probe->getLimit();
+    const NLStmtContainer* loopBody = probe->getStmts();
+
+    std::vector<size_t>& probeRaw = probe->getProbeIndices()->getRaw();
+    std::vector<size_t>& tableRaw = probe->getTableIndices()->getRaw();
+    probeRaw.resize(chunkSize);
+    tableRaw.resize(chunkSize);
+
+    // A step may start and end partway through the run of one row, so the cursor holds the
+    // row reached and how far into its run the pairs have gone. A join of the same factor
+    // nested in the body grows the table, so its runs and order are read again each step.
+    size_t row = 0;
+    size_t runPosition = 0;
+
+    NLStepBudget budget(limit, chunkSize, /*sizesSteps=*/limit != nullptr);
+
+    while (row < rowCount && !budget.isSpent()) {
+        const size_t stepBudget = budget.nextStepRows();
+        const std::vector<size_t>& order = buffer->getRowOrder();
+        size_t pairCount = 0;
+
+        while (row < rowCount && pairCount < stepBudget) {
+            const NLDependentBuffer::Run run = buffer->getRun(slots[row]);
+            const size_t taken = std::min(run._size - runPosition, stepBudget - pairCount);
+            const auto runRows = order.begin() + static_cast<std::ptrdiff_t>(run._begin + runPosition);
+
+            std::fill_n(probeRaw.begin() + static_cast<std::ptrdiff_t>(pairCount), taken, row);
+            std::copy_n(runRows, taken, tableRaw.begin() + static_cast<std::ptrdiff_t>(pairCount));
+            pairCount += taken;
+            runPosition += taken;
+
+            if (runPosition == run._size) {
+                row++;
+                runPosition = 0;
+            }
+        }
+
+        if (pairCount == 0) {
+            return;
+        }
+
+        const std::span<const size_t> probePairs = std::span {probeRaw}.first(pairCount);
+        const std::span<const size_t> tablePairs = std::span {tableRaw}.first(pairCount);
+
+        for (const NLCarriedColumn& column : probe->probeColumns()) {
+            const NLGatherFunction gather = column.getGatherFunc();
+            gather(column.getInput(), probePairs, column.getOutput());
+        }
+
+        for (const NLCarriedColumn& column : probe->tableColumns()) {
+            const NLGatherFunction gather = column.getGatherFunc();
+            gather(column.getInput(), tablePairs, column.getOutput());
+        }
+
+        runBody(context, loopBody);
+    }
+}
+
 void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionData* data) {
     NLHashJoinProbeLoopData* probe = static_cast<NLHashJoinProbeLoopData*>(data);
     const NLHashJoinState* state = probe->getState();
