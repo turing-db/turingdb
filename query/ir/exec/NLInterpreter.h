@@ -6,6 +6,8 @@
 
 #include "iterators/ChunkConfig.h"
 
+#include "NLExecutionContext.h"
+
 namespace db {
 
 class GraphView;
@@ -55,6 +57,8 @@ public:
 
     Status run();
 
+    void setDependentJoinSettings(const NLDependentJoinSettings& settings) { _dependentJoinSettings = settings; }
+
 private:
     mlir::ModuleOp _module;
     const GraphView* _view {nullptr};
@@ -65,6 +69,7 @@ private:
     MetadataBuilder* _metadataBuilder {nullptr};
     const ProcedureContext* _procedureContext {nullptr};
     const ParameterMap* _parameters {nullptr};
+    NLDependentJoinSettings _dependentJoinSettings;
 };
 
 }

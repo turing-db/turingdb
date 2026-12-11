@@ -303,6 +303,11 @@ private:
     llvm::DenseMap<mlir::Value, llvm::SmallVector<mlir::Type, 4>> _dependentKeyTypes;
     llvm::DenseMap<mlir::Value, llvm::SmallVector<mlir::Type, 4>> _dependentColumnTypes;
 
+    // The join an nl.dependent_enter opens: by its table's handle until the next enter of that
+    // table, for the collect of its body, and by its slots, for its probe
+    llvm::DenseMap<mlir::Value, NLDependentSite*> _openDependentSites;
+    llvm::DenseMap<mlir::Value, NLDependentSite*> _dependentSitesBySlots;
+
     // nl.distinct handle SSA value -> the runtime seen-set it produces, so the
     // nl.distinct_filter that names the handle finds the same set
     llvm::DenseMap<mlir::Value, NLDistinctState*> _distinctStates;
