@@ -86,3 +86,6 @@ add_ir_tests(test_query_ir_limit_behind_filtered_pairs LimitBehindFilteredPairsT
 
 # A pair loop under a LIMIT sizes its steps as a scan does, whatever its body drops.
 add_ir_tests(test_query_ir_pair_loop_steps PairLoopStepsTest.cpp)
+
+# The dependent factor and join cases parse hand-written db IR, with no graph.
+add_ir_tests(test_query_ir_dependent_join_op DependentJoinOpTest.cpp)

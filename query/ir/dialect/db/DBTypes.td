@@ -82,6 +82,15 @@ def DistinctSetType : TuringType<"DistinctSet", "distinct_set"> {
     }];
 }
 
+// A dataflow over a key that several db.dependent_join read the rows of, each key's once
+def DependentFactorType : TuringType<"DependentFactor", "dependent_factor"> {
+    let summary = "A db.dependent_factor, named by every db.dependent_join reading its rows";
+    let description = [{
+        Produced by db.dependent_factor and read by every db.dependent_join that joins its
+        rows to the rows in flight. Two joins naming one factor share its rows.
+    }];
+}
+
 // The rows in flight held once for several dataflows to read in turn: the branches of a
 // UNION that a NEXT hands the whole table it returned.
 def MaterializedType : TuringType<"Materialized", "materialized"> {

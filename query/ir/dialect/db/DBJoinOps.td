@@ -132,9 +132,109 @@ def HashJoin : TuringOp<"hash_join", [Pure, DeclareOpInterfaceMethods<ColumnCarr
 }
 
 /**
+* DependentFactor
+*/
+def DependentFactor : TuringOp<"dependent_factor", [Pure]> {
+  let summary = "Hold a dataflow over a key, whose rows every join naming it reads once per key";
+
+  let description = [{
+    The dependent side of a db.dependent_join: a dataflow that reads the columns of a
+    row of its key and nothing else of the rows in flight. Its body takes the key as its
+    arguments, one row per key, and ends in a db.yield that leads with the key as the body
+    left it, filtered and repeated by its ops, then names the columns the factor adds:
+
+      %board = db.dependent_factor {
+      ^bb0(%station: !db.column<!storage.node_id>):
+        %from, %edge, %type, %first = db.get_out_edges_by_type_and_label(%station, ["WED"], ["MODE"], {}) : ...
+        %depart = db.get_node_properties(%first, "depart") : ...
+        db.yield %from, %first, %depart : ...
+      }
+
+    The body reads its arguments, query parameters and constants, and nothing else
+    defined outside it, so the factor sits anywhere above the joins naming it and two
+    equal factors are one. It writes nothing, and the rows it makes for a key do not
+    depend on the other keys it runs over: no op of its block cuts, dedups, sorts or
+    aggregates rows.
+
+    The op only names the dataflow. Each join runs the body for the keys no join before
+    it brought, and every join naming one factor reads one table of its rows.
+  }];
+
+  let results = (outs DependentFactorType:$factor);
+
+  // Exactly one block, taking the key and ending in a db.yield.
+  let regions = (region SizedRegion<1>:$body);
+
+  let assemblyFormat = "$body attr-dict";
+
+  let hasVerifier = 1;
+
+  // The only builder creates the body's block, taking one argument per key column; the
+  // caller fills it and ends it with a db.yield.
+  let skipDefaultBuilders = 1;
+  let builders = [
+      OpBuilder<(ins "::mlir::TypeRange":$keyTypes)>
+  ];
+
+  let extraClassDeclaration = [{
+    // The db.yield ending the body
+    Yield getBodyYield();
+
+    // The number of key columns, the arguments of the body
+    size_t getKeyCount();
+  }];
+}
+
+/**
+* DependentJoin
+*/
+def DependentJoin : TuringOp<"dependent_join", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getRowSource", "getCarrySetMutable"]>, RowOrderOpInterface, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
+  let summary = "Join each row in flight to the rows a db.dependent_factor makes for its key";
+
+  let description = [{
+    A hop whose dependent side is any dataflow. `keys` are the columns of a row the
+    factor reads, one per argument of its body, and `columns_to_carry` the columns the
+    join repeats beside each row it makes:
+
+      %station, %first, %depart, %arrival = db.dependent_join(%board, %prevCalling, {%arrival}) : ...
+
+    Each input row comes out once per row its key has in the factor, in the order the
+    factor made them, and the input rows keep their order. A row whose key has no row in
+    the factor is dropped, as a hop drops a node with no edge. The results are the key,
+    the columns the factor adds - its yield past the key - and the carry set.
+
+    The rows of a key are those the body makes when it runs over that key alone. A join
+    runs the body once for each key no join of the factor brought before, and keeps its
+    rows for the rest of the run.
+  }];
+
+  let arguments = (ins DependentFactorType:$factor,
+                       Variadic<Column>:$keys,
+                       Variadic<Column>:$columns_to_carry);
+
+  let results = (outs Variadic<Column>:$results);
+
+  let assemblyFormat = [{
+    `(` $factor `,` custom<KeysAndCarrySet>($keys, $columns_to_carry) `)` attr-dict `:` functional-type(operands, results)
+  }];
+
+  let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    // The db.dependent_factor the join reads the rows of
+    DependentFactor getFactorOp();
+
+    // The results holding the key, the columns the factor adds, and the carry set
+    ::mlir::ResultRange getKeyResults();
+    ::mlir::ResultRange getFactorResults();
+    ::mlir::ResultRange getCarriedResults();
+  }];
+}
+
+/**
 * Yield
 */
-def Yield : TuringOp<"yield", [Pure, Terminator, ParentOneOf<["CrossProduct", "HashJoin", "Union", "Conditional", "ExplorePaths", "LazyConstant"]>]> {
+def Yield : TuringOp<"yield", [Pure, Terminator, ParentOneOf<["CrossProduct", "HashJoin", "Union", "Conditional", "ExplorePaths", "LazyConstant", "DependentFactor"]>]> {
   let summary = "Name the columns a region contributes to the result of the op holding it";
 
   let description = [{
@@ -148,7 +248,8 @@ def Yield : TuringOp<"yield", [Pure, Terminator, ParentOneOf<["CrossProduct", "H
     db.conditional, naming the rows that branch adds to them. It terminates each
     condition of a db.conditional and the hop region of a db.explore_paths too, yielding
     one boolean column: whether the row takes the branch, or which candidates of a hop
-    pass its predicate. It ends the body of a db.lazy_constant with the one value it keeps.
+    pass its predicate. It ends the body of a db.lazy_constant with the one value it keeps,
+    and the body of a db.dependent_factor with its key, then the columns it adds.
   }];
 
   let arguments = (ins Variadic<Column>:$columns);
