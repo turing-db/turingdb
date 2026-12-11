@@ -255,3 +255,38 @@ func.func @main() {
     EXPECT_EQ(countOps<mlir::db::NotOp>(*module), CHAIN_LENGTH);
     EXPECT_EQ(notsOverRows, 0u);
 }
+
+TEST_F(DeepChainPassesTest, formsAFactorOverALongConjunctionAfterAHop) {
+    std::string program = R"mlir(
+func.func @main() {
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %s, %e, %t, %via = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %from, %e1, %t1, %o = db.get_out_edges(%via, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %age = db.get_node_properties(%o, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %k = db.constant(32 : i64)
+  %m0 = db.eq %age, %k : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
+)mlir";
+
+    for (size_t link = 1; link <= CHAIN_LENGTH; link++) {
+        const std::string index = std::to_string(link);
+        const std::string previous = std::to_string(link - 1);
+
+        program += "  %c" + index + " = db.constant(" + index + " : i64)\n";
+        program += "  %ne" + index + " = db.neq %age, %c" + index
+                 + " : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>\n";
+        program += "  %m" + index + " = db.and %m" + previous + ", %ne" + index
+                 + " : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>\n";
+    }
+
+    program += "  %of = db.filter(%m" + std::to_string(CHAIN_LENGTH)
+             + ", {%o}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>\n";
+    program += "  db.output(%of) : !db.column<!storage.node_id>\n  return\n}\n";
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = parse(program);
+    ASSERT_TRUE(module);
+    ASSERT_TRUE(runPass(*module, mlir::db::createFormDependentFactors()));
+
+    EXPECT_EQ(countOps<mlir::db::DependentFactor>(*module), 1u);
+    EXPECT_EQ(countOps<mlir::db::DependentJoin>(*module), 1u);
+    EXPECT_EQ(countOps<mlir::db::AndOp>(*module), CHAIN_LENGTH);
+}
