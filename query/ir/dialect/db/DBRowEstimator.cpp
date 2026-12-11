@@ -82,6 +82,70 @@ void collectHopTypeChecks(const SeedPattern& pattern, llvm::DenseMap<Operation*,
     }
 }
 
+RegionRows countFactorRows(Region& factor, const RowEstimator& estimator) {
+    const CostModelSettings& costModel = estimator.getCostModel();
+
+    llvm::DenseMap<Region*, RegionRows> regionRows;
+    WalkKnowledge knowledge;
+
+    const auto columnItself = [](Value column) {
+        return column;
+    };
+
+    const auto countRows = [&](Operation* op) {
+        if (isa<DependentFactor>(op)) {
+            return;
+        }
+
+        RegionRows nested;
+        if (HashJoin join = dyn_cast<HashJoin>(op)) {
+            const double leftRows = estimateRegionRows(regionRows.lookup(&join.getLeftFactor()), costModel);
+            const double rightRows = estimateRegionRows(regionRows.lookup(&join.getRightFactor()), costModel);
+            nested = RegionRows {std::min(leftRows, rightRows), true};
+        } else {
+            for (Region& region : op->getRegions()) {
+                const RegionRows counted = regionRows.lookup(&region);
+                nested._rows *= counted._rows;
+                nested._countedASource = nested._countedASource || counted._countedASource;
+            }
+        }
+
+        RegionRows& rows = regionRows[op->getParentRegion()];
+        rows._rows *= nested._rows;
+        rows._countedASource = rows._countedASource || nested._countedASource;
+
+        if (FilterOp filter = dyn_cast<FilterOp>(op)) {
+            rows._rows *= estimator.getSelectivity(filter.getMask(), columnItself, knowledge);
+            return;
+        }
+
+        AggregateOpInterface aggregate = dyn_cast<AggregateOpInterface>(op);
+        if (aggregate && aggregate.getGroupingKeys().empty()) {
+            rows = RegionRows {1, true};
+            return;
+        }
+
+        const std::optional<double> seeded = estimateSourceRows(op, estimator, knowledge);
+        if (seeded) {
+            rows._countedASource = true;
+            rows._rows *= *seeded;
+            return;
+        }
+
+        const std::optional<double> multiplier = estimateRowMultiplier(op, estimator, knowledge);
+        if (multiplier) {
+            rows._rows *= *multiplier;
+        }
+    };
+
+    factor.walk([&](Operation* op) {
+        countRows(op);
+        knowledge.handOn(op);
+    });
+
+    return regionRows.lookup(&factor);
+}
+
 }
 
 bool mlir::db::collectScanLabels(ArrayAttr labelNames, const ::db::GraphMetadata& metadata, ::db::LabelSet& labels) {
@@ -857,6 +921,8 @@ std::optional<double> mlir::db::estimateSourceRows(Operation* op, const RowEstim
 std::optional<double> mlir::db::estimateRowMultiplier(Operation* op, const RowEstimator& estimator, WalkKnowledge& knowledge) {
     if (Unwind unwind = dyn_cast<Unwind>(op)) {
         return estimateListLength(unwind.getSource(), estimator.getCostModel());
+    } else if (DependentJoin join = dyn_cast<DependentJoin>(op)) {
+        return estimateRowsPerKey(join.getFactorOp(), estimator);
     } else if (!isEdgeHop(op)) {
         return std::nullopt;
     }
@@ -865,63 +931,11 @@ std::optional<double> mlir::db::estimateRowMultiplier(Operation* op, const RowEs
 }
 
 double mlir::db::estimateFactorRows(Region& factor, const RowEstimator& estimator) {
-    const CostModelSettings& costModel = estimator.getCostModel();
+    return estimateRegionRows(countFactorRows(factor, estimator), estimator.getCostModel());
+}
 
-    llvm::DenseMap<Region*, RegionRows> regionRows;
-    WalkKnowledge knowledge;
-
-    const auto columnItself = [](Value column) {
-        return column;
-    };
-
-    const auto countRows = [&](Operation* op) {
-        RegionRows nested;
-        if (HashJoin join = dyn_cast<HashJoin>(op)) {
-            const double leftRows = estimateRegionRows(regionRows.lookup(&join.getLeftFactor()), costModel);
-            const double rightRows = estimateRegionRows(regionRows.lookup(&join.getRightFactor()), costModel);
-            nested = RegionRows {std::min(leftRows, rightRows), true};
-        } else {
-            for (Region& region : op->getRegions()) {
-                const RegionRows counted = regionRows.lookup(&region);
-                nested._rows *= counted._rows;
-                nested._countedASource = nested._countedASource || counted._countedASource;
-            }
-        }
-
-        RegionRows& rows = regionRows[op->getParentRegion()];
-        rows._rows *= nested._rows;
-        rows._countedASource = rows._countedASource || nested._countedASource;
-
-        if (FilterOp filter = dyn_cast<FilterOp>(op)) {
-            rows._rows *= estimator.getSelectivity(filter.getMask(), columnItself, knowledge);
-            return;
-        }
-
-        AggregateOpInterface aggregate = dyn_cast<AggregateOpInterface>(op);
-        if (aggregate && aggregate.getGroupingKeys().empty()) {
-            rows = RegionRows {1, true};
-            return;
-        }
-
-        const std::optional<double> seeded = estimateSourceRows(op, estimator, knowledge);
-        if (seeded) {
-            rows._countedASource = true;
-            rows._rows *= *seeded;
-            return;
-        }
-
-        const std::optional<double> multiplier = estimateRowMultiplier(op, estimator, knowledge);
-        if (multiplier) {
-            rows._rows *= *multiplier;
-        }
-    };
-
-    factor.walk([&](Operation* op) {
-        countRows(op);
-        knowledge.handOn(op);
-    });
-
-    return estimateRegionRows(regionRows.lookup(&factor), costModel);
+double mlir::db::estimateRowsPerKey(DependentFactor factor, const RowEstimator& estimator) {
+    return countFactorRows(factor.getBody(), estimator)._rows;
 }
 
 void mlir::db::estimateWalk(const SeedPattern& pattern,
