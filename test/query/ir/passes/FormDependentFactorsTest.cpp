@@ -131,6 +131,39 @@ func.func @main() {
 }
 )mlir";
 
+// MATCH (n)-->(m)-->(p)-->(q) RETURN count(q): the hops after the first only expand the rows of
+// a node that can repeat, and computing them again costs less than storing and gathering them
+const char* const hopsAloneProgram = R"mlir(
+func.func @main() {
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %n1, %e1, %t1, %m = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %m1, %e2, %t2, %p = db.get_out_edges(%m, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %p1, %e3, %t3, %q = db.get_out_edges(%p, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %count = db.count(%q) : (!db.column<!storage.node_id>) -> !db.column<ui64>
+  db.output(%count) names ["count"] : !db.column<ui64>
+  return
+}
+)mlir";
+
+// MATCH (n)-->(m)-->(p)-->(q)-->(r) WHERE p.age > 30 RETURN count(r): the second hop and the
+// test of where it lands are worth a table, the two hops after them are not
+const char* const trailingHopsProgram = R"mlir(
+func.func @main() {
+  %thirty = db.constant(30 : i64)
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %n1, %e1, %t1, %m = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %m1, %e2, %t2, %p = db.get_out_edges(%m, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %age = db.get_node_properties(%p, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %older = db.gt %age, %thirty : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
+  %kept = db.filter(%older, {%p}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
+  %p1, %e3, %t3, %q = db.get_out_edges(%kept, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %q1, %e4, %t4, %r = db.get_out_edges(%q, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %count = db.count(%r) : (!db.column<!storage.node_id>) -> !db.column<ui64>
+  db.output(%count) names ["count"] : !db.column<ui64>
+  return
+}
+)mlir";
+
 }
 
 // form_dependent_factors over the shapes of a leg of the journey query. It takes from a hop or a
@@ -148,8 +181,9 @@ protected:
         module = mlir::parseSourceString<mlir::ModuleOp>(programText, mlir::ParserConfig(&_context));
         ASSERT_TRUE(module);
 
+        const mlir::db::DBPassContext passContext;
         mlir::PassManager passManager(&_context);
-        passManager.addPass(mlir::db::createFormDependentFactors());
+        passManager.addPass(mlir::db::createFormDependentFactors(&passContext));
         ASSERT_TRUE(mlir::succeeded(passManager.run(*module)));
         ASSERT_TRUE(mlir::succeeded(mlir::verify(*module))) << print(*module);
     }
@@ -281,4 +315,22 @@ TEST_F(FormDependentFactorsTest, endsTheFactorBeforeAFilterBehindAnOpThatCanRais
     EXPECT_EQ(countOutsideFactors<mlir::db::DivOp>(*module), 1u);
     EXPECT_EQ(countOutsideFactors<mlir::db::FilterOp>(*module), 1u);
     EXPECT_EQ(countInFactors<mlir::db::GetOutEdges>(*module), 1u);
+}
+
+TEST_F(FormDependentFactorsTest, formsNoFactorOverHopsAlone) {
+    mlir::OwningOpRef<mlir::ModuleOp> module;
+    formFactors(hopsAloneProgram, module);
+
+    EXPECT_EQ(countOps<mlir::db::DependentFactor>(*module), 0u) << print(*module);
+    EXPECT_EQ(countOps<mlir::db::GetOutEdges>(*module), 3u);
+}
+
+TEST_F(FormDependentFactorsTest, leavesOutsideTheHopsAfterACostlyHead) {
+    mlir::OwningOpRef<mlir::ModuleOp> module;
+    formFactors(trailingHopsProgram, module);
+
+    ASSERT_EQ(countOps<mlir::db::DependentFactor>(*module), 1u) << print(*module);
+    EXPECT_EQ(countInFactors<mlir::db::GetOutEdges>(*module), 1u) << print(*module);
+    EXPECT_EQ(countInFactors<mlir::db::FilterOp>(*module), 1u);
+    EXPECT_EQ(countOutsideFactors<mlir::db::GetOutEdges>(*module), 3u);
 }
