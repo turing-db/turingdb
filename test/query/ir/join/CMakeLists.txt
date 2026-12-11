@@ -106,3 +106,9 @@ add_ir_tests(test_query_ir_dependent_join_chunked DependentJoinChunkedTest.cpp)
 add_ir_tests(test_query_ir_dependent_join_bypass DependentJoinBypassTest.cpp)
 target_sources(test_query_ir_dependent_join_bypass PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../memory/HeapSamplingSink.cpp)
 target_include_directories(test_query_ir_dependent_join_bypass PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../memory)
+
+# The two paths of a dependent join: the kept path and the chain path, a cap crossed partway
+# through a chunk, a limit after the join, and the ops after two joins inside and past the budget.
+add_ir_tests(test_query_ir_dependent_join_paths DependentJoinPathsTest.cpp)
+target_sources(test_query_ir_dependent_join_paths PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../memory/HeapSamplingSink.cpp)
+target_include_directories(test_query_ir_dependent_join_paths PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../memory)

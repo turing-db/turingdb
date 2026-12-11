@@ -104,6 +104,11 @@ bool mlir::db::isEdgeColumn(Value column) {
     return type && isa<storage::EdgeIDType>(type.getType());
 }
 
+bool mlir::db::isStepScopedColumn(Value column) {
+    const ColumnType type = dyn_cast<ColumnType>(column.getType());
+    return type && isa<storage::PathRefType>(type.getType());
+}
+
 Type mlir::db::entityElementOf(Value column) {
     const ColumnType type = dyn_cast<ColumnType>(column.getType());
     if (!type) {

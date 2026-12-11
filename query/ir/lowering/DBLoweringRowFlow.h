@@ -8,4 +8,9 @@ namespace db {
 // runs one input row at a time, whatever it ends on
 bool runsPerRow(mlir::Operation* operation);
 
+// Whether the lowering of @param operation stays in the loops binding the rows it reads: it
+// hoists no accumulator into the root and opens no loop there, so each path of a dependent
+// join can lower it. A limit and a dedup qualify: the paths share the state they hoist.
+bool lowersInsideItsRows(mlir::Operation* operation);
+
 }

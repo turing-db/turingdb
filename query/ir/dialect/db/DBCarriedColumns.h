@@ -66,4 +66,9 @@ Value appendCarriedColumn(Operation* op, Value column, mlir::RewriterBase& rewri
 // not carry it yet
 Value carryThrough(Operation* op, Value column, mlir::RewriterBase& rewriter);
 
+// A copy of the factor of @param join, placed before it, that also takes the columns the join
+// carries: they are arguments after the key, carried through every op of the body that changes
+// its rows, and yielded after the columns the factor adds
+DependentFactor carryThroughFactor(DependentJoin join);
+
 }

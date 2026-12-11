@@ -267,6 +267,32 @@ def DependentCollect : NLOp<"dependent_collect", [AttrSizedOperandSegments]> {
 }
 
 /**
+* DependentKept
+*/
+// NOT Pure: the answer changes as the collects of the body run.
+def DependentKept : NLOp<"dependent_kept", []> {
+  let summary = "Say whether a dependent join keeps the rows of the chunk it entered last";
+  let description = [{
+    Runs after the factor's body. It holds when the enter chose to keep the chunk's rows
+    and no collect of the body took the table past its cap. The join then pairs the chunk's
+    rows with the rows of their slots, and otherwise runs the factor's body over the chunk's
+    own rows.
+
+      %kept = nl.dependent_kept %rides
+      nl.if %kept {
+        ...
+      } else {
+        ...
+      }
+  }];
+
+  let arguments = (ins NLDependentStateHandle:$state);
+  let results   = (outs I1:$kept);
+
+  let assemblyFormat = "$state attr-dict";
+}
+
+/**
 * DependentProbe
 */
 // Pure: given a filled table it pairs the same rows with the same chunk, and it writes only

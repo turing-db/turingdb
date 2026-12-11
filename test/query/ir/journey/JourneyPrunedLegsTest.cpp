@@ -190,26 +190,29 @@ TEST_F(JourneyPrunedLegsTest, keepsTheEarliestArrivalOfFourLegsAllDay) {
 // departures of a station and where a boarding takes you. The program holds one table per
 // factor, which the joins of every such leg name. Here the second leg still reads the
 // interchanges as the list literal of the first, a constant inside its ride factor, where the
-// third and fourth read a column of their rows, part of the key: 6 joins over 3 tables.
+// third and fourth read a column of their rows, part of the key: 7 joins over 4 tables.
 TEST_F(JourneyPrunedLegsTest, sharesOneTablePerFactorAcrossTheLegs) {
     ParameterMap parameters;
     setParameters(470, 500, parameters);
 
-    std::string query = "EXPLAIN (nl) ";
-    writePrunedLegs(query, 4);
+    const auto explain = [this, &parameters](std::string_view stage, std::string& plan) {
+        std::string query = "EXPLAIN ";
+        query += stage;
+        query += " ";
+        writePrunedLegs(query, 4);
 
-    Rows rows;
-    run(query, &parameters, rows);
+        Rows rows;
+        run(query, &parameters, rows);
 
-    std::string plan;
-    for (const std::vector<std::string>& row : rows) {
-        for (const std::string& cell : row) {
-            plan += cell;
-            plan += "\n";
+        for (const std::vector<std::string>& row : rows) {
+            for (const std::string& cell : row) {
+                plan += cell;
+                plan += "\n";
+            }
         }
-    }
+    };
 
-    const auto countOf = [&plan](std::string_view text) {
+    const auto countOf = [](std::string_view plan, std::string_view text) {
         size_t count = 0;
         for (size_t position = plan.find(text); position != std::string::npos; position = plan.find(text, position + 1)) {
             count++;
@@ -217,7 +220,12 @@ TEST_F(JourneyPrunedLegsTest, sharesOneTablePerFactorAcrossTheLegs) {
         return count;
     };
 
-    const size_t tables = countOf("nl.dependent_buffer");
-    const size_t joins = countOf("nl.dependent_probe");
-    EXPECT_EQ(joins - tables, 3u) << plan;
+    std::string dbPlan;
+    explain("(db)", dbPlan);
+
+    std::string nlPlan;
+    explain("(nl)", nlPlan);
+
+    EXPECT_EQ(countOf(dbPlan, "db.dependent_join("), 7u) << dbPlan;
+    EXPECT_EQ(countOf(nlPlan, "nl.dependent_buffer"), 4u) << nlPlan;
 }

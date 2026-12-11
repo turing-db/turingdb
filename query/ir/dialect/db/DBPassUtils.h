@@ -48,6 +48,10 @@ bool isNodeColumn(Value column);
 
 bool isEdgeColumn(Value column);
 
+// Whether the rows of @param column hold only for the step that made them: a walk's path
+// handle names an arena the walk reuses, so no buffer keeps one past its step
+bool isStepScopedColumn(Value column);
+
 // The node or edge type a column holds: its own element, or the element of the list of nodes
 // or edges a list index, head() or last() reads one entry of. Null for any other column.
 Type entityElementOf(Value column);

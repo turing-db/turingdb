@@ -185,7 +185,8 @@ void DBLowering::lowerScanMaterialized(mlir::db::ScanMaterialized scan) {
 }
 
 void DBLowering::lowerRemoveDuplicates(mlir::db::RemoveDuplicates distinct) {
-    const mlir::Value state = lowerRemoveDuplicatesBuffer(distinct);
+    const mlir::Value shared = _streamBuffers.lookup(distinct.getOperation());
+    const mlir::Value state = shared ? shared : lowerRemoveDuplicatesBuffer(distinct);
     lowerRemoveDuplicatesUpdate(distinct, state);
 }
 

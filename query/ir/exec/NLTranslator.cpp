@@ -557,6 +557,8 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             translateDependentEnter(dependentEnter, body);
         } else if (nl::DependentCollect dependentCollect = mlir::dyn_cast<nl::DependentCollect>(operation)) {
             translateDependentCollect(dependentCollect, body);
+        } else if (nl::DependentKept dependentKept = mlir::dyn_cast<nl::DependentKept>(operation)) {
+            translateDependentKept(dependentKept, body);
         } else if (nl::DependentProbe dependentProbe = mlir::dyn_cast<nl::DependentProbe>(operation)) {
             IteratorConfig config;
             config._kind = IteratorKind::DependentProbe;

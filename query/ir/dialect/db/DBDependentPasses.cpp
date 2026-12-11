@@ -184,13 +184,11 @@ bool isReadOutside(const FactorMatch& match, Value value) {
 }
 
 // The first op of the factor making a value the rows outside read that holds only for the
-// step that made it: a walk's path handle, which names an arena the walk reuses
+// step that made it
 Operation* firstStepScopedProducer(const FactorMatch& match) {
     for (Operation* const op : match._insideOps) {
         for (const OpResult result : op->getResults()) {
-            ColumnType columnType = dyn_cast<ColumnType>(result.getType());
-            const bool stepScoped = columnType && isa<storage::PathRefType>(columnType.getType());
-            if (stepScoped && match._insideValues.contains(result) && isReadOutside(match, result)) {
+            if (isStepScopedColumn(result) && match._insideValues.contains(result) && isReadOutside(match, result)) {
                 return op;
             }
         }

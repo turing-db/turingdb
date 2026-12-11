@@ -600,8 +600,8 @@ NLDependentResetData::NLDependentResetData(NLDependentBuffer* buffer)
 NLDependentResetData::~NLDependentResetData() {
 }
 
-NLDependentEnterData::NLDependentEnterData(NLDependentSite* site, ColumnVector<uint64_t>* slots)
-    : _site(site),
+NLDependentEnterData::NLDependentEnterData(NLDependentBuffer* buffer, ColumnVector<uint64_t>* slots)
+    : _buffer(buffer),
     _slots(slots)
 {
 }
@@ -614,16 +614,24 @@ void NLDependentEnterData::addKey(const NLCarriedColumn& key) {
     _newKeys.push_back(key);
 }
 
-NLDependentCollectData::NLDependentCollectData(NLDependentSite* site)
-    : _site(site)
+NLDependentCollectData::NLDependentCollectData(NLDependentBuffer* buffer)
+    : _buffer(buffer)
 {
 }
 
 NLDependentCollectData::~NLDependentCollectData() {
 }
 
-NLDependentProbeLoopData::NLDependentProbeLoopData(NLDependentSite* site, const ColumnVector<uint64_t>* slots)
-    : _site(site),
+NLDependentKeptData::NLDependentKeptData(const NLDependentBuffer* buffer)
+    : _buffer(buffer)
+{
+}
+
+NLDependentKeptData::~NLDependentKeptData() {
+}
+
+NLDependentProbeLoopData::NLDependentProbeLoopData(NLDependentBuffer* buffer, const ColumnVector<uint64_t>* slots)
+    : _buffer(buffer),
     _slots(slots)
 {
 }

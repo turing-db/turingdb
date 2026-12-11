@@ -495,7 +495,7 @@ void DBLowering::lowerCollectedBranch(mlir::Region& branch,
     mlir::db::Conditional conditional = mlir::dyn_cast<mlir::db::Conditional>(branch.getParentOp());
     const bool carriesScope = conditional && conditional.getCarriesScope();
 
-    for (mlir::Operation& operation : branch.front()) {
+    const auto lowerBranchOperation = [this, &branchYield, &conditional, &collects, carriesScope, state, root, loc](mlir::Operation& operation) {
         llvm::SmallVector<std::pair<mlir::Value, mlir::Value>, 4> replacedMappings;
         if (!carriesScope) {
             convertUnionResultChunks(operation, branchYield.getColumns(), replacedMappings);
@@ -525,7 +525,19 @@ void DBLowering::lowerCollectedBranch(mlir::Region& branch,
         for (const auto& [column, chunk] : replacedMappings) {
             _valueMap[column] = chunk;
         }
+    };
+
+    const BlockLowering branchLowering {&branch.front(), lowerBranchOperation, static_cast<bool>(state)};
+    const BlockLowering* const previousBlockLowering = _blockLowering;
+    _blockLowering = &branchLowering;
+
+    for (mlir::Operation& operation : branch.front()) {
+        if (!_loweredAhead.contains(&operation)) {
+            lowerBranchOperation(operation);
+        }
     }
+
+    _blockLowering = previousBlockLowering;
 }
 
 void DBLowering::drainCollectedBranches(llvm::ArrayRef<nl::RowCollect> collects,

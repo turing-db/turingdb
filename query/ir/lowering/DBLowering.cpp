@@ -177,6 +177,9 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
     _loweredAhead.clear();
     _blocksHoldingAWrite.clear();
     _dependentBuffers.clear();
+    _blockLowering = nullptr;
+    _dependentStream = nullptr;
+    _streamBuffers.clear();
 
     for (const auto [dbArgument, nlArgument] : llvm::zip_equal(dbFunction.getArguments(), nlFunction.getArguments())) {
         _valueMap[dbArgument] = nlArgument;
@@ -191,9 +194,17 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
 
     hoistLimitHandles(dbFunction.getBody(), _entryBlock, nullptr);
 
+    const auto lowerFunctionOperation = [this](mlir::Operation& operation) {
+        lowerOperation(operation);
+    };
+    const BlockLowering functionLowering {&dbBody.front(), lowerFunctionOperation, false};
+    _blockLowering = &functionLowering;
+
     for (mlir::Operation& operation : dbBody.front()) {
         lowerOperation(operation);
     }
+
+    _blockLowering = nullptr;
 
     // Peephole: a terminal LIMIT lowers to an nl.limit_truncate whose only
     // consumer is the nl.output right after it. Fold that pair into a single
@@ -276,6 +287,10 @@ void DBLowering::eraseOps(const llvm::SetVector<mlir::Operation*>& operations) {
         return isWithinAnyOf(recorded, operations);
     };
 
+    _loopLimits.remove_if([&isErased](const std::pair<mlir::Operation*, mlir::Operation*>& loopLimit) {
+        return isErased(loopLimit.first);
+    });
+
     for (FoldAttempt* attempt : _foldAttempts) {
         attempt->_inserted.remove_if(isErased);
         attempt->_discarded.remove_if(isErased);
@@ -319,6 +334,9 @@ void DBLowering::eraseUnreadOps(const llvm::SetVector<mlir::Operation*>& discard
 }
 
 void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
+    storage::AggregateKind aggregateKind {};
+    bool aggregateDistinct = false;
+
     if (mlir::db::ScanNodes scanNodes = mlir::dyn_cast<mlir::db::ScanNodes>(operation)) {
         lowerScanNodes(scanNodes);
     } else if (mlir::db::ScanNodesByLabel scanNodesByLabel = mlir::dyn_cast<mlir::db::ScanNodesByLabel>(operation)) {
@@ -501,18 +519,8 @@ void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
         lowerCount(count);
     } else if (mlir::db::CountScanRows countScanRows = mlir::dyn_cast<mlir::db::CountScanRows>(operation)) {
         lowerCountScanRows(countScanRows);
-    } else if (mlir::db::Sum sum = mlir::dyn_cast<mlir::db::Sum>(operation)) {
-        lowerAggregate(sum.getInput(), sum.getResult(), storage::AggregateKind::Sum, sum.getDistinct());
-    } else if (mlir::db::Min min = mlir::dyn_cast<mlir::db::Min>(operation)) {
-        lowerAggregate(min.getInput(), min.getResult(), storage::AggregateKind::Min, min.getDistinct());
-    } else if (mlir::db::Max max = mlir::dyn_cast<mlir::db::Max>(operation)) {
-        lowerAggregate(max.getInput(), max.getResult(), storage::AggregateKind::Max, max.getDistinct());
-    } else if (mlir::db::Avg avg = mlir::dyn_cast<mlir::db::Avg>(operation)) {
-        lowerAggregate(avg.getInput(), avg.getResult(), storage::AggregateKind::Avg, avg.getDistinct());
-    } else if (mlir::db::StDev stDev = mlir::dyn_cast<mlir::db::StDev>(operation)) {
-        lowerAggregate(stDev.getInput(), stDev.getResult(), storage::AggregateKind::StDev, stDev.getDistinct());
-    } else if (mlir::db::StDevP stDevP = mlir::dyn_cast<mlir::db::StDevP>(operation)) {
-        lowerAggregate(stDevP.getInput(), stDevP.getResult(), storage::AggregateKind::StDevP, stDevP.getDistinct());
+    } else if (matchOneRowAggregate(&operation, aggregateKind, aggregateDistinct)) {
+        lowerAggregate(operation.getOperand(0), operation.getResult(0), aggregateKind, aggregateDistinct);
     } else if (mlir::db::ConstantOp constant = mlir::dyn_cast<mlir::db::ConstantOp>(operation)) {
         lowerConstant(constant);
     } else if (mlir::db::CurrentDateTime currentDateTime = mlir::dyn_cast<mlir::db::CurrentDateTime>(operation)) {

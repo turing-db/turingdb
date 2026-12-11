@@ -35,6 +35,9 @@ void NLDependentBuffer::reset() {
     _held.clear();
     _keyRowsToCompute.clear();
     _knownRowCount = 0;
+    _bufferRowCount = 0;
+    _keepsChunk = false;
+    _full = false;
     _batchSlots.clear();
     _batchPositions.clear();
     _pendingSlots.clear();
@@ -53,6 +56,7 @@ void NLDependentBuffer::enter(std::span<const Column* const> keyColumns, size_t 
     const std::vector<size_t>& slots = _keyTable.getRowGroups();
     _keyRowsToCompute.clear();
     _knownRowCount = 0;
+    _keepsChunk = true;
 
     for (size_t row = 0; row < rowCount; row++) {
         const size_t slot = slots[row];
@@ -69,14 +73,15 @@ void NLDependentBuffer::enter(std::span<const Column* const> keyColumns, size_t 
 }
 
 void NLDependentBuffer::abandonBatch() {
-    bioassert(_pendingSlots.empty(), "A dependent join keeps the rows of a batch it abandons");
-
     for (const size_t slot : _batchSlots) {
         _batchPositions[slot] = NO_BATCH_POSITION;
     }
 
+    _bufferRowCount += _pendingSlots.size();
+    _pendingSlots.clear();
     _batchSlots.clear();
     _keyRowsToCompute.clear();
+    _keepsChunk = false;
 }
 
 void NLDependentBuffer::file(std::span<const Column* const> keyColumns, size_t rowCount) {
@@ -98,7 +103,7 @@ void NLDependentBuffer::seal() {
 
     const size_t batchSlotCount = _batchSlots.size();
     const size_t firstPosition = _rowOrder.size();
-    const size_t firstPendingRow = firstPosition;
+    const size_t firstPendingRow = _bufferRowCount;
 
     _slotPositions.assign(batchSlotCount, 0);
     for (const size_t slot : _pendingSlots) {
@@ -126,16 +131,7 @@ void NLDependentBuffer::seal() {
         _batchPositions[slot] = NO_BATCH_POSITION;
     }
 
+    _bufferRowCount += _pendingSlots.size();
     _batchSlots.clear();
     _pendingSlots.clear();
-}
-
-NLDependentSite::NLDependentSite(NLDependentBuffer* shared, NLDependentBuffer* scratch)
-    : _shared(shared),
-    _scratch(scratch),
-    _target(shared)
-{
-}
-
-NLDependentSite::~NLDependentSite() {
 }
