@@ -447,10 +447,10 @@ void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionDat
     const NLLimitState* limit = probe->getLimit();
     const NLStmtContainer* loopBody = probe->getStmts();
 
-    std::vector<size_t>& probeRaw = probe->getProbeIndices()->getRaw();
-    std::vector<size_t>& buildRaw = probe->getBuildIndices()->getRaw();
-    probeRaw.resize(chunkSize);
-    buildRaw.resize(chunkSize);
+    NLHashJoinProbeLoopData::PairIndices& probeIndices = *probe->getProbeIndices();
+    NLHashJoinProbeLoopData::PairIndices& buildIndices = *probe->getBuildIndices();
+    probeIndices.resize(chunkSize);
+    buildIndices.resize(chunkSize);
 
     // Walk the pairs a chunk at a time, holding the probe row reached and the next row of
     // its group to pair, so a step can start and end partway through one row's matches.
@@ -479,8 +479,8 @@ void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionDat
             // Every row of the group carries the key this probe row matched, so the group
             // is walked without comparing again.
             while (match != NLHashJoinIndex::noRow && pairCount < stepBudget) {
-                probeRaw[pairCount] = probeRow;
-                buildRaw[pairCount] = match;
+                probeIndices[pairCount] = probeRow;
+                buildIndices[pairCount] = match;
                 pairCount++;
 
                 match = index.getNextInGroup(match);
@@ -496,8 +496,8 @@ void NLExecutor::runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionDat
             return;
         }
 
-        const std::span<const size_t> probePairs = std::span {probeRaw}.first(pairCount);
-        const std::span<const size_t> buildPairs = std::span {buildRaw}.first(pairCount);
+        const std::span<const size_t> probePairs = std::span {probeIndices}.first(pairCount);
+        const std::span<const size_t> buildPairs = std::span {buildIndices}.first(pairCount);
 
         for (const NLCarriedColumn& column : probe->probeColumns()) {
             const NLGatherFunction gather = column.getGatherFunc();

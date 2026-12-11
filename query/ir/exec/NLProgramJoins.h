@@ -7,6 +7,7 @@
 #include "NLHashJoinIndex.h"
 #include "NLValueStore.h"
 #include "columns/ColumnVector.h"
+#include "DefaultInitAllocator.h"
 
 #include "NLFunctionData.h"
 #include "NLLimitState.h"
@@ -177,6 +178,8 @@ private:
 // index scratches hold this step's matched pairs, one row of each side per output row.
 class NLHashJoinProbeLoopData : public NLFunctionData {
 public:
+    using PairIndices = std::vector<size_t, DefaultInitAllocator<size_t>>;
+
     NLHashJoinProbeLoopData(NLHashJoinState* state)
         : _state(state)
     {
@@ -214,8 +217,8 @@ public:
 
     std::vector<uint64_t>* getHashScratch() { return &_hashScratch; }
 
-    ColumnVector<size_t>* getProbeIndices() { return &_probeIndices; }
-    ColumnVector<size_t>* getBuildIndices() { return &_buildIndices; }
+    PairIndices* getProbeIndices() { return &_probeIndices; }
+    PairIndices* getBuildIndices() { return &_buildIndices; }
 
     NLStmtContainer* getStmts() { return &_stmts; }
     const NLStmtContainer* getStmts() const { return &_stmts; }
@@ -235,8 +238,8 @@ private:
 
     // This step's matched pairs: output row i reads _probeIndices[i] of the probe chunk
     // and _buildIndices[i] of the buffers.
-    ColumnVector<size_t> _probeIndices;
-    ColumnVector<size_t> _buildIndices;
+    PairIndices _probeIndices;
+    PairIndices _buildIndices;
 
     NLStmtContainer _stmts;
 };
