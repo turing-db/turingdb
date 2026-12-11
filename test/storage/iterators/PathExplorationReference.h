@@ -102,6 +102,7 @@ struct ExplorationOptions {
     size_t _maxCount {db::ChunkConfig::CHUNK_SIZE};
     size_t _lookahead {1};
     std::optional<db::EdgeTypeID> _edgeType;
+    std::optional<size_t> _maxMemoTableSlots;
     db::PathHopFilter* _hopFilter {nullptr};
     const db::LabelSet* _endLabels {nullptr};
     const db::ColumnNodeIDs* _endNodes {nullptr};
