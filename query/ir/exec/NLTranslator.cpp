@@ -373,6 +373,8 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             translateLazySlot(lazySlot, body);
         } else if (nl::LazyFill lazyFill = mlir::dyn_cast<nl::LazyFill>(operation)) {
             translateLazyFill(lazyFill, body);
+        } else if (nl::If ifOp = mlir::dyn_cast<nl::If>(operation)) {
+            translateIf(ifOp, body);
         } else if (nl::IndexOf indexOf = mlir::dyn_cast<nl::IndexOf>(operation)) {
             translateBinaryOp<OP_INDEX_OF>(indexOf, body);
         } else if (nl::And andOp = mlir::dyn_cast<nl::And>(operation)) {

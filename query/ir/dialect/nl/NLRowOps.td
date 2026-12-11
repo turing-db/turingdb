@@ -50,14 +50,49 @@ def For : NLOp<"for", [SingleBlockImplicitTerminator<"Yield">]> {
 }
 
 /**
+* If
+*/
+def If : NLOp<"if", [SingleBlockImplicitTerminator<"Yield">, NoRegionArguments]> {
+  let summary = "Run one of two regions, chosen once per step";
+  let description = [{
+    Runs the `then` region when the condition holds and the `else` region, which may be
+    left out, when it does not. The regions take no arguments and return nothing: they
+    read the values above them, as an nl.for body does, and hand their rows on through
+    the ops inside them.
+
+      nl.if %kept {
+        ...
+      } else {
+        ...
+      }
+  }];
+
+  let arguments = (ins I1:$condition);
+  let regions = (region SizedRegion<1>:$thenRegion, MaxSizedRegion<1>:$elseRegion);
+  let hasCustomAssemblyFormat = 1;
+
+  // The builder takes the condition and whether to give the op an else region. Each region
+  // it creates holds one block ending in the implicit nl.yield.
+  let skipDefaultBuilders = 1;
+  let builders = [
+      OpBuilder<(ins "::mlir::Value":$condition, "bool":$withElse)>
+  ];
+
+  let extraClassDeclaration = [{
+    ::mlir::Block* getThenBlock() { return &getThenRegion().front(); }
+    ::mlir::Block* getElseBlock() { return getElseRegion().empty() ? nullptr : &getElseRegion().front(); }
+  }];
+}
+
+/**
 * Yield
 */
-def Yield : NLOp<"yield", [Pure, Terminator, ParentOneOf<["For", "ExplorePaths"]>]> {
-  let summary = "End one step of an nl.for loop, or yield the mask of an explore_paths hop";
+def Yield : NLOp<"yield", [Pure, Terminator, ParentOneOf<["For", "If", "ExplorePaths"]>]> {
+  let summary = "End one step of an nl.for loop or a region of an nl.if, or yield the mask of an explore_paths hop";
   let description = [{
-    The implicit terminator of an nl.for body carries nothing. The terminator of an
-    nl.explore_paths hop region yields the one boolean mask chunk that says which
-    candidates of a hop pass its predicate.
+    The implicit terminator of an nl.for body or an nl.if region carries nothing. The
+    terminator of an nl.explore_paths hop region yields the one boolean mask chunk that
+    says which candidates of a hop pass its predicate.
   }];
 
   let arguments = (ins Variadic<NLChunk>:$columns);

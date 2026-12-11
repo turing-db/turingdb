@@ -153,6 +153,13 @@ void NLExecutor::runLazyFill(NLExecutionContext* context, NLFunctionData* data) 
     state->fill();
 }
 
+void NLExecutor::runIf(NLExecutionContext* context, NLFunctionData* data) {
+    const NLIfData* ifData = static_cast<const NLIfData*>(data);
+    const NLStmtContainer* taken = *ifData->getCondition() ? ifData->getThenStmts() : ifData->getElseStmts();
+
+    runBody(context, taken);
+}
+
 void NLExecutor::runLimitInit(NLExecutionContext* context, NLFunctionData* data) {
     const NLLimitInitData* init = static_cast<NLLimitInitData*>(data);
     const Column* boundCount = init->getBoundCount();

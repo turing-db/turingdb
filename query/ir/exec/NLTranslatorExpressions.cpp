@@ -339,6 +339,22 @@ void NLTranslator::translateLazySlot(nl::LazySlot slot, NLStmtContainer* body) {
     body->emplaceStmt(&NLExecutor::runLazySlot, data);
 }
 
+void NLTranslator::translateIf(nl::If ifOp, NLStmtContainer* body) {
+    const auto conditionIt = _conditions.find(ifOp.getCondition());
+    if (conditionIt == _conditions.end()) {
+        throw IRException("nl.if condition must be produced by an op that decides it once per step");
+    }
+
+    NLIfData* data = _program->allocFunctionData<NLIfData>(conditionIt->second);
+    translateBlock(*ifOp.getThenBlock(), data->getThenStmts());
+
+    if (mlir::Block* elseBlock = ifOp.getElseBlock()) {
+        translateBlock(*elseBlock, data->getElseStmts());
+    }
+
+    body->emplaceStmt(&NLExecutor::runIf, data);
+}
+
 void NLTranslator::translateLazyFill(nl::LazyFill fill, NLStmtContainer* body) {
     const auto stateIt = _lazyStates.find(fill.getState());
     if (stateIt == _lazyStates.end()) {

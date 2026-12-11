@@ -23,7 +23,7 @@ constexpr std::string_view FRIENDS_PROGRAM =
     "  %friends = nl.dependent_buffer keys 1\n"
     "  %scan = nl.scan_nodes()\n"
     "  nl.for %p in %scan : !nl.iter<!nl.chunk<!storage.node_id>> {\n"
-    "    %slot, %new = nl.dependent_enter %friends, (%p) : !nl.chunk<!storage.node_id>\n"
+    "    %slot, %new, %keeps = nl.dependent_enter %friends, (%p) : !nl.chunk<!storage.node_id>\n"
     "    %edges = nl.get_out_edges(%new, {})\n"
     "    nl.for %s, %e, %t, %m in %edges : !nl.iter<!nl.chunk<!storage.node_id>, !nl.chunk<!storage.edge_id>, !nl.chunk<!storage.edge_type_id>, !nl.chunk<!storage.node_id>> {\n"
     "      nl.dependent_collect %friends, (%s), (%m) : {!nl.chunk<!storage.node_id>} {!nl.chunk<!storage.node_id>}\n"
@@ -98,7 +98,7 @@ TEST_F(DependentJoinNLOpsTest, printsWhatItParses) {
     EXPECT_NE(printed.find("nl.dependent_probe %"), std::string::npos) << printed;
 }
 
-TEST_F(DependentJoinNLOpsTest, entersASlotPerRowThenTheNewKeys) {
+TEST_F(DependentJoinNLOpsTest, entersASlotPerRowThenTheNewKeysThenTheChoice) {
     EXPECT_TRUE(verifies(std::string(FRIENDS_PROGRAM))) << _diagnostic;
 
     const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(FRIENDS_PROGRAM,
@@ -112,9 +112,10 @@ TEST_F(DependentJoinNLOpsTest, entersASlotPerRowThenTheNewKeys) {
     });
     ASSERT_TRUE(enter);
 
-    ASSERT_EQ(enter->getNumResults(), 2);
+    ASSERT_EQ(enter->getNumResults(), 3);
     EXPECT_TRUE(mlir::cast<mlir::nl::ChunkType>(enter.getSlots().getType()).getElementType().isUnsignedInteger(64));
     EXPECT_EQ(enter.getNewKeys()[0].getType(), enter.getKeys()[0].getType());
+    EXPECT_TRUE(enter.getKeeps().getType().isInteger(1));
 }
 
 TEST_F(DependentJoinNLOpsTest, collectsNoColumnForAFactorAddingNone) {
@@ -126,8 +127,8 @@ TEST_F(DependentJoinNLOpsTest, collectsNoColumnForAFactorAddingNone) {
 }
 
 TEST_F(DependentJoinNLOpsTest, rejectsAnEnterOfAnotherKeyCount) {
-    expectRejected("%slot, %new = nl.dependent_enter %friends, (%p) : !nl.chunk<!storage.node_id>",
-                   "%slot, %new, %new2 = nl.dependent_enter %friends, (%p, %p) : !nl.chunk<!storage.node_id>, !nl.chunk<!storage.node_id>",
+    expectRejected("%slot, %new, %keeps = nl.dependent_enter %friends, (%p) : !nl.chunk<!storage.node_id>",
+                   "%slot, %new, %new2, %keeps = nl.dependent_enter %friends, (%p, %p) : !nl.chunk<!storage.node_id>, !nl.chunk<!storage.node_id>",
                    "has 2 key columns, but its nl.dependent_buffer has 1");
 }
 

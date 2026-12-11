@@ -343,6 +343,69 @@ LogicalResult For::verify() {
     return success();
 }
 
+void If::build(OpBuilder& builder, OperationState& state, Value condition, bool withElse) {
+    const OpBuilder::InsertionGuard guard(builder);
+
+    state.addOperands(condition);
+
+    Region* thenRegion = state.addRegion();
+    Region* elseRegion = state.addRegion();
+
+    builder.createBlock(thenRegion);
+    If::ensureTerminator(*thenRegion, builder, state.location);
+
+    if (withElse) {
+        builder.createBlock(elseRegion);
+        If::ensureTerminator(*elseRegion, builder, state.location);
+    }
+}
+
+// Custom syntax, in the style of scf.if:
+//
+//   nl.if %condition { then } else { else }
+//
+// The else region may be left out, and the implicit nl.yield of each region is elided.
+ParseResult If::parse(OpAsmParser& parser, OperationState& result) {
+    OpAsmParser::UnresolvedOperand condition;
+    if (parser.parseOperand(condition)) {
+        return failure();
+    } else if (parser.resolveOperand(condition, parser.getBuilder().getI1Type(), result.operands)) {
+        return failure();
+    }
+
+    Region* thenRegion = result.addRegion();
+    Region* elseRegion = result.addRegion();
+
+    if (parser.parseRegion(*thenRegion)) {
+        return failure();
+    }
+
+    If::ensureTerminator(*thenRegion, parser.getBuilder(), result.location);
+
+    if (succeeded(parser.parseOptionalKeyword("else"))) {
+        if (parser.parseRegion(*elseRegion)) {
+            return failure();
+        }
+
+        If::ensureTerminator(*elseRegion, parser.getBuilder(), result.location);
+    }
+
+    return parser.parseOptionalAttrDict(result.attributes);
+}
+
+void If::print(OpAsmPrinter& printer) {
+    printer << " " << getCondition() << " ";
+    printer.printRegion(getThenRegion(), /*printEntryBlockArgs=*/false, /*printBlockTerminators=*/false);
+
+    Region& elseRegion = getElseRegion();
+    if (!elseRegion.empty()) {
+        printer << " else ";
+        printer.printRegion(elseRegion, /*printEntryBlockArgs=*/false, /*printBlockTerminators=*/false);
+    }
+
+    printer.printOptionalAttrDict((*this)->getAttrs());
+}
+
 void Output::build(OpBuilder& builder,
                    OperationState& state,
                    ValueRange columns,

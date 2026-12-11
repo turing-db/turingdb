@@ -29,6 +29,16 @@ namespace storage = mlir::storage;
 
 namespace {
 
+// The block whose step an op in @param block runs in: a region of an nl.if runs in the step of
+// the block holding the nl.if
+mlir::Block* stepBlockOf(mlir::Block* block) {
+    while (nl::If ifOp = mlir::dyn_cast_or_null<nl::If>(block->getParentOp())) {
+        block = ifOp->getBlock();
+    }
+
+    return block;
+}
+
 // A chunk holding the single row a reduction collapsed the whole relation to, or a
 // computation over such rows and constants: like a constant, it holds one value for
 // every row of the step that reads it, whichever loop that step belongs to.
@@ -135,7 +145,7 @@ void NLTranslator::translateOutput(nl::Output output, NLStmtContainer* body) {
     // function scope). Two chunks cross that scope: a constant, and the single row a
     // reduction collapsed to. Any other chunk from an outer or sibling loop fails the
     // check.
-    mlir::Block* outputBlock = output->getBlock();
+    mlir::Block* outputBlock = stepBlockOf(output->getBlock());
 
     // A constant broadcasts to any step, since reading it ignores the row. A reduced
     // row is one row and nothing here spreads it over more, so it crosses only into a
@@ -153,12 +163,12 @@ void NLTranslator::translateOutput(nl::Output output, NLStmtContainer* body) {
 
     for (const mlir::Value column : columns) {
         const auto columnArgument = mlir::dyn_cast<mlir::BlockArgument>(column);
-        const bool isInnermostLoopVariable = columnArgument && columnArgument.getOwner() == outputBlock;
+        const bool isInnermostLoopVariable = columnArgument && stepBlockOf(columnArgument.getOwner()) == outputBlock;
 
         // A property fetch result is not a loop variable but an op result
         // produced in this same loop body; it is equally available to output.
         mlir::Operation* definingOp = column.getDefiningOp();
-        const bool isProducedInThisBlock = definingOp && definingOp->getBlock() == outputBlock;
+        const bool isProducedInThisBlock = definingOp && stepBlockOf(definingOp->getBlock()) == outputBlock;
 
         const bool isConstant = yieldsConstantColumn(column);
         const bool isReducedRow = singleRowStep && yieldsReducedRowChunk(column);

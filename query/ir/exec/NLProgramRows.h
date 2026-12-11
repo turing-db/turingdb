@@ -758,6 +758,25 @@ private:
     NLUnaryFn _read {nullptr};
 };
 
+// nl.if data: the condition, read once per step, and the statements of each region
+class NLIfData : public NLFunctionData {
+public:
+    explicit NLIfData(const bool* condition);
+    ~NLIfData() override;
+
+    const bool* getCondition() const { return _condition; }
+
+    NLStmtContainer* getThenStmts() { return &_thenStmts; }
+    const NLStmtContainer* getThenStmts() const { return &_thenStmts; }
+    NLStmtContainer* getElseStmts() { return &_elseStmts; }
+    const NLStmtContainer* getElseStmts() const { return &_elseStmts; }
+
+private:
+    const bool* _condition {nullptr};
+    NLStmtContainer _thenStmts;
+    NLStmtContainer _elseStmts;
+};
+
 // nl.lazy_fill data: the slot, the chunk whose rows say whether a row reaches the op, the
 // statements of its region and the values they compute
 class NLLazyFillData : public NLFunctionData {
