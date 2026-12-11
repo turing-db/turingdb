@@ -24,6 +24,14 @@ class NLWrittenValues;
 class PartDirectory;
 class PendingAdjacency;
 
+// When a dependent join keeps the rows its factor makes. A chunk fewer of whose rows than
+// _minHitRate bring a key an earlier chunk brought keeps none, and so does every chunk once the
+// table holds _maxTableCells values. Tests set both to force either mode.
+struct NLDependentJoinSettings {
+    double _minHitRate {0.1};
+    size_t _maxTableCells {size_t {1} << 26};
+};
+
 // What every handler of a running NLProgram reads the world through: the graph it runs
 // against, where its rows go, and the change it writes into.
 class NLExecutionContext {
@@ -74,6 +82,9 @@ public:
     // nodes up in one directory rather than one per chunk
     const PartDirectory* getPartDirectory();
 
+    const NLDependentJoinSettings& getDependentJoinSettings() const { return _dependentJoinSettings; }
+    void setDependentJoinSettings(const NLDependentJoinSettings& settings) { _dependentJoinSettings = settings; }
+
 private:
     const GraphView* _view {nullptr};
     NLOutputSink* _sink {nullptr};
@@ -85,6 +96,7 @@ private:
     std::unique_ptr<NLPendingEdgeIndex> _pendingEdges;
     std::unique_ptr<PendingAdjacency> _pendingAdjacency;
     std::unique_ptr<PartDirectory> _partDirectory;
+    NLDependentJoinSettings _dependentJoinSettings;
 };
 
 }

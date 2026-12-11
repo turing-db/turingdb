@@ -348,6 +348,15 @@ public:
         return bufferPtr;
     }
 
+    // Allocate one join's view of a factor's table, with the table of its own it reads a chunk
+    // from when it keeps no row
+    NLDependentSite* allocDependentSite(NLDependentBuffer* shared) {
+        auto site = std::make_unique<NLDependentSite>(shared, allocDependentBuffer());
+        NLDependentSite* sitePtr = site.get();
+        _dependentSites.push_back(std::move(site));
+        return sitePtr;
+    }
+
     // Allocate one COUNT's runtime tally, owned by the program; the reset, update
     // and emit statements that share it hold a borrowed pointer. The count sibling
     // of allocSortState.
@@ -529,6 +538,7 @@ private:
     std::vector<std::unique_ptr<NLSortState>> _sortStates;
     std::vector<std::unique_ptr<NLHashJoinState>> _hashJoinStates;
     std::vector<std::unique_ptr<NLDependentBuffer>> _dependentBuffers;
+    std::vector<std::unique_ptr<NLDependentSite>> _dependentSites;
     std::vector<std::unique_ptr<NLDistinctState>> _distinctStates;
     std::vector<std::unique_ptr<NLCountState>> _countStates;
     std::vector<std::unique_ptr<NLAggregateState>> _aggregateStates;
