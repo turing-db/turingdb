@@ -55,15 +55,11 @@ void NLDependentBuffer::enter(std::span<const Column* const> keyColumns, size_t 
 
     const std::vector<size_t>& slots = _keyTable.getRowGroups();
     _keyRowsToCompute.clear();
-    _knownRowCount = 0;
+    _knownRowCount = rowCount - (slotCount - knownSlotCount);
     _keepsChunk = true;
 
     for (size_t row = 0; row < rowCount; row++) {
         const size_t slot = slots[row];
-        if (slot < knownSlotCount) {
-            _knownRowCount++;
-        }
-
         if (!_held[slot] && _batchPositions[slot] == NO_BATCH_POSITION) {
             _batchPositions[slot] = _batchSlots.size();
             _batchSlots.push_back(slot);
