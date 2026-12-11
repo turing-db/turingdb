@@ -740,6 +740,9 @@ struct CheapestRoot {
     JunctionJoins _joins;
     WalkEstimate _written;
     WalkEstimate _cheapest;
+    Value _closestStart;
+    ArrayAttr _closestLabels;
+    WalkEstimate _closest;
     bool _crossesJunction {false};
     bool _weighed {false};
 };
@@ -1028,11 +1031,7 @@ void settleCross(CheapestRoot& match) {
         return event._kind == WalkEvent::Kind::Cross;
     });
 
-    const bool joinsAlone = std::all_of(std::next(cross), events.end(), [](const WalkEvent& event) {
-        return event._kind == WalkEvent::Kind::Join;
-    });
-
-    if (joinsAlone) {
+    if (match._cheapest._crossesLast) {
         events.erase(cross, events.end());
     } else {
         match._crossesJunction = true;
@@ -1069,12 +1068,30 @@ bool matchCheapestRoot(Operation* scan, const RowEstimator& estimator, const DBP
         WalkEstimate estimate;
         estimateWalk(pattern, candidate, startLabels, events, joins, estimator, estimate);
 
-        const bool isCheapest = !match._start || estimate._cost < match._cheapest._cost;
+        const double rerootGainFactor = context._settings._costModel._rerootGainFactor;
+
+        // Crossed in after their last step, both walks cross the same rows in and join them the
+        // same way, so that cost leaves the gain the start makes unchanged
+        const bool bothCrossLast = match._written._crossesLast && estimate._crossesLast;
+        const double writtenCost = bothCrossLast ? match._written._cost - match._written._crossCost : match._written._cost;
+        const double estimateCost = bothCrossLast ? estimate._cost - estimate._crossCost : estimate._cost;
+
+        const bool beatsWritten = estimateCost < writtenCost / rerootGainFactor;
+
+        const bool isCheapest = beatsWritten && (!match._start || estimate._cost < match._cheapest._cost);
+
         if (isCheapest) {
             match._cheapest = estimate;
             match._start = candidate;
             match._labels = startLabels;
             match._events.assign(events.begin(), events.end());
+        }
+
+        const bool isClosest = !match._closestStart || estimate._cost < match._closest._cost;
+        if (isClosest) {
+            match._closest = estimate;
+            match._closestStart = candidate;
+            match._closestLabels = startLabels;
         }
     };
 
@@ -1122,7 +1139,8 @@ bool matchCheapestRoot(Operation* scan, const RowEstimator& estimator, const DBP
         }
     }
 
-    const bool foundCheaper = match._start && match._cheapest._cost < match._written._cost / context._settings._costModel._rerootGainFactor;
+    // match._start is only set when a cheaper candidate is found
+    const bool foundCheaper = static_cast<bool>(match._start);
     if (foundCheaper && joins) {
         settleCross(match);
     }
@@ -1187,13 +1205,17 @@ void rerootAtCheapestNode(CheapestRoot& match, mlir::RewriterBase& rewriter) {
     }
 }
 
-void appendWalkEstimate(ArrayAttr startLabels, const WalkEstimate& estimate, std::string& text) {
+void appendWalkEstimate(ArrayAttr startLabels, const WalkEstimate& estimate, bool beforeTheJoin, std::string& text) {
     appendLabels(startLabels, text);
     text += ": ";
     appendCount(estimate._startRows, "row", text);
 
     llvm::raw_string_ostream stream(text);
     stream << llvm::formatv(", cost {0:N}", static_cast<uint64_t>(llround(estimate._cost)));
+
+    if (beforeTheJoin) {
+        stream << llvm::formatv(" ({0:N} before the join)", static_cast<uint64_t>(llround(estimate._cost - estimate._crossCost)));
+    }
 }
 
 ArrayAttr getWrittenStartLabels(const CheapestRoot& match) {
@@ -1250,10 +1272,12 @@ private:
             rerooted << remark::detail::Remark::Arg("StartLabels", Attribute(match._labels));
         }
 
+        const bool bothCrossLast = match._written._crossesLast && match._cheapest._crossesLast;
+
         std::string estimate = "started at ";
-        appendWalkEstimate(match._labels, match._cheapest, estimate);
+        appendWalkEstimate(match._labels, match._cheapest, bothCrossLast, estimate);
         estimate += ", against ";
-        appendWalkEstimate(getWrittenStartLabels(match), match._written, estimate);
+        appendWalkEstimate(getWrittenStartLabels(match), match._written, bothCrossLast, estimate);
         estimate += " as written";
 
         rerooted << remark::detail::Remark::Arg(REMARK_ESTIMATE_KEY, estimate);
@@ -1292,13 +1316,15 @@ private:
             return;
         }
 
-        std::string estimate = "started at ";
-        appendWalkEstimate(getWrittenStartLabels(match), match._written, estimate);
+        const bool startsElsewhere = match._closestStart && match._closestStart != scan->getResult(0);
+        const bool bothCrossLast = startsElsewhere && match._written._crossesLast && match._closest._crossesLast;
 
-        const bool startsElsewhere = match._start && match._start != scan->getResult(0);
+        std::string estimate = "started at ";
+        appendWalkEstimate(getWrittenStartLabels(match), match._written, bothCrossLast, estimate);
+
         if (startsElsewhere) {
             estimate += ", against ";
-            appendWalkEstimate(match._labels, match._cheapest, estimate);
+            appendWalkEstimate(match._closestLabels, match._closest, bothCrossLast, estimate);
             estimate += " at the cheapest start";
         }
 

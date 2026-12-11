@@ -128,6 +128,8 @@ add_call_v3_test(test_query_ir_reroot_at_scanned_nodes RerootAtScannedNodesTest.
 
 add_call_v3_test(test_query_ir_reroot_pattern_at_cheapest_node RerootPatternAtCheapestNodeTest.cpp)
 
+add_call_v3_test(test_query_ir_reroot_join_factor RerootJoinFactorTest.cpp)
+
 add_turing_test(test_query_ir_hops_after_join HopsAfterJoinTest.cpp)
 
 add_turing_test(test_query_ir_ungrouped_aggregate_estimate UngroupedAggregateEstimateTest.cpp)
