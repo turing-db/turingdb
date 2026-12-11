@@ -26,7 +26,7 @@ constexpr size_t frontierLookahead = 16;
 // 18.8 ms at 256 to 4096 candidates and 19.6 ms at 64Ki.
 constexpr size_t REACH_BATCH_CANDIDATES = 4096;
 
-constexpr size_t initialKeySetSlots = 1024;
+constexpr size_t initialMemoSlots = 1024;
 
 constexpr size_t initialPathEdgeSlots = 128;
 
@@ -169,77 +169,6 @@ void PathExplorator::PathEdgeTable::place(EdgeID edge, size_t position) {
     _slots[slot] = Slot {._edge = edge, ._position = position, ._stamp = _generation};
 }
 
-void PathExplorator::KeySet::clear() {
-    _used = 0;
-    _generation++;
-
-    if (_generation != 0) {
-        return;
-    }
-
-    std::fill(_stamps.begin(), _stamps.end(), 0);
-    _generation = 1;
-}
-
-void PathExplorator::KeySet::grow() {
-    const size_t slots = _keys.empty() ? initialKeySetSlots : _keys.size() * 2;
-    std::vector<uint64_t> keys(_keys);
-    std::vector<uint32_t> stamps(_stamps);
-
-    _keys.assign(slots, 0);
-    _stamps.assign(slots, 0);
-    const size_t carried = _used;
-    _used = 0;
-
-    for (size_t slot = 0; slot < keys.size() && _used < carried; slot++) {
-        if (stamps[slot] == _generation) {
-            insert(keys[slot]);
-        }
-    }
-}
-
-bool PathExplorator::KeySet::insert(uint64_t key) {
-    if ((_used + 1) * 2 >= _keys.size()) {
-        grow();
-    }
-
-    const size_t mask = _keys.size() - 1;
-    size_t slot = scatter(key) & mask;
-
-    while (_stamps[slot] == _generation) {
-        if (_keys[slot] == key) {
-            return false;
-        }
-
-        slot = (slot + 1) & mask;
-    }
-
-    _keys[slot] = key;
-    _stamps[slot] = _generation;
-    _used++;
-
-    return true;
-}
-
-bool PathExplorator::KeySet::contains(uint64_t key) const {
-    if (_keys.empty()) {
-        return false;
-    }
-
-    const size_t mask = _keys.size() - 1;
-    size_t slot = scatter(key) & mask;
-
-    while (_stamps[slot] == _generation) {
-        if (_keys[slot] == key) {
-            return true;
-        }
-
-        slot = (slot + 1) & mask;
-    }
-
-    return false;
-}
-
 PathExplorator::WalkMemo::WalkMemo()
 {
 }
@@ -262,7 +191,7 @@ void PathExplorator::WalkMemo::clear() {
 }
 
 void PathExplorator::WalkMemo::grow() {
-    const size_t slotCount = _slots.empty() ? initialKeySetSlots : _slots.size() * 2;
+    const size_t slotCount = _slots.empty() ? initialMemoSlots : _slots.size() * 2;
     std::vector<Slot> slots(slotCount);
     _slots.swap(slots);
 
@@ -333,7 +262,7 @@ void PathExplorator::ExpansionMemo::clear() {
 }
 
 void PathExplorator::ExpansionMemo::grow() {
-    const size_t slotCount = _slots.empty() ? initialKeySetSlots : _slots.size() * 2;
+    const size_t slotCount = _slots.empty() ? initialMemoSlots : _slots.size() * 2;
     const std::vector<Slot> slots(_slots);
 
     _slots.assign(slotCount, Slot {});

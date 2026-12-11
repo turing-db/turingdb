@@ -6,6 +6,7 @@ set(storage_sources
         CellOrder.cpp
         CorruptEncodingException.cpp
         CellTag.cpp
+        EntityIDSet.cpp
         QueryTypeName.cpp
 
         buffers/BufferChunk.cpp

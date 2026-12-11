@@ -964,6 +964,10 @@ private:
     static NLGroupKeyGatherFunction selectGroupKeyGatherForChunkType(mlir::Type chunkType);
     static NLCopyFunction selectCopyForChunkType(mlir::Type chunkType);
 
+    // The handle collecting the new rows of a node or edge ID chunk, nullable or not, into a
+    // DISTINCT's ID set, or null for a chunk of any other type
+    static NLDistinctIDCollectFunction selectDistinctIDCollectForChunkType(mlir::Type chunkType);
+
     // Pool-allocate a buffer/loop column matching a chunk type - an ID column for
     // an ID chunk, a nullable value column for a !storage.nullable<...> chunk, a
     // ColumnVector<uint64_t> for a count chunk - and the append/gather/compare handler

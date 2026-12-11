@@ -105,6 +105,20 @@ void NLTranslator::buildGroupHashKey(mlir::Type chunkType, NLGroupHashKey& key) 
     key._shape = key._packing._pack ? NLGroupKeyShape::Fixed : NLGroupKeyShape::Other;
 }
 
+NLDistinctIDCollectFunction NLTranslator::selectDistinctIDCollectForChunkType(mlir::Type chunkType) {
+    const mlir::Type elementType = mlir::cast<nl::ChunkType>(chunkType).getElementType();
+    const auto nullable = mlir::dyn_cast<storage::NullableType>(elementType);
+    const mlir::Type valueType = nullable ? nullable.getValueType() : elementType;
+
+    if (!isEntityIDElement(valueType)) {
+        return nullptr;
+    } else if (nullable) {
+        return NLExecutor::selectOptDistinctIDCollect(chunkKindFromNullableValue(valueType));
+    }
+
+    return NLExecutor::selectDistinctIDCollect(chunkKindFromElementType(elementType));
+}
+
 NLGroupKeyGatherFunction NLTranslator::selectGroupKeyGatherForChunkType(mlir::Type chunkType) {
     const auto chunk = mlir::cast<nl::ChunkType>(chunkType);
     const mlir::Type elementType = chunk.getElementType();
