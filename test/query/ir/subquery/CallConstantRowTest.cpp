@@ -90,3 +90,26 @@ TEST_F(CallConstantRowTest, padsTheRowAnOptionalCallFiltersOut) {
     expectRows("CALL { RETURN 1 AS x } OPTIONAL CALL (x) { WITH x WHERE x > 5 RETURN x + 1 AS y } RETURN x, y",
                {{"1", "null"}});
 }
+
+TEST_F(CallConstantRowTest, filtersAMatchOnTheRow) {
+    expectRows("CALL { RETURN 'Remy' AS x } MATCH (n:Person) WHERE n.name = x RETURN x, n.name", {{"Remy", "Remy"}});
+}
+
+TEST_F(CallConstantRowTest, readsTheRowInAPatternComprehension) {
+    expectRows("CALL { RETURN 'Remy' AS x } MATCH (r:Person {name: 'Remy'}) RETURN x, size([(r)-->(m) WHERE x = 'Remy' | m])",
+               {{"Remy", "4"}});
+}
+
+TEST_F(CallConstantRowTest, filtersAMatchInACallImportingTheRow) {
+    expectRows("CALL { RETURN 'Remy' AS x } CALL { WITH x MATCH (n:Person) WHERE n.name = x RETURN n.name AS name } RETURN x, name",
+               {{"Remy", "Remy"}});
+}
+
+TEST_F(CallConstantRowTest, filtersTheUnionAPerRowCallReturns) {
+    expectRows("CALL { RETURN 1 AS x } CALL (x) { RETURN x AS y UNION RETURN x + 1 AS y } WITH x, y WHERE y > 1 RETURN x, y",
+               {{"1", "2"}});
+}
+
+TEST_F(CallConstantRowTest, countsNoEdgeFromANullNodeInAPerRowCall) {
+    expectRows("CALL { RETURN null AS p } CALL (p) { MATCH (p)-->(m) RETURN m } RETURN count(*)", {{"0"}});
+}
