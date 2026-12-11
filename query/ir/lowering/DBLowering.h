@@ -689,6 +689,11 @@ private:
                            llvm::SmallVectorImpl<mlir::Value>& yieldedChunks,
                            mlir::Value& yieldedTag);
 
+    // Map the results of a db.call_subquery to @param yieldedChunks. A result is a column of
+    // the rows the call hands on, which the ops after it read row by row, so a constant the
+    // body yielded is laid out over those rows first.
+    void bindSubqueryResults(mlir::db::CallSubquery call, llvm::MutableArrayRef<mlir::Value> yieldedChunks);
+
     // Lower an optional db.call_subquery: the body - run in place or one row at a time,
     // as lowerCallSubquery would run it - feeds an nl.optional_buffer, nl.optional_collect
     // and nl.optional_drain around it, so an input row the body yields nothing for comes
