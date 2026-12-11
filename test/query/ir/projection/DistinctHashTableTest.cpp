@@ -96,6 +96,7 @@ protected:
         for (const NLFunctionDescriptor& stmt : stmts->stmts()) {
             if (stmt.getFunction() == &NLExecutor::runDistinctReset) {
                 const NLDistinctResetData* reset = static_cast<const NLDistinctResetData*>(stmt.getData());
+                EXPECT_EQ(reset->getState()->getKeying(), NLDistinctKeying::HashTable) << "query: " << query;
                 EXPECT_EQ(reset->getState()->hashTable().getKind(), expected) << "query: " << query;
                 return;
             }
@@ -106,7 +107,7 @@ protected:
 };
 
 TEST_F(DistinctHashTableTest, choosesAHashTableForEachKeyShape) {
-    expectHashTable("MATCH (n)-->(m) RETURN DISTINCT n", NLGroupHashTableKind::Fixed64);
+    expectHashTable("MATCH (n)-->(m) WITH n, count(m) AS c RETURN DISTINCT c", NLGroupHashTableKind::Fixed64);
     expectHashTable("MATCH (n) RETURN DISTINCT n.age", NLGroupHashTableKind::NullableFixed64);
     expectHashTable("MATCH (n)-->(m) RETURN DISTINCT n, m", NLGroupHashTableKind::Fixed128);
     expectHashTable("MATCH (a)-->(b)-->(c) RETURN DISTINCT a, b, c", NLGroupHashTableKind::Fixed256);

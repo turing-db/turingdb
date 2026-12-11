@@ -22,6 +22,7 @@
 #include "datapart/EdgeRecord.h"
 #include "metadata/LabelSetHandle.h"
 #include "views/GraphView.h"
+#include "EntityIDSet.h"
 #include "ID.h"
 
 namespace db {
@@ -143,20 +144,6 @@ private:
         void clear();
         void remember(uint64_t key, std::span<const Dependency> dependencies);
         const DependencyList* find(uint64_t key) const;
-        void grow();
-    };
-
-    // A set of 64-bit keys emptied in constant time: an entry counts only while its stamp
-    // matches the generation, which a clear bumps
-    struct KeySet {
-        std::vector<uint64_t> _keys;
-        std::vector<uint32_t> _stamps;
-        uint32_t _generation {1};
-        size_t _used {0};
-
-        void clear();
-        bool insert(uint64_t key);
-        bool contains(uint64_t key) const;
         void grow();
     };
 
@@ -420,7 +407,7 @@ private:
 struct PathExplorator::Workspace {
     Stacks _stacks;
 
-    KeySet _emittedEnds;
+    EntityIDSet _emittedEnds;
     ExpansionMemo _expansions;
     WalkMemo _walks;
 

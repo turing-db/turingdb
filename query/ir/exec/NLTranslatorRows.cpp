@@ -657,8 +657,11 @@ void NLTranslator::translateDistinctFilter(nl::DistinctFilter filter, NLStmtCont
         buildGroupHashKey(columns[columnIndex].getType(), keys[columnIndex]);
     }
 
+    const NLDistinctIDCollectFunction collectIDs = columns.size() == 1 ? selectDistinctIDCollectForChunkType(columns.front().getType()) : nullptr;
+    const NLDistinctKeying keying = collectIDs ? NLDistinctKeying::IDs : NLDistinctKeying::HashTable;
+
     // The branches of a union each filter into the one seen-set, every one with the columns
-    // the union's result types them as, so the first filter keys the hash table for all
+    // the union's result types them as, so the first filter keys the state for all
     NLGroupHashTable& hashTable = state->hashTable();
     const std::vector<NLGroupHashKey>& tableKeys = hashTable.getKeys();
 
@@ -667,12 +670,20 @@ void NLTranslator::translateDistinctFilter(nl::DistinctFilter filter, NLStmtCont
             hashTable.addKey(key);
         }
 
-        hashTable.chooseTable();
+        state->setKeying(keying);
+        if (keying == NLDistinctKeying::HashTable) {
+            hashTable.chooseTable();
+        }
     } else if (tableKeys != keys) {
         throw IRException("the filters of an nl.distinct must read columns of the same types");
     }
 
-    body->emplaceStmt(&NLExecutor::runDistinctFilter, data);
+    if (keying == NLDistinctKeying::IDs) {
+        data->setCollectIDs(collectIDs);
+        body->emplaceStmt(&NLExecutor::runDistinctIDFilter, data);
+    } else {
+        body->emplaceStmt(&NLExecutor::runDistinctFilter, data);
+    }
 }
 
 void NLTranslator::addDistinctColumn(mlir::Value inputValue,

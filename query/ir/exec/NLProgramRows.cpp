@@ -66,6 +66,31 @@ NLSortLoopData::NLSortLoopData(NLSortState* state)
 {
 }
 
+NLDistinctState::NLDistinctState() {
+}
+
+NLDistinctState::~NLDistinctState() {
+}
+
+bool NLDistinctState::insertNull() {
+    const bool first = !_holdsNull;
+    _holdsNull = true;
+
+    return first;
+}
+
+void NLDistinctState::reset() {
+    switch (_keying) {
+        case NLDistinctKeying::HashTable:
+            _hashTable.clear();
+        break;
+        case NLDistinctKeying::IDs:
+            _ids.clear();
+            _holdsNull = false;
+        break;
+    }
+}
+
 NLDistinctResetData::NLDistinctResetData(NLDistinctState* state)
     : _state(state)
 {

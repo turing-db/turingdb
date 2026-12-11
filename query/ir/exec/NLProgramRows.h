@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "EntityIDSet.h"
 #include "ID.h"
 #include "NLGroupHashTable.h"
 #include "NLRowTagOrder.h"
@@ -392,26 +393,52 @@ private:
     NLStmtContainer _stmts;
 };
 
-// Runtime state of one DISTINCT: the hash table of the rows already emitted, keyed by
-// every column of the row. nl.distinct resets it (once at function scope for a top-level
-// or mid-query DISTINCT), and nl.distinct_filter is the sole reader and mutator - a row
-// that creates a group in the table is the first with its key, so it survives. The
-// streaming sibling of NLSortState: it filters rows as they arrive rather than
-// accumulating them, so it holds only the keys, not the row values (a survivor is
-// emitted from the incoming chunk it appeared in, never rebuilt).
+// How a DISTINCT keeps the keys of the rows it has emitted: the IDs of its one node or edge
+// ID column in an ID set, or any other key in a group hash table
+enum class NLDistinctKeying {
+    HashTable,
+    IDs,
+};
+
+// Runtime state of one DISTINCT: the keys of the rows already emitted, each made of every
+// column of the row. nl.distinct resets it (once at function scope for a top-level or mid-query
+// DISTINCT), and nl.distinct_filter is the sole reader and mutator - a row whose key is new
+// is the first with it, so it survives. The streaming sibling of NLSortState: it filters
+// rows as they arrive rather than accumulating them, so it holds only the keys, not the row
+// values (a survivor is emitted from the incoming chunk it appeared in, never rebuilt).
 class NLDistinctState {
 public:
+    NLDistinctState();
+    ~NLDistinctState();
+
+    NLDistinctKeying getKeying() const { return _keying; }
+    void setKeying(NLDistinctKeying keying) { _keying = keying; }
+
     NLGroupHashTable& hashTable() { return _hashTable; }
+    EntityIDSet& getIDs() { return _ids; }
+
+    // Whether no null came before this one, under the IDs keying
+    bool insertNull();
 
     // Drop every key, so DISTINCT starts fresh. Runs each time nl.distinct's block
     // runs (once at function scope for a top-level / mid-query DISTINCT).
-    void reset() { _hashTable.clear(); }
+    void reset();
 
 private:
+    NLDistinctKeying _keying {NLDistinctKeying::HashTable};
     NLGroupHashTable _hashTable;
+    EntityIDSet _ids;
+    bool _holdsNull {false};
 };
 
-// nl.distinct data: resets a DISTINCT's hash table to empty each time the block it
+// Type of handle that inserts the IDs of a node or edge ID chunk into a DISTINCT's ID set and
+// appends to newRows the rows whose ID, or whose null, it did not hold, in order. One per chunk
+// type, selected during translation.
+using NLDistinctIDCollectFunction = void (*)(const Column* ids,
+                                             NLDistinctState* state,
+                                             std::vector<size_t>& newRows);
+
+// nl.distinct data: resets a DISTINCT's keys to empty each time the block it
 // lives in runs - once at function scope for a top-level DISTINCT. The distinct
 // sibling of NLSortResetData.
 class NLDistinctResetData : public NLFunctionData {
@@ -424,12 +451,12 @@ private:
     NLDistinctState* _state {nullptr};
 };
 
-// nl.distinct_filter data: the DISTINCT whose hash table keys each row, and per column
+// nl.distinct_filter data: the DISTINCT whose state keys each row, and per column
 // its input chunk, the fresh output chunk to fill, and the gather that copies the
 // surviving rows into the output. All columns together form each row's key; the
 // surviving rows are gathered from the incoming chunk (reusing the NLGatherFunction the
-// edge loops use), so no row values are stored. The indices scratch holds this step's
-// surviving row indices.
+// edge loops use), so no row values are stored. Under the IDs keying, the collect handle
+// finds this step's surviving rows and the new-rows scratch holds them.
 class NLDistinctFilterData : public NLFunctionData {
 public:
     struct FilterColumn {
@@ -450,10 +477,17 @@ public:
         _keyColumns.push_back(column._input);
     }
 
+    NLDistinctIDCollectFunction getCollectIDs() const { return _collectIDs; }
+    void setCollectIDs(NLDistinctIDCollectFunction collectIDs) { _collectIDs = collectIDs; }
+
+    std::vector<size_t>& getNewRows() { return _newRows; }
+
 private:
     NLDistinctState* _state {nullptr};
     std::vector<FilterColumn> _columns;
     std::vector<const Column*> _keyColumns;
+    NLDistinctIDCollectFunction _collectIDs {nullptr};
+    std::vector<size_t> _newRows;
 };
 
 class NLFilterData : public NLFunctionData {

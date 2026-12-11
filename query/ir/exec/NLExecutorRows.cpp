@@ -9,6 +9,7 @@
 #include "ID.h"
 #include "columns/ColumnVector.h"
 #include "columns/ColumnConst.h"
+#include "columns/ColumnOptVector.h"
 #include "QueryTypeName.h"
 #include "list/PathTrie.h"
 #include "metadata/PropertyType.h"
@@ -26,6 +27,36 @@
 using namespace db;
 
 namespace {
+
+template <typename IDType>
+void collectNewIDRows(const Column* ids, NLDistinctState* state, std::vector<size_t>& newRows) {
+    const std::vector<IDType>& values = static_cast<const ColumnVector<IDType>*>(ids)->getRaw();
+    EntityIDSet& seen = state->getIDs();
+
+    seen.insertRows(std::span<const IDType>(values), 0, newRows);
+}
+
+template <typename IDType>
+void collectNewOptIDRows(const Column* ids, NLDistinctState* state, std::vector<size_t>& newRows) {
+    const ColumnOptVector<IDType>* column = static_cast<const ColumnOptVector<IDType>*>(ids);
+    const std::span<const IDType> values = column->getValues();
+    EntityIDSet& seen = state->getIDs();
+
+    const auto keepFirstNull = [state, &newRows](size_t first, size_t last) {
+        if (first < last && state->insertNull()) {
+            newRows.push_back(first);
+        }
+    };
+
+    size_t nullFirst = 0;
+    column->forEachPresentRun(0, column->size(), [&](size_t first, size_t last) {
+        keepFirstNull(nullFirst, first);
+        seen.insertRows(values.subspan(first, last - first), first, newRows);
+        nullFirst = last;
+    });
+
+    keepFirstNull(nullFirst, column->size());
+}
 
 // The row count bound to a LIMIT or a SKIP, read when its loop starts: an integer, or a cell
 // holding one
@@ -399,6 +430,45 @@ void NLExecutor::runDistinctFilter(NLExecutionContext* context, NLFunctionData* 
     // downstream consumer reads a genuinely deduped chunk.
     for (const NLDistinctFilterData::FilterColumn& column : columns) {
         column._gather(column._input, newGroupRows, column._output);
+    }
+}
+
+void NLExecutor::runDistinctIDFilter(NLExecutionContext* context, NLFunctionData* data) {
+    NLDistinctFilterData* filter = static_cast<NLDistinctFilterData*>(data);
+    const NLDistinctFilterData::FilterColumn& column = filter->columns().front();
+
+    std::vector<size_t>& newRows = filter->getNewRows();
+    newRows.clear();
+
+    filter->getCollectIDs()(column._input, filter->getState(), newRows);
+    column._gather(column._input, newRows, column._output);
+}
+
+NLDistinctIDCollectFunction NLExecutor::selectDistinctIDCollect(NLChunkKind kind) {
+    switch (kind) {
+        case NLChunkKind::NodeID:
+            return &collectNewIDRows<NodeID>;
+        break;
+        case NLChunkKind::EdgeID:
+            return &collectNewIDRows<EdgeID>;
+        break;
+        default:
+            return nullptr;
+        break;
+    }
+}
+
+NLDistinctIDCollectFunction NLExecutor::selectOptDistinctIDCollect(NLChunkKind kind) {
+    switch (kind) {
+        case NLChunkKind::NodeID:
+            return &collectNewOptIDRows<NodeID>;
+        break;
+        case NLChunkKind::EdgeID:
+            return &collectNewOptIDRows<EdgeID>;
+        break;
+        default:
+            return nullptr;
+        break;
     }
 }
 

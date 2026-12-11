@@ -268,6 +268,15 @@ public:
     // that created a group into fresh output chunks. The sole seen-set mutator.
     static void runDistinctFilter(NLExecutionContext* context, NLFunctionData* data);
 
+    // The same for one node or edge ID column: test and set each row's ID in the seen-set's
+    // ID set, and gather the rows whose ID was new into a fresh output chunk
+    static void runDistinctIDFilter(NLExecutionContext* context, NLFunctionData* data);
+
+    // The handle collecting the new rows of a chunk / a nullable chunk of this kind into an
+    // ID set, or null for a kind holding no node or edge ID
+    static NLDistinctIDCollectFunction selectDistinctIDCollect(NLChunkKind kind);
+    static NLDistinctIDCollectFunction selectOptDistinctIDCollect(NLChunkKind kind);
+
     // Apply a mask to the entire carry set
     static void runFilter(NLExecutionContext* context, NLFunctionData* data);
 
