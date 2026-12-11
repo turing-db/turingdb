@@ -311,6 +311,10 @@ private:
     // i1 SSA value -> the flag the op defining it writes once per step, which an nl.if reads
     llvm::DenseMap<mlir::Value, const bool*> _conditions;
 
+    // Sort, group-by or collect handle SSA value -> the chunk types of the update that shaped
+    // its buffers, the first feeding it. Every later update must feed chunks of those types.
+    llvm::DenseMap<mlir::Value, llvm::SmallVector<mlir::Type, 8>> _accumulatorColumnTypes;
+
     // nl.distinct handle SSA value -> the runtime seen-set it produces, so the
     // nl.distinct_filter that names the handle finds the same set
     llvm::DenseMap<mlir::Value, NLDistinctState*> _distinctStates;
@@ -642,6 +646,10 @@ private:
     // column (mapped into the accumulator), build the key comparators from the
     // nl.sort_buffer spec, and record the per-step append statement
     void translateSortCollect(mlir::nl::SortCollect collect, NLStmtContainer* body);
+
+    // Whether the update of @param handle feeding @param columns is the first, which shapes the
+    // accumulator's buffers. A later one must feed columns of the first one's types.
+    bool shapesAccumulator(mlir::Value handle, mlir::ValueRange columns);
 
     // Translate the nl.for over an nl.sort iterator: allocate one loop variable
     // per buffer, set up the gather that fills it from the buffer in permutation

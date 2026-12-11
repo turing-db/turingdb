@@ -523,6 +523,7 @@ void NLExecutor::runCollectReset(NLExecutionContext* context, NLFunctionData* da
 void NLExecutor::runCollectUpdate(NLExecutionContext* context, NLFunctionData* data) {
     NLCollectUpdateData* update = static_cast<NLCollectUpdateData*>(data);
     NLCollectState* state = update->getState();
+    state->bindInputs(update->getInputs());
 
     NLGroupTable& groupTable = state->groupTable();
     const std::vector<NLGroupTable::KeyColumn>& keyColumns = groupTable.keyColumns();
