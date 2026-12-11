@@ -760,6 +760,12 @@ private:
     // variables, so the db.output that follows lowers into the emit loop body.
     void lowerSort(mlir::db::Sort sort);
 
+    // A sink fed by several producers takes one buffer, one update per producer and one
+    // drain, so each part of its lowering is a function of its own
+    mlir::Value lowerSortBuffer(mlir::db::Sort sort);
+    mlir::nl::SortCollect lowerSortUpdate(mlir::db::Sort sort, mlir::Value state);
+    void lowerSortDrain(mlir::db::Sort sort, mlir::Value state, mlir::nl::SortCollect update);
+
     // Lower a db.remove_duplicates: hoist an nl.distinct seen-set handle to the
     // top of the entry block, then place an nl.distinct_filter in the innermost
     // producing loop body that emits each step's not-yet-seen rows as fresh
@@ -770,6 +776,8 @@ private:
     // db.limit over its results reaches the real producing loops through
     // assignProducerLoops' operand walk and early-exits them.
     void lowerRemoveDuplicates(mlir::db::RemoveDuplicates distinct);
+    mlir::Value lowerRemoveDuplicatesBuffer(mlir::db::RemoveDuplicates distinct);
+    void lowerRemoveDuplicatesUpdate(mlir::db::RemoveDuplicates distinct, mlir::Value state);
 
     // Lower a db.count: hoist an nl.count tally to the top of the entry block,
     // place an nl.count_update in the innermost producing loop body to charge each
@@ -782,6 +790,9 @@ private:
     // nl.distinct seen-set and an nl.distinct_filter cutting the chunk ahead of the
     // update - so the tally charges each distinct value once.
     void lowerCount(mlir::db::Count count);
+    void lowerCountBuffer(mlir::db::Count count, mlir::Value& state, mlir::Value& distinctState);
+    mlir::nl::CountUpdate lowerCountUpdate(mlir::db::Count count, mlir::Value state, mlir::Value distinctState);
+    void lowerCountDrain(mlir::db::Count count, mlir::nl::CountUpdate update);
 
     // Lower a db.count_scan_rows: the tally is already known from the graph's node counts,
     // so there is no relation to walk and no accumulator to thread. Emit one
@@ -949,11 +960,17 @@ private:
     // property value column (an ID column is rejected), so a grouped sum of node IDs
     // is caught here.
     void lowerGroupAggregate(mlir::db::GroupAggregate groupAggregate);
+    mlir::Value lowerGroupAggregateBuffer(mlir::db::GroupAggregate groupAggregate);
+    mlir::nl::GroupAggregateUpdate lowerGroupAggregateUpdate(mlir::db::GroupAggregate groupAggregate, mlir::Value state);
+    void lowerGroupAggregateDrain(mlir::db::GroupAggregate groupAggregate, mlir::Value state, mlir::nl::GroupAggregateUpdate update);
 
     // Lower a db.collect: hoist an nl.collect_buffer above the loops, emit an
     // nl.collect_update in the producing loop, and drain the filled accumulator with an
     // nl.collect source (one row per group, a list cell) plus its nl.for.
     void lowerCollect(mlir::db::Collect collect);
+    mlir::Value lowerCollectBuffer(mlir::db::Collect collect);
+    mlir::nl::CollectUpdate lowerCollectUpdate(mlir::db::Collect collect, mlir::Value state);
+    void lowerCollectDrain(mlir::db::Collect collect, mlir::Value state, mlir::nl::CollectUpdate update);
 
     // Lower a db.unwind_collect (the fused collect-then-unwind): the same accumulate
     // phase as lowerCollect, but drained by an nl.unwind_collect source (one row per collected
