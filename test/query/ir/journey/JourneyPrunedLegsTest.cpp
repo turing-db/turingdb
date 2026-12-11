@@ -84,9 +84,7 @@ protected:
         }
     }
 
-    void expectPrunedLegs(size_t legs, int64_t departFrom, int64_t departBefore, const Rows& expected) {
-        ParameterMap parameters;
-
+    static void setParameters(int64_t departFrom, int64_t departBefore, ParameterMap& parameters) {
         ParameterValue origin;
         origin.setString("OXF");
         parameters.set("origin", origin);
@@ -102,6 +100,11 @@ protected:
         ParameterValue before;
         before.setInt64(departBefore);
         parameters.set("depart_before", before);
+    }
+
+    void expectPrunedLegs(size_t legs, int64_t departFrom, int64_t departBefore, const Rows& expected) {
+        ParameterMap parameters;
+        setParameters(departFrom, departBefore, parameters);
 
         std::string query;
         writePrunedLegs(query, legs);
@@ -181,4 +184,40 @@ TEST_F(JourneyPrunedLegsTest, keepsTheEarliestArrivalOfFourLegsAllDay) {
     };
 
     expectPrunedLegs(4, 0, 1440, rows);
+}
+
+// The legs after the first are the same Cypher, so they ask the same two factors: the
+// departures of a station and where a boarding takes you. The program holds one table per
+// factor, which the joins of every such leg name. Here the second leg still reads the
+// interchanges as the list literal of the first, a constant inside its ride factor, where the
+// third and fourth read a column of their rows, part of the key: 6 joins over 3 tables.
+TEST_F(JourneyPrunedLegsTest, sharesOneTablePerFactorAcrossTheLegs) {
+    ParameterMap parameters;
+    setParameters(470, 500, parameters);
+
+    std::string query = "EXPLAIN (nl) ";
+    writePrunedLegs(query, 4);
+
+    Rows rows;
+    run(query, &parameters, rows);
+
+    std::string plan;
+    for (const std::vector<std::string>& row : rows) {
+        for (const std::string& cell : row) {
+            plan += cell;
+            plan += "\n";
+        }
+    }
+
+    const auto countOf = [&plan](std::string_view text) {
+        size_t count = 0;
+        for (size_t position = plan.find(text); position != std::string::npos; position = plan.find(text, position + 1)) {
+            count++;
+        }
+        return count;
+    };
+
+    const size_t tables = countOf("nl.dependent_buffer");
+    const size_t joins = countOf("nl.dependent_probe");
+    EXPECT_EQ(joins - tables, 3u) << plan;
 }

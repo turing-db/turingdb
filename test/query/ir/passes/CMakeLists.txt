@@ -280,3 +280,4 @@ add_turing_test(test_query_ir_hop_source_labels HopSourceLabelsTest.cpp)
 # A walk whose seeds no two rows share replays no walk.
 add_turing_test(test_query_ir_distinct_seeds DistinctSeedsTest.cpp)
 add_ir_tests(test_query_ir_form_dependent_factors FormDependentFactorsTest.cpp)
+add_ir_tests(test_query_ir_share_dependent_factors ShareDependentFactorsTest.cpp)
