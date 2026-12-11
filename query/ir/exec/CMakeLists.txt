@@ -4,6 +4,7 @@ set(exec_sources
     NLColumnFunctions.cpp
     NLGroupHashTable.cpp
     NLSerializedKey.cpp
+    NLDependentBuffer.cpp
     NLHashJoinIndex.cpp
     NLMembershipTable.cpp
     NLOutputSink.cpp
