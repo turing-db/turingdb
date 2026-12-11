@@ -339,6 +339,15 @@ public:
         return statePtr;
     }
 
+    // Allocate one dependent factor's table, owned by the program; the enter, collect and
+    // probe of every join of the factor hold a borrowed pointer
+    NLDependentBuffer* allocDependentBuffer() {
+        auto buffer = std::make_unique<NLDependentBuffer>();
+        NLDependentBuffer* bufferPtr = buffer.get();
+        _dependentBuffers.push_back(std::move(buffer));
+        return bufferPtr;
+    }
+
     // Allocate one COUNT's runtime tally, owned by the program; the reset, update
     // and emit statements that share it hold a borrowed pointer. The count sibling
     // of allocSortState.
@@ -519,6 +528,7 @@ private:
     std::vector<std::unique_ptr<NLSkipState>> _skipStates;
     std::vector<std::unique_ptr<NLSortState>> _sortStates;
     std::vector<std::unique_ptr<NLHashJoinState>> _hashJoinStates;
+    std::vector<std::unique_ptr<NLDependentBuffer>> _dependentBuffers;
     std::vector<std::unique_ptr<NLDistinctState>> _distinctStates;
     std::vector<std::unique_ptr<NLCountState>> _countStates;
     std::vector<std::unique_ptr<NLAggregateState>> _aggregateStates;

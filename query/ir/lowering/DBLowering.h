@@ -263,6 +263,10 @@ private:
     // in included
     llvm::DenseSet<mlir::Block*> _blocksHoldingAWrite;
 
+    // Each db.dependent_factor a join has been lowered for -> the nl.dependent_buffer every
+    // join of the factor shares
+    llvm::DenseMap<mlir::Operation*, mlir::Value> _dependentBuffers;
+
     void lowerOperation(mlir::Operation& operation);
     void lowerOperationByKind(mlir::Operation& operation);
 
@@ -547,6 +551,24 @@ private:
     void lowerDeleteEdge(mlir::db::DeleteEdge deleteEdge);
     void lowerCrossProduct(mlir::db::CrossProduct product);
     void lowerHashJoin(mlir::db::HashJoin join);
+
+    // Lowers a db.dependent_join where its rows are bound: the keys of each step entered in
+    // the factor's table, the factor's body over the keys new to it, filing its rows, then
+    // the probe pairing each row with the rows of its key, driving a loop of its own
+    void lowerDependentJoin(mlir::db::DependentJoin join);
+
+    // Lowers the body of @param factor over @param newKeys, rooted in @param rootBlock, and
+    // files the rows it yields in the table @param state. Fills @param factorTypes with the
+    // types of the columns the factor adds.
+    void lowerDependentFactorBody(mlir::db::DependentFactor factor,
+                                  mlir::ValueRange newKeys,
+                                  mlir::Block* rootBlock,
+                                  mlir::Value state,
+                                  llvm::SmallVectorImpl<mlir::Type>& factorTypes);
+
+    // The nl.dependent_buffer holding the rows of @param factor, hoisted above every loop
+    // the first time a join of the factor is lowered
+    mlir::Value dependentBufferOf(mlir::db::DependentFactor factor);
 
     // Lowers each branch of a union in turn into the entry block, so the branches become
     // sibling loop nests run one after another. The nests share no chunk, so the state

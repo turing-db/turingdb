@@ -592,6 +592,45 @@ void NLRowState::reset() {
     _tagOrder.clear();
 }
 
+NLDependentResetData::NLDependentResetData(NLDependentBuffer* buffer)
+    : _buffer(buffer)
+{
+}
+
+NLDependentResetData::~NLDependentResetData() {
+}
+
+NLDependentEnterData::NLDependentEnterData(NLDependentBuffer* buffer, ColumnVector<uint64_t>* slots)
+    : _buffer(buffer),
+    _slots(slots)
+{
+}
+
+NLDependentEnterData::~NLDependentEnterData() {
+}
+
+void NLDependentEnterData::addKey(const NLCarriedColumn& key) {
+    _keyColumns.push_back(key.getInput());
+    _newKeys.push_back(key);
+}
+
+NLDependentCollectData::NLDependentCollectData(NLDependentBuffer* buffer)
+    : _buffer(buffer)
+{
+}
+
+NLDependentCollectData::~NLDependentCollectData() {
+}
+
+NLDependentProbeLoopData::NLDependentProbeLoopData(NLDependentBuffer* buffer, const ColumnVector<uint64_t>* slots)
+    : _buffer(buffer),
+    _slots(slots)
+{
+}
+
+NLDependentProbeLoopData::~NLDependentProbeLoopData() {
+}
+
 void NLHashJoinState::reset() {
     for (Column* buffer : _buffers) {
         buffer->clear();

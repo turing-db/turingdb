@@ -97,6 +97,7 @@ private:
         RowDrain,
         CrossProduct,
         HashJoinProbe,
+        DependentProbe,
         EachRow,
         AllRows,
     };
@@ -146,6 +147,11 @@ private:
         // walks, in db.yield order; null and empty for the other kinds.
         mlir::Value _hashJoinState;
         llvm::SmallVector<mlir::Value, 4> _probeColumns;
+
+        // The table a DependentProbe iterator pairs rows with and the slot of each row; null
+        // for the other kinds. It pairs _probeColumns too.
+        mlir::Value _dependentState;
+        mlir::Value _dependentSlots;
 
         // The label names a ScanNodesByLabel, ScanNodesByPropertyValue or by-label edge
         // iterator filters by, or the end labels an ExplorePaths iterator keeps to; empty
@@ -286,6 +292,16 @@ private:
     // back through a gather chosen for their element type, and a result declaring another
     // would read one column's rows as another's.
     llvm::DenseMap<mlir::Value, llvm::SmallVector<mlir::Type, 4>> _hashJoinBuildTypes;
+
+    // nl.dependent_buffer handle SSA value -> the dependent factor's table, which the enter,
+    // collect and probe of every join of the factor name
+    llvm::DenseMap<mlir::Value, NLDependentBuffer*> _dependentBuffers;
+
+    // nl.dependent_buffer handle SSA value -> the chunk types of its keys, which every enter and
+    // collect of the table numbers through one group table, and of the columns its first
+    // collect allocated the table's buffers as
+    llvm::DenseMap<mlir::Value, llvm::SmallVector<mlir::Type, 4>> _dependentKeyTypes;
+    llvm::DenseMap<mlir::Value, llvm::SmallVector<mlir::Type, 4>> _dependentColumnTypes;
 
     // nl.distinct handle SSA value -> the runtime seen-set it produces, so the
     // nl.distinct_filter that names the handle finds the same set
@@ -658,6 +674,32 @@ private:
     // The nl.hash_join_buffer that produced a handle, which carries the two key
     // column indices; throws when the handle came from anything else.
     static mlir::nl::HashJoinBuffer hashJoinBufferOf(mlir::Value handle);
+
+    // Translate an nl.dependent_buffer: allocate the factor's table, map the handle to it,
+    // and record the reset statement, run once at the start of the program
+    void translateDependentBuffer(mlir::nl::DependentBuffer buffer, NLStmtContainer* body);
+
+    // Translate an nl.dependent_enter: the slot column, and a column per key for the rows of
+    // the keys new to the table
+    void translateDependentEnter(mlir::nl::DependentEnter enter, NLStmtContainer* body);
+
+    // Translate an nl.dependent_collect: the table's column buffers, allocated by the first
+    // collect of the table, and the appends into them
+    void translateDependentCollect(mlir::nl::DependentCollect collect, NLStmtContainer* body);
+
+    // Translate an nl.dependent_probe: one output column per paired column and per column of
+    // the table, and the per-step pairing statement
+    void translateDependentProbeLoop(const IteratorConfig& config,
+                                     mlir::Block& loopBody,
+                                     NLLimitState* limit,
+                                     NLStmtContainer* body);
+
+    // The table a dependent join handle names; throws when no nl.dependent_buffer made it
+    NLDependentBuffer* dependentBufferFor(mlir::Value handle) const;
+
+    // Keys the table of @param handle on @param keys the first time one of its enters or
+    // collects is translated, and checks every later one keys it alike
+    void keyDependentBuffer(mlir::Value handle, mlir::ValueRange keys);
 
     // Translate an nl.distinct: allocate its runtime seen-set, map the handle to
     // it, and record the reset statement (run each time the block runs)
