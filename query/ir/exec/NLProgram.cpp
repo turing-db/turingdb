@@ -730,6 +730,11 @@ void NLGroupTable::addKeyColumn(const NLGroupHashKey& hashKey, const KeyColumn& 
     _numberGroups.emplace_back();
 }
 
+void NLGroupTable::bindKeyInput(size_t keyIndex, const Column* input) {
+    _keyColumns[keyIndex]._input = input;
+    _keyInputs[keyIndex] = input;
+}
+
 void NLGroupTable::assign(size_t rowCount) {
     _hashTable.assign(_keyInputs, rowCount);
 
@@ -903,6 +908,19 @@ NLGroupStatePlaces NLGroupAggregates::getPlaces(const Aggregate& aggregate) {
     return NLGroupStatePlaces(_blocks.data() + aggregate._stateOffset, _stride);
 }
 
+void NLGroupAggregateState::bindInputs(std::span<const Column* const> inputs) {
+    const std::span<NLGroupAggregates::Aggregate> aggregates = _aggregates.getAggregates();
+    const size_t keyCount = _groupTable.keyColumns().size();
+
+    for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
+        _groupTable.bindKeyInput(keyIndex, inputs[keyIndex]);
+    }
+
+    for (size_t aggregateIndex = 0; aggregateIndex < aggregates.size(); aggregateIndex++) {
+        aggregates[aggregateIndex]._input = inputs[keyCount + aggregateIndex];
+    }
+}
+
 void NLGroupAggregateState::reset() {
     _groupTable.clear();
     _aggregates.clear();
@@ -974,6 +992,24 @@ NLCollectState::ValueColumn& NLCollectState::unwoundColumn() {
     }
 
     return _valueColumns.front();
+}
+
+void NLCollectState::bindInputs(std::span<const Column* const> inputs) {
+    const std::span<NLGroupAggregates::Aggregate> aggregates = _aggregates.getAggregates();
+    const size_t keyCount = _groupTable.keyColumns().size();
+    const size_t valueCount = _valueColumns.size();
+
+    for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
+        _groupTable.bindKeyInput(keyIndex, inputs[keyIndex]);
+    }
+
+    for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
+        _valueColumns[valueIndex]._input = inputs[keyCount + valueIndex];
+    }
+
+    for (size_t aggregateIndex = 0; aggregateIndex < aggregates.size(); aggregateIndex++) {
+        aggregates[aggregateIndex]._input = inputs[keyCount + valueCount + aggregateIndex];
+    }
 }
 
 void NLCollectState::reset() {

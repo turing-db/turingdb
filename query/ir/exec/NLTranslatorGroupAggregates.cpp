@@ -305,14 +305,8 @@ void NLTranslator::translateGroupAggregateUpdate(nl::GroupAggregateUpdate update
         throw IRException("group_aggregate_update state must come from nl.group_aggregate_buffer");
     }
 
-    // The key buffers and aggregates are set up once, by the single update
-    // feeding an accumulator. Generated IR has exactly one update per accumulator; a
-    // second would fold the same rows twice, so it is rejected here.
     NLGroupTable& groupTable = state->groupTable();
     NLGroupAggregates& aggregates = state->aggregates();
-    if (!groupTable.keyColumns().empty() || !aggregates.getAggregates().empty()) {
-        throw IRException("an nl.group_aggregate_buffer must be fed by a single nl.group_aggregate_update");
-    }
 
     const mlir::OperandRange columns = update.getColumns();
     const size_t keyCount = buffer.getKeyCount();
@@ -325,6 +319,16 @@ void NLTranslator::translateGroupAggregateUpdate(nl::GroupAggregateUpdate update
     }
 
     NLGroupAggregateUpdateData* data = _program->allocFunctionData<NLGroupAggregateUpdateData>(state);
+    for (const mlir::Value column : columns) {
+        data->addInput(getColumn(column));
+    }
+
+    // The key buffers and aggregates are set up by the first update feeding the
+    // accumulator, from the types of the chunks it folds
+    if (!shapesAccumulator(updateState, columns)) {
+        body->addStmt(NLFunctionDescriptor {&NLExecutor::runGroupAggregateUpdate, data});
+        return;
+    }
 
     for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
         addGroupKeyColumn(groupTable, columns[keyIndex]);

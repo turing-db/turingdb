@@ -67,13 +67,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         throw IRException("collect_update state must come from nl.collect_buffer");
     }
 
-    // The key buffers and the value buffers are allocated once, by the single update
-    // feeding an accumulator. Generated IR has exactly one update per accumulator; a
-    // second would append the same rows twice, so it is rejected here.
     NLGroupTable& groupTable = state->groupTable();
-    if (!groupTable.keyColumns().empty() || !state->valueColumns().empty()) {
-        throw IRException("an nl.collect_buffer must be fed by a single nl.collect_update");
-    }
 
     const mlir::OperandRange columns = update.getColumns();
     const size_t keyCount = buffer.getKeyCount();
@@ -93,6 +87,16 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
     const llvm::ArrayRef<int64_t> distinctValues = buffer.getDistinctValues().value_or(llvm::ArrayRef<int64_t> {});
 
     NLCollectUpdateData* data = _program->allocFunctionData<NLCollectUpdateData>(state);
+    for (const mlir::Value column : columns) {
+        data->addInput(getColumn(column));
+    }
+
+    // The key buffers and the value buffers are allocated by the first update feeding the
+    // accumulator, from the types of the chunks it appends
+    if (!shapesAccumulator(updateState, columns)) {
+        body->emplaceStmt(&NLExecutor::runCollectUpdate, data);
+        return;
+    }
 
     for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
         addGroupKeyColumn(groupTable, columns[keyIndex]);
