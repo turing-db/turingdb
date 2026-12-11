@@ -186,4 +186,119 @@ def HashJoinProbe : NLOp<"hash_join_probe", [Pure]> {
   let hasVerifier = 1;
 }
 
+/**
+* DependentBuffer
+*/
+// NOT Pure: each nl.dependent_buffer is the table of one factor, so two must never be
+// CSE'd into one, and emptying it at the start of the run is a side effect.
+def DependentBuffer : NLOp<"dependent_buffer", []> {
+  let summary = "Create the table of the rows a dependent factor makes for each key";
+  let description = [{
+    Sits at the top of the program, so the table lives for the whole run and every join
+    naming its factor reads it. `keys` is the number of key columns the joins enter. The
+    columns of the rows are not spelled here: nl.dependent_collect states them, as
+    nl.hash_join_collect states a build side's.
+
+      %rides = nl.dependent_buffer keys 3
+  }];
+
+  let arguments = (ins UI64Attr:$keys);
+  let results   = (outs NLDependentState:$state);
+
+  let assemblyFormat = "`keys` $keys attr-dict";
+}
+
+/**
+* DependentEnter
+*/
+// NOT Pure: it gives the keys it has not seen a slot of the table.
+def DependentEnter : NLOp<"dependent_enter", [InferTypeOpAdaptor]> {
+  let summary = "Number the keys of a chunk in a dependent join's table";
+  let description = [{
+    Gives each row of the chunk the slot of its key, and a key the table has not seen a
+    new slot. Its results are the slot of each row, then one row per key the factor's
+    body has to run over: the keys new to the table, once each, in the order they first
+    appear. The body runs over those rows and nl.dependent_collect files what it makes
+    under their slots.
+
+      %slot, %newFirst, %newDestination = nl.dependent_enter %rides, (%first, %destination)
+          : !nl.chunk<!storage.node_id>, !nl.chunk<!storage.node_id>
+
+    The results' types are those of the slots, then those of the keys.
+  }];
+
+  let arguments = (ins NLDependentStateHandle:$state, Variadic<NLChunk>:$keys);
+  let results   = (outs NLUInt64Chunk:$slots, Variadic<NLChunk>:$new_keys);
+
+  let assemblyFormat = [{
+    $state `,` `(` $keys `)` attr-dict `:` qualified(type($keys))
+  }];
+
+  let hasVerifier = 1;
+}
+
+/**
+* DependentCollect
+*/
+// NOT Pure: it appends the current chunk's rows to the table, so it runs exactly where it sits.
+def DependentCollect : NLOp<"dependent_collect", [AttrSizedOperandSegments]> {
+  let summary = "File the rows a dependent factor's body makes under the slots of their keys";
+  let description = [{
+    Runs in the innermost loop of the factor's body. `keys` are the key as the body left
+    it, one row per row the body made, which names the slot each row goes under; `columns`
+    are the columns the factor adds, which the table keeps, none for a factor adding none.
+    Once the body has run, the rows of each new key are one run of the table, in the order
+    the body made them.
+
+      nl.dependent_collect %boards, (%from), (%first, %depart)
+          : {!nl.chunk<!storage.node_id>} {!nl.chunk<!storage.node_id>, !nl.chunk<!storage.nullable<i64>>}
+  }];
+
+  let arguments = (ins NLDependentStateHandle:$state,
+                       Variadic<NLChunk>:$keys,
+                       Variadic<NLChunk>:$columns);
+
+  let assemblyFormat = [{
+    $state `,` `(` $keys `)` `,` `(` $columns `)` attr-dict `:`
+    `{` qualified(type($keys)) `}` (`{` qualified(type($columns))^ `}`)?
+  }];
+
+  let hasVerifier = 1;
+}
+
+/**
+* DependentProbe
+*/
+// Pure: given a filled table it pairs the same rows with the same chunk, and it writes only
+// its own result chunks.
+def DependentProbe : NLOp<"dependent_probe", [Pure]> {
+  let summary = "Create an iterator over each row paired with the rows of its slot";
+  let description = [{
+    Stands where nl.hash_join_probe stands: for each row of the chunk, in order, it pairs
+    the row with every row the table holds under the row's slot, in the order the body made
+    them. A slot with no row pairs the row with nothing. The iterator's chunks are the
+    columns given, repeated once per pair, then the table's columns read at the paired
+    rows. One row can have more rows than a chunk holds, so it is an iterator: a step may
+    start and end partway through one row's pairs.
+
+      %joined = nl.dependent_probe %boards, %slot, (%station, %arrival)
+          : (!nl.chunk<!storage.node_id>, !nl.chunk<i64>)
+         -> !nl.iter<!nl.chunk<!storage.node_id>, !nl.chunk<i64>, !nl.chunk<!storage.node_id>>
+
+    A `limit` on the enclosing nl.for bounds the pairing as it bounds a hash join's.
+  }];
+
+  let arguments = (ins NLDependentStateHandle:$state,
+                       NLUInt64Chunk:$slots,
+                       Variadic<NLChunk>:$columns);
+  let results   = (outs NLIterator:$result);
+
+  let assemblyFormat = [{
+    $state `,` $slots `,` `(` $columns `)` attr-dict `:`
+    `(` qualified(type($columns)) `)` `->` qualified(type($result))
+  }];
+
+  let hasVerifier = 1;
+}
+
 #endif // TURINGDB_NL_JOIN_OPS
