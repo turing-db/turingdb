@@ -232,14 +232,63 @@ TEST_F(CallSubqueryTest, rejectsAnImportingWithThatFilters) {
     expectRejected("MATCH (p:Person) "
                    "CALL { WITH p WHERE p.age > 3 MATCH (p)-->(x) RETURN x } "
                    "RETURN x",
-                   "An importing WITH holds plain variable references only");
+                   "An importing WITH holds plain variable references only, with no WHERE, DISTINCT, ORDER BY, SKIP or LIMIT");
+}
+
+TEST_F(CallSubqueryTest, rejectsAnImportingWithThatFiltersAConstant) {
+    expectRejected("WITH 1 AS x "
+                   "CALL { WITH x WHERE x > 0 RETURN x + 1 AS y } "
+                   "RETURN x, y",
+                   "An importing WITH holds plain variable references only, with no WHERE, DISTINCT, ORDER BY, SKIP or LIMIT");
+}
+
+TEST_F(CallSubqueryTest, rejectsAnImportingWithThatFiltersUnderOptionalCall) {
+    expectRejected("MATCH (p:Person) "
+                   "OPTIONAL CALL { WITH p WHERE p.age > 30 RETURN p.name AS name } "
+                   "RETURN p.name, name",
+                   "An importing WITH holds plain variable references only, with no WHERE, DISTINCT, ORDER BY, SKIP or LIMIT");
+}
+
+TEST_F(CallSubqueryTest, rejectsAnImportingWithThatDeduplicates) {
+    expectRejected("MATCH (p:Person) "
+                   "CALL { WITH DISTINCT p RETURN p.name AS name } "
+                   "RETURN name",
+                   "An importing WITH holds plain variable references only, with no WHERE, DISTINCT, ORDER BY, SKIP or LIMIT");
+}
+
+TEST_F(CallSubqueryTest, rejectsAnImportingWithThatOrders) {
+    expectRejected("MATCH (p:Person) "
+                   "CALL { WITH p ORDER BY p.name RETURN p.name AS name } "
+                   "RETURN name",
+                   "An importing WITH holds plain variable references only, with no WHERE, DISTINCT, ORDER BY, SKIP or LIMIT");
+}
+
+TEST_F(CallSubqueryTest, rejectsAnImportingWithThatSkips) {
+    expectRejected("MATCH (p:Person) "
+                   "CALL { WITH p SKIP 1 RETURN p.name AS name } "
+                   "RETURN name",
+                   "An importing WITH holds plain variable references only, with no WHERE, DISTINCT, ORDER BY, SKIP or LIMIT");
+}
+
+TEST_F(CallSubqueryTest, rejectsAnImportingWithThatLimits) {
+    expectRejected("MATCH (p:Person) "
+                   "CALL { WITH p LIMIT 1 RETURN p.name AS name } "
+                   "RETURN name",
+                   "An importing WITH holds plain variable references only, with no WHERE, DISTINCT, ORDER BY, SKIP or LIMIT");
 }
 
 TEST_F(CallSubqueryTest, rejectsAnImportingWithOfAnExpression) {
     expectRejected("MATCH (p:Person) "
                    "CALL { WITH p.name AS name RETURN name } "
                    "RETURN name",
-                   "An importing WITH holds plain variable references only");
+                   "An importing WITH holds plain variable references only: an expression or an alias cannot be imported");
+}
+
+TEST_F(CallSubqueryTest, rejectsAnImportingWithOfAnAlias) {
+    expectRejected("MATCH (n:Person) "
+                   "CALL { WITH n AS m RETURN m.name AS name } "
+                   "RETURN name",
+                   "An importing WITH holds plain variable references only: an expression or an alias cannot be imported");
 }
 
 TEST_F(CallSubqueryTest, rejectsAnImportingWithStar) {
