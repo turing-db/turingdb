@@ -230,27 +230,40 @@ nl::ChunkType groupAggregateResultChunkType(mlir::OpBuilder& builder,
 }
 
 void DBLowering::lowerCount(mlir::db::Count count) {
+    mlir::Value state;
+    mlir::Value distinctState;
+    lowerCountBuffer(count, state, distinctState);
+
+    nl::CountUpdate update = lowerCountUpdate(count, state, distinctState);
+    lowerCountDrain(count, update);
+}
+
+// The tally is hoisted to the top of the root block, above every loop of this
+// dataflow, so it is reset once per step of that block and dominates the update
+// placed in the producing loop body and the emit that reads it after the loop.
+//
+// count(DISTINCT x) feeds the tally the survivors of a DISTINCT instead of the raw
+// column. A null does survive the filter - all nulls share one key - but is still
+// never charged, since nl.count_update counts only non-null rows, so the tally
+// comes out as the distinct non-null value count Cypher asks for.
+void DBLowering::lowerCountBuffer(mlir::db::Count count, mlir::Value& state, mlir::Value& distinctState) {
+    const mlir::Location loc = _builder.getUnknownLoc();
+
+    _builder.setInsertionPointToStart(_rootBlock);
+    state = _builder.create<nl::Count>(loc).getState();
+
+    if (count.getDistinct()) {
+        distinctState = _builder.create<nl::Distinct>(loc).getState();
+    }
+}
+
+nl::CountUpdate DBLowering::lowerCountUpdate(mlir::db::Count count, mlir::Value state, mlir::Value distinctState) {
     // The nl chunk the counted column lowered to; the update reads its per-step
     // non-null row count. A constant column counts the rows it stands for, not the
     // one row it is, so it is laid out over the driving relation first.
     const mlir::Value inputChunk = rowAlignedChunk(mapValue(count.getInput()), rowsInFlight());
 
     const mlir::Location loc = _builder.getUnknownLoc();
-
-    // The tally is hoisted to the top of the root block, above every loop of this
-    // dataflow, so it is reset once per step of that block and dominates the update
-    // placed in the producing loop body and the emit that reads it after the loop.
-    _builder.setInsertionPointToStart(_rootBlock);
-    const mlir::Value state = _builder.create<nl::Count>(loc).getState();
-
-    // count(DISTINCT x) feeds the tally the survivors of a DISTINCT instead of the raw
-    // column. A null does survive the filter - all nulls share one key - but is still
-    // never charged, since nl.count_update counts only non-null rows, so the tally
-    // comes out as the distinct non-null value count Cypher asks for.
-    mlir::Value distinctState;
-    if (count.getDistinct()) {
-        distinctState = _builder.create<nl::Distinct>(loc).getState();
-    }
 
     // The update sits in the innermost producing loop body, where the counted
     // column is bound (the same block db.output would emit from), and charges each
@@ -264,7 +277,11 @@ void DBLowering::lowerCount(mlir::db::Count count) {
         countedChunk = filter.getResults().front();
     }
 
-    _builder.create<nl::CountUpdate>(loc, state, countedChunk, count.getRows());
+    return _builder.create<nl::CountUpdate>(loc, state, countedChunk, count.getRows());
+}
+
+void DBLowering::lowerCountDrain(mlir::db::Count count, nl::CountUpdate update) {
+    const mlir::Location loc = _builder.getUnknownLoc();
 
     // COUNT is a pipeline breaker: the tally is final only once every row has been
     // seen. Since it collapses to exactly one row there is nothing to iterate, so -
@@ -277,8 +294,8 @@ void DBLowering::lowerCount(mlir::db::Count count) {
     const mlir::Type countElementType = _builder.getIntegerType(64, /*isSigned=*/false);
     const nl::ChunkType countChunkType = nl::ChunkType::get(context, countElementType);
 
-    setInsertionAfterProducingLoop(producingBlock);
-    nl::CountResult result = _builder.create<nl::CountResult>(loc, countChunkType, state);
+    setInsertionAfterProducingLoop(update->getBlock());
+    nl::CountResult result = _builder.create<nl::CountResult>(loc, countChunkType, update.getState());
 
     // db.count's result maps to that chunk, so the db.output that follows lowers
     // into a function-scope nl.output reading it - the block that holds the chunk is
@@ -374,6 +391,25 @@ void DBLowering::lowerAggregate(mlir::Value input, mlir::Value result, storage::
 }
 
 void DBLowering::lowerGroupAggregate(mlir::db::GroupAggregate groupAggregate) {
+    const mlir::Value state = lowerGroupAggregateBuffer(groupAggregate);
+    nl::GroupAggregateUpdate update = lowerGroupAggregateUpdate(groupAggregate, state);
+    lowerGroupAggregateDrain(groupAggregate, state, update);
+}
+
+// The accumulator - with its keyCount / aggregate-kind spec - is hoisted to the
+// top of the root block, above every loop of this dataflow, so the group table
+// exists before the producing loop fills it and the handle dominates the update
+// and the emit loop.
+// The grouped sibling of lowerSort's nl.sort_buffer.
+mlir::Value DBLowering::lowerGroupAggregateBuffer(mlir::db::GroupAggregate groupAggregate) {
+    _builder.setInsertionPointToStart(_rootBlock);
+    nl::GroupAggregateBuffer bufferOp = _builder.create<nl::GroupAggregateBuffer>(_builder.getUnknownLoc(),
+                                                                                 groupAggregate.getKeyCount(),
+                                                                                 groupAggregate.getKindsAttr());
+    return bufferOp.getState();
+}
+
+nl::GroupAggregateUpdate DBLowering::lowerGroupAggregateUpdate(mlir::db::GroupAggregate groupAggregate, mlir::Value state) {
     const mlir::OperandRange columns = groupAggregate.getColumns();
     const uint64_t keyCount = groupAggregate.getKeyCount();
     const llvm::ArrayRef<int64_t> kinds = groupAggregate.getKinds();
@@ -416,27 +452,22 @@ void DBLowering::lowerGroupAggregate(mlir::db::GroupAggregate groupAggregate) {
         }
     }
 
-    mlir::MLIRContext* const context = _builder.getContext();
-    const mlir::Location loc = _builder.getUnknownLoc();
-
-    // The accumulator - with its keyCount / aggregate-kind spec - is hoisted to the
-    // top of the root block, above every loop of this dataflow, so the group table
-    // exists before the producing loop fills it and the handle dominates the update
-    // and the emit loop.
-    // The grouped sibling of lowerSort's nl.sort_buffer.
-    _builder.setInsertionPointToStart(_rootBlock);
-    nl::GroupAggregateBuffer bufferOp = _builder.create<nl::GroupAggregateBuffer>(loc,
-                                                                                 keyCount,
-                                                                                 groupAggregate.getKindsAttr());
-    const mlir::Value state = bufferOp.getState();
-
     // The update folds each step's chunk of every column into the per-group state.
     // It sits in the innermost producing loop body, where all columns are bound
     // together (the same block db.output would emit from), so the group assignment
     // and the per-group folds stay row-aligned.
     const mlir::Value representative = chunks.front();
     setInsertionInto(ownerBlock(representative));
-    _builder.create<nl::GroupAggregateUpdate>(loc, state, chunks);
+    return _builder.create<nl::GroupAggregateUpdate>(_builder.getUnknownLoc(), state, chunks);
+}
+
+void DBLowering::lowerGroupAggregateDrain(mlir::db::GroupAggregate groupAggregate, mlir::Value state, nl::GroupAggregateUpdate update) {
+    const uint64_t keyCount = groupAggregate.getKeyCount();
+    const llvm::ArrayRef<int64_t> kinds = groupAggregate.getKinds();
+    const mlir::OperandRange chunks = update.getColumns();
+
+    mlir::MLIRContext* const context = _builder.getContext();
+    const mlir::Location loc = _builder.getUnknownLoc();
 
     // The emit iterator yields one chunk per output column: the grouping-key columns
     // (same chunk types as the key inputs) followed by the aggregate results. A count
@@ -474,6 +505,25 @@ void DBLowering::lowerGroupAggregate(mlir::db::GroupAggregate groupAggregate) {
 }
 
 void DBLowering::lowerCollect(mlir::db::Collect collect) {
+    const mlir::Value state = lowerCollectBuffer(collect);
+    nl::CollectUpdate update = lowerCollectUpdate(collect, state);
+    lowerCollectDrain(collect, state, update);
+}
+
+// The accumulator is hoisted to the top of the root block, above every loop of
+// this dataflow, so the group table exists before the producing loop fills it and
+// the handle dominates the update. The collect sibling of lowerGroupAggregate's
+// buffer.
+mlir::Value DBLowering::lowerCollectBuffer(mlir::db::Collect collect) {
+    _builder.setInsertionPointToStart(_rootBlock);
+    nl::CollectBuffer bufferOp = _builder.create<nl::CollectBuffer>(_builder.getUnknownLoc(),
+                                                                    collect.getKeyCount(),
+                                                                    collect.getKindsAttr(),
+                                                                    collect.getDistinctValuesAttr());
+    return bufferOp.getState();
+}
+
+nl::CollectUpdate DBLowering::lowerCollectUpdate(mlir::db::Collect collect, mlir::Value state) {
     const mlir::OperandRange columns = collect.getColumns();
     const uint64_t keyCount = collect.getKeyCount();
     const llvm::ArrayRef<int64_t> kinds = collect.getKinds().value_or(llvm::ArrayRef<int64_t> {});
@@ -524,26 +574,22 @@ void DBLowering::lowerCollect(mlir::db::Collect collect) {
         }
     }
 
-    const mlir::Location loc = _builder.getUnknownLoc();
-
-    // The accumulator is hoisted to the top of the root block, above every loop of
-    // this dataflow, so the group table exists before the producing loop fills it and
-    // the handle dominates the update. The collect sibling of lowerGroupAggregate's
-    // buffer.
-    _builder.setInsertionPointToStart(_rootBlock);
-    nl::CollectBuffer bufferOp = _builder.create<nl::CollectBuffer>(loc,
-                                                                    keyCount,
-                                                                    collect.getKindsAttr(),
-                                                                    collect.getDistinctValuesAttr());
-    const mlir::Value state = bufferOp.getState();
-
     // The update folds each step's chunk of every column into the per-group lists. It
     // sits in the innermost producing loop body, where all columns are bound together
     // (the same block db.output would emit from), so the group assignment and the
     // per-group appends stay row-aligned.
     const mlir::Value representative = chunks.front();
     setInsertionInto(accumulatorUpdateBlock(ownerBlock(representative)));
-    _builder.create<nl::CollectUpdate>(loc, state, chunks);
+    return _builder.create<nl::CollectUpdate>(_builder.getUnknownLoc(), state, chunks);
+}
+
+void DBLowering::lowerCollectDrain(mlir::db::Collect collect, mlir::Value state, nl::CollectUpdate update) {
+    const uint64_t keyCount = collect.getKeyCount();
+    const llvm::ArrayRef<int64_t> kinds = collect.getKinds().value_or(llvm::ArrayRef<int64_t> {});
+    const mlir::OperandRange chunks = update.getColumns();
+    const size_t valueCount = chunks.size() - keyCount - kinds.size();
+
+    const mlir::Location loc = _builder.getUnknownLoc();
 
     // The emit phase: an nl.collect source iterator yielding one row per group - the
     // key columns then one per-group list cell per collected column - drained by an
