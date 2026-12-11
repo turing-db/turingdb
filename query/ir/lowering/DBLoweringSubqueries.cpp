@@ -125,8 +125,6 @@ void DBLowering::lowerOptionalMatch(mlir::db::OptionalMatch optionalMatch) {
         inputChunks.push_back(mapValue(column));
     }
 
-    rowAlignBufferedChunks(inputChunks);
-
     // The step the accumulator covers is the one binding the columns the pattern joins
     // onto, so it is emptied once per chunk of them - and the pattern's nest and the drain
     // loop both go there, the drain after the nest.
@@ -278,6 +276,14 @@ void DBLowering::lowerCallSubquery(mlir::db::CallSubquery call) {
         return;
     }
 
+    bindSubqueryResults(call, yieldedChunks);
+}
+
+void DBLowering::bindSubqueryResults(mlir::db::CallSubquery call, llvm::MutableArrayRef<mlir::Value> yieldedChunks) {
+    const mlir::OpBuilder::InsertionGuard guard(_builder);
+
+    rowAlignBufferedChunks(yieldedChunks);
+
     const mlir::ResultRange results = call.getResults();
     for (size_t resultIndex = 0; resultIndex < results.size(); resultIndex++) {
         _valueMap[results[resultIndex]] = yieldedChunks[resultIndex];
@@ -353,10 +359,7 @@ void DBLowering::lowerSubqueryPerRow(mlir::db::CallSubquery call,
             setInsertionInto(stepBlock);
         }
 
-        const mlir::ResultRange results = call.getResults();
-        for (size_t resultIndex = 0; resultIndex < results.size(); resultIndex++) {
-            _valueMap[results[resultIndex]] = yieldedChunks[resultIndex];
-        }
+        bindSubqueryResults(call, yieldedChunks);
 
         return;
     }
@@ -415,16 +418,14 @@ void DBLowering::lowerOptionalSubquery(mlir::db::CallSubquery call,
     // and one over the single empty row, run in the step block as they otherwise would.
     const bool perRow = runsPerRow(call) && !inputChunks.empty();
 
+    mlir::Block* bodyRoot = stepBlock;
     llvm::SmallVector<mlir::Value, 4> stepChunks(inputChunks.begin(), inputChunks.end());
-    rowAlignBufferedChunks(stepChunks);
-
-    mlir::Block* bodyRoot = deepestOwnerBlock(stepChunks, stepBlock);
 
     if (perRow) {
         const mlir::Value limitHandle = loopLimitHandle(call.getOperation());
 
-        setInsertionInto(bodyRoot);
-        nl::EachRow eachRow = _builder.create<nl::EachRow>(loc, stepChunks);
+        setInsertionInto(stepBlock);
+        nl::EachRow eachRow = _builder.create<nl::EachRow>(loc, inputChunks);
         nl::For rowLoop = _builder.create<nl::For>(loc, eachRow.getResult(), limitHandle);
         bodyRoot = rowLoop.getBody();
 

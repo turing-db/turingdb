@@ -306,5 +306,5 @@ add_turing_test(test_query_ir_subquery_answer_column SubqueryAnswerColumnTest.cp
 add_turing_test(test_query_ir_subquery_row_tag SubqueryRowTagTest.cpp)
 add_ir_tests(test_query_ir_cardinality_column CardinalityColumnTest.cpp)
 
-# The row of constants a CALL reading no row returns, under a WHERE, an OPTIONAL MATCH and an OPTIONAL CALL.
+# The row of constants a CALL reading no row returns, under a WHERE, a MATCH, an OPTIONAL MATCH and a CALL.
 add_call_v3_test(test_query_ir_call_constant_row CallConstantRowTest.cpp)

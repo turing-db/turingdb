@@ -9,7 +9,7 @@
 using namespace turing::test;
 
 // A CALL reading no row returns its constants as the single row it is, which a WHERE keeps
-// or drops and an OPTIONAL MATCH or an OPTIONAL CALL joins onto
+// or drops and a MATCH, an OPTIONAL MATCH or a CALL after it joins onto
 class CallConstantRowTest : public CallV3Test {
 protected:
     void expectRows(std::string_view query, const std::vector<StringRowSink::Row>& expected) {
