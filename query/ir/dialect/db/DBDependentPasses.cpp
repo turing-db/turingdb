@@ -14,6 +14,7 @@
 #include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/Hashing.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
@@ -86,11 +87,20 @@ bool isCarriedOperand(const CarrySet& carrySet, size_t operandIndex) {
     return operandIndex >= carrySet._operandOffset && operandIndex < carrySet._operandOffset + carrySet._count;
 }
 
-// The bodies a factor may be formed in: the function's and those of a WHEN. A body run once per
-// row, or one whose rows an op pads or merges, is left alone.
+// The bodies a factor may be formed in: the function's and those of a WHEN nested in WHENs alone,
+// so that the factor can move to any of them. A body run once per row, or one whose rows an op
+// pads or merges, is left alone.
 bool holdsFactors(Block* block) {
-    Operation* const parent = block->getParentOp();
-    return isa<func::FuncOp, Conditional>(parent);
+    for (Block* current = block; current; current = current->getParentOp()->getBlock()) {
+        Operation* const parent = current->getParentOp();
+        if (isa<func::FuncOp>(parent)) {
+            return true;
+        } else if (!isa<Conditional>(parent)) {
+            return false;
+        }
+    }
+
+    return false;
 }
 
 // Whether the rows hand @param column on as it is, past the ops reading it: to the output, to
@@ -873,6 +883,90 @@ struct FormDependentFactors : public impl::FormDependentFactorsBase<FormDependen
                 FactorBuilder builder(match, rewriter);
                 builder.build();
                 rewritten = true;
+            }
+        }
+    }
+};
+
+#define GEN_PASS_DEF_SHAREDEPENDENTFACTORS
+#include "DBPasses.h.inc"
+
+namespace {
+
+llvm::hash_code hashFactorBody(DependentFactor factor) {
+    llvm::hash_code hash = llvm::hash_value(factor.getKeyCount());
+    factor.getBody().walk([&hash](Operation* op) {
+        hash = llvm::hash_combine(hash, op->getName(), op->getAttrDictionary(), op->getNumOperands(), op->getNumResults());
+    });
+
+    return hash;
+}
+
+// The op of the innermost block holding every join of @param factor that comes first and holds
+// one of them: where the factor goes so that it dominates its joins and runs no earlier than
+// the first needs it
+Operation* firstJoinAncestor(DependentFactor factor) {
+    llvm::SmallVector<Operation*, 4> joins;
+    for (Operation* const user : factor->getUsers()) {
+        joins.push_back(user);
+    }
+
+    Block* block = joins.front()->getBlock();
+    for (Operation* const join : joins) {
+        while (!block->findAncestorOpInBlock(*join)) {
+            block = block->getParentOp()->getBlock();
+        }
+    }
+
+    Operation* first = nullptr;
+    for (Operation* const join : joins) {
+        Operation* const ancestor = block->findAncestorOpInBlock(*join);
+        if (!first || ancestor->isBeforeInBlock(first)) {
+            first = ancestor;
+        }
+    }
+
+    return first;
+}
+
+}
+
+struct ShareDependentFactors : public impl::ShareDependentFactorsBase<ShareDependentFactors> {
+    void runOnOperation() override {
+        llvm::SmallVector<DependentFactor, 8> factors;
+        getOperation()->walk([&factors](DependentFactor factor) {
+            factors.push_back(factor);
+        });
+
+        IRRewriter rewriter(getOperation()->getContext());
+        llvm::DenseMap<llvm::hash_code, llvm::SmallVector<DependentFactor, 2>> kept;
+        llvm::SmallVector<DependentFactor, 8> shared;
+
+        for (DependentFactor factor : factors) {
+            llvm::SmallVector<DependentFactor, 2>& equalHash = kept[hashFactorBody(factor)];
+            const auto equal = llvm::find_if(equalHash, [factor](DependentFactor candidate) {
+                const bool sameFunction = candidate->getParentOfType<func::FuncOp>() == factor->getParentOfType<func::FuncOp>();
+                return sameFunction && OperationEquivalence::isEquivalentTo(candidate, factor, OperationEquivalence::IgnoreLocations);
+            });
+
+            if (equal == equalHash.end()) {
+                equalHash.push_back(factor);
+                shared.push_back(factor);
+                continue;
+            }
+
+            rewriter.replaceAllUsesWith(factor.getResult(), equal->getResult());
+            rewriter.eraseOp(factor);
+        }
+
+        for (DependentFactor factor : shared) {
+            if (factor->use_empty()) {
+                continue;
+            }
+
+            Operation* const anchor = firstJoinAncestor(factor);
+            if (anchor != factor->getNextNode()) {
+                rewriter.moveOpBefore(factor, anchor);
             }
         }
     }
