@@ -952,6 +952,7 @@ void mlir::db::estimateWalk(const SeedPattern& pattern,
     estimate._startRows = rows;
 
     double crossedPatternRows = 0;
+    double costBeforeCross = 0;
     for (size_t index = 0; index < events.size(); index++) {
         const WalkEvent& event = events[index];
         bool buildsRows = true;
@@ -982,6 +983,11 @@ void mlir::db::estimateWalk(const SeedPattern& pattern,
             }
             break;
             case WalkEvent::Kind::Cross: {
+                estimate._crossesLast = std::all_of(events.begin() + index + 1, events.end(), [](const WalkEvent& next) {
+                    return next._kind == WalkEvent::Kind::Join;
+                });
+                costBeforeCross = cost;
+
                 const bool joinsNext = index + 1 < events.size() && events[index + 1]._kind == WalkEvent::Kind::Join;
                 const bool hashes = joinsNext && events[index + 1]._join->_hashes;
                 if (hashes) {
@@ -1017,4 +1023,7 @@ void mlir::db::estimateWalk(const SeedPattern& pattern,
     }
 
     estimate._cost = cost;
+    if (estimate._crossesLast) {
+        estimate._crossCost = cost - costBeforeCross;
+    }
 }

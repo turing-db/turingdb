@@ -289,10 +289,14 @@ std::optional<double> estimateRowMultiplier(Operation* op, const RowEstimator& e
 // level cannot count - a procedure, a load - counts as an uncountable source's rows.
 double estimateFactorRows(Region& factor, const RowEstimator& estimator);
 
-// The rows the scan of a walk's first node makes, and the work the whole walk does
+// The rows the scan of a walk's first node makes, and the work the whole walk does. A walk
+// crossing the other side in after its last step, with only joins left, also states what
+// the crossing and those joins cost.
 struct WalkEstimate {
     double _startRows {0};
     double _cost {0};
+    double _crossCost {0};
+    bool _crossesLast {false};
 };
 
 // The work a walk does: the rows each op it emits builds, the scan of its first node, then

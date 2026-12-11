@@ -150,6 +150,16 @@ TEST_F(PlannerRemarkEstimatesTest, keptRootNamesTheCheapestOtherStart) {
     EXPECT_EQ(kept->getArg("Estimate"), "started at Person: 8 rows, cost 57, against Interest: 10 rows, cost 55 at the cheapest start");
 }
 
+TEST_F(PlannerRemarkEstimatesTest, rerootOfAJoinFactorNamesTheCostBeforeTheJoin) {
+    RemarkRecordingObserver observer;
+    generate("MATCH (a:Person)-[:KNOWS_WELL]->(b:Person), (c:Interest) WHERE b.name = c.name RETURN a, b, c",
+             mlir::db::DBPassContext {._observer = &observer, ._settings = {._hashJoinMode = mlir::db::HashJoinMode::ALWAYS}});
+
+    const RecordedRemark* rerooted = observer.findRemark("reroot_pattern_at_cheapest_node", "Rerooted");
+    ASSERT_NE(rerooted, nullptr);
+    EXPECT_EQ(rerooted->getArg("Estimate"), "started at Person: 8 rows, cost 33 (19 before the join), against Person: 8 rows, cost 45 (31 before the join) as written");
+}
+
 TEST_F(PlannerRemarkEstimatesTest, hashJoinNamesTheFactorRows) {
     RemarkRecordingObserver observer;
     generate("MATCH (a:Person), (b:Interest) WHERE a.name = b.name RETURN a, b",
