@@ -4,6 +4,7 @@ set(ir_lowering_sources
     DBLoweringBranches.cpp
     DBLoweringChunkConversions.cpp
     DBLoweringChunkTypes.cpp
+    DBLoweringDependentJoins.cpp
     DBLoweringExpressions.cpp
     DBLoweringFunctionEmitters.cpp
     DBLoweringFunctions.cpp

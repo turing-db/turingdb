@@ -266,13 +266,17 @@ public:
     // Empty a dependent factor's table, once at the start of the run.
     static void runDependentReset(NLExecutionContext* context, NLFunctionData* data);
 
-    // Number the keys of the step in a dependent factor's table: the slot of each row, and
-    // the rows of the keys new to the table for the factor's body to run over.
+    // Number the keys of the step in a dependent factor's table and choose whether the table
+    // keeps the step's rows. A kept step gets the slot of each row, and the rows of the keys
+    // new to the table for the factor's body to run over.
     static void runDependentEnter(NLExecutionContext* context, NLFunctionData* data);
 
     // File the rows the factor's body made under the slots of their keys, and append the
-    // columns the table keeps.
+    // columns the table keeps. Rows that would take the table past its cap drop the batch.
     static void runDependentCollect(NLExecutionContext* context, NLFunctionData* data);
+
+    // Whether the table still keeps the step's rows once the body has run.
+    static void runDependentKept(NLExecutionContext* context, NLFunctionData* data);
 
     // Seal the rows the body filed, then emit each row of the step paired with the rows of
     // its slot, in order, a chunk at a time.

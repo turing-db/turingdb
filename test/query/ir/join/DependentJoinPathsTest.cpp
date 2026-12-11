@@ -1,0 +1,419 @@
+#include <gtest/gtest.h>
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/MLIRContext.h"
+#include "mlir/Parser/Parser.h"
+#include "llvm/Support/raw_ostream.h"
+
+#include "Graph.h"
+#include "IRContext.h"
+#include "JobSystem.h"
+#include "reader/GraphReader.h"
+#include "versioning/Transaction.h"
+#include "views/GraphView.h"
+#include "writers/GraphWriter.h"
+
+#include "DBDialect.h"
+#include "DBLowering.h"
+#include "LocalMemory.h"
+#include "NLDialect.h"
+#include "NLExecutionContext.h"
+#include "NLInterpreter.h"
+#include "StorageDialect.h"
+
+#include "HeapSamplingSink.h"
+#include "IRTestRows.h"
+#include "TuringTest.h"
+
+using namespace db;
+using namespace turing::test;
+
+namespace {
+
+constexpr size_t STATION_COUNT = 2000;
+constexpr size_t DEPARTURE_COUNT = 100;
+constexpr size_t MEGABYTE = 1024 * 1024;
+
+// MATCH (s:Station)-->(d) RETURN s, d.minute, each station joined to its departures
+constexpr std::string_view DEPARTURES_CHAIN = R"mlir(
+func.func @main() {
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %s1, %e, %t, %d = db.get_out_edges(%s, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %minute = db.get_node_properties(%d, "minute") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %LIMIT_CHAIN%
+  return
+}
+)mlir";
+
+constexpr std::string_view DEPARTURES_JOIN = R"mlir(
+func.func @main() {
+  %f = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %k1, %e, %t, %d = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    %minute = db.get_node_properties(%d, "minute") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    db.yield %k1, %minute : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>
+  }
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %s1, %minute = db.dependent_join(%f, %s, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)
+  %LIMIT_JOIN%
+  return
+}
+)mlir";
+
+constexpr std::string_view OUTPUT = R"mlir(db.output(%s1, %minute) names ["s", "minute"] : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)mlir";
+
+constexpr std::string_view LIMITED_OUTPUT = R"mlir(%ls, %lm = db.limit(%s1, %minute) count 150 : (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)
+  db.output(%ls, %lm) names ["s", "minute"] : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)mlir";
+
+// MATCH (s:Station)-->(d) RETURN s, d, d.minute + d.minute + ..., through a join with each
+// station's departures, then a join with each departure's minute, carrying the station
+constexpr std::string_view TWO_JOINS_CHAIN = R"mlir(
+func.func @main() {
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %st, %e, %t, %d = db.get_out_edges(%s, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %m = db.get_node_properties(%d, "minute") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %a0 = db.add %m, %m : (!db.column<!storage.nullable<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<i64>>
+%ADDS%
+%END%
+  return
+}
+)mlir";
+
+constexpr std::string_view TWO_JOINS = R"mlir(
+func.func @main() {
+  %departures = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %k1, %e, %t, %d = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    db.yield %k1, %d : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  }
+  %minutes = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %minute = db.get_node_properties(%k, "minute") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    db.yield %k, %minute : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>
+  }
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %s1, %d0 = db.dependent_join(%departures, %s, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  %d, %m, %st = db.dependent_join(%minutes, %d0, {%s1}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>, !db.column<!storage.node_id>)
+  %a0 = db.add %m, %m : (!db.column<!storage.nullable<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<i64>>
+%ADDS%
+%END%
+  return
+}
+)mlir";
+
+// MATCH p = (s:Station)-->(d) RETURN s, relationships(p), d.minute + d.minute + ..., the walk's
+// handle carried through a join with each departure's minute
+constexpr std::string_view WALK_CHAIN = R"mlir(
+func.func @main() {
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %st, %d, %p = db.explore_paths(%s, {}) forward hops 1 to 1 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)
+  %m = db.get_node_properties(%d, "minute") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+  %a0 = db.add %m, %m : (!db.column<!storage.nullable<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<i64>>
+%ADDS%
+  %edges = db.expand_path(%p, %st) kind edges : (!db.column<!storage.path_ref>, !db.column<!storage.node_id>) -> !db.column<!storage.list<!storage.edge_id>>
+  db.output(%st, %edges, %LAST%) names ["s", "edges", "total"] : !db.column<!storage.node_id>, !db.column<!storage.list<!storage.edge_id>>, !db.column<!storage.nullable<i64>>
+  return
+}
+)mlir";
+
+constexpr std::string_view WALK_JOIN = R"mlir(
+func.func @main() {
+  %minutes = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %minute = db.get_node_properties(%k, "minute") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    db.yield %k, %minute : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>
+  }
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %ws, %wd, %wp = db.explore_paths(%s, {}) forward hops 1 to 1 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)
+  %d, %m, %st, %p = db.dependent_join(%minutes, %wd, {%ws, %wp}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)
+  %a0 = db.add %m, %m : (!db.column<!storage.nullable<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<i64>>
+%ADDS%
+  %edges = db.expand_path(%p, %st) kind edges : (!db.column<!storage.path_ref>, !db.column<!storage.node_id>) -> !db.column<!storage.list<!storage.edge_id>>
+  db.output(%st, %edges, %LAST%) names ["s", "edges", "total"] : !db.column<!storage.node_id>, !db.column<!storage.list<!storage.edge_id>>, !db.column<!storage.nullable<i64>>
+  return
+}
+)mlir";
+
+constexpr std::string_view OUTPUT_TOTAL = R"mlir(  db.output(%st, %d, %LAST%) names ["s", "d", "total"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)mlir";
+
+// ORDER BY d, a pipeline breaker each path feeds
+constexpr std::string_view SORTED_OUTPUT_TOTAL = R"mlir(  %ss, %sd, %stotal = db.sort(%st, %d, %LAST%) keys [1] ascending [true] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)
+  db.output(%ss, %sd, %stotal) names ["s", "d", "total"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)mlir";
+
+void replaceAll(std::string& text, std::string_view from, std::string_view to) {
+    for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
+        text.replace(at, from.size(), to);
+    }
+}
+
+// The program with @param addCount additions after the minute, each adding the minute to the
+// one before, then @param end
+void withAdditions(std::string_view program, size_t addCount, std::string_view end, std::string& text) {
+    std::string additions;
+    for (size_t addIndex = 1; addIndex < addCount; addIndex++) {
+        additions += "  %a" + std::to_string(addIndex) + " = db.add %a" + std::to_string(addIndex - 1)
+                   + ", %m : (!db.column<!storage.nullable<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<i64>>\n";
+    }
+
+    text = program;
+    replaceAll(text, "%ADDS%", additions);
+    replaceAll(text, "%END%", end);
+    replaceAll(text, "%LAST%", "%a" + std::to_string(addCount - 1));
+}
+
+size_t countOccurrences(std::string_view text, std::string_view word) {
+    size_t count = 0;
+    for (size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + word.size())) {
+        count++;
+    }
+
+    return count;
+}
+
+}
+
+// A dependent join runs each chunk on one of two paths: the kept path pairs the chunk's rows
+// with the rows its table keeps, and the chain path runs the factor's body over the chunk's own
+// rows and keeps nothing. The ops after the join, up to the next pipeline breaker, are lowered
+// on both. Each of 2,000 stations has its own 100 departures, so no key repeats.
+class DependentJoinPathsTest : public TuringTest {
+protected:
+    void initialize() override {
+        _graph = Graph::create();
+
+        JobSystem jobSystem;
+        jobSystem.init();
+
+        GraphWriter writer(_graph.get(), &jobSystem);
+        for (size_t station = 0; station < STATION_COUNT; station++) {
+            const NodeID stationID = writer.addNode({"Station"});
+            for (size_t departure = 0; departure < DEPARTURE_COUNT; departure++) {
+                const NodeID departureID = writer.addNode({"Departure"});
+                writer.addNodeProperty<types::Int64>(departureID, "minute", static_cast<int64_t>(departure));
+                writer.addEdge("DEPARTS", stationID, departureID);
+            }
+        }
+
+        writer.submit();
+    }
+
+    void lower(std::string_view programText, std::string* printed, NLOutputSink* sink, size_t chunkSize, const NLDependentJoinSettings& settings) {
+        const FrozenCommitTx transaction = _graph->openTransaction();
+        const GraphReader reader = transaction.readGraph();
+        const GraphView view = reader.getView();
+
+        IRContext context;
+        context.getOrLoadDialect<mlir::func::FuncDialect>();
+        context.getOrLoadDialect<mlir::storage::Storage>();
+        context.getOrLoadDialect<mlir::db::DB>();
+        context.getOrLoadDialect<mlir::nl::NL>();
+
+        const mlir::ParserConfig parserConfig(&context);
+        mlir::OwningOpRef<mlir::ModuleOp> dbModule = mlir::parseSourceString<mlir::ModuleOp>(programText, parserConfig);
+        ASSERT_TRUE(dbModule) << programText;
+
+        const mlir::func::FuncOp dbFunction = dbModule->lookupSymbol<mlir::func::FuncOp>("main");
+        ASSERT_TRUE(dbFunction);
+
+        mlir::OwningOpRef<mlir::ModuleOp> nlModule = mlir::ModuleOp::create(mlir::UnknownLoc::get(&context));
+        DBLowering lowering(&context, &view);
+        lowering.lower(dbFunction, *nlModule);
+
+        if (printed) {
+            llvm::raw_string_ostream stream(*printed);
+            nlModule->print(stream);
+        }
+
+        if (sink) {
+            LocalMemory memory;
+            NLInterpreter interpreter(*nlModule, &view, sink, &memory, chunkSize);
+            interpreter.setDependentJoinSettings(settings);
+            interpreter.run();
+        }
+    }
+
+    void run(std::string_view programText, size_t chunkSize, const NLDependentJoinSettings& settings, NLOutputSink& sink) {
+        lower(programText, nullptr, &sink, chunkSize, settings);
+    }
+
+    void print(std::string_view programText, std::string& printed) {
+        lower(programText, &printed, nullptr, 0, NLDependentJoinSettings());
+    }
+
+    static void departures(std::string_view program, std::string_view end, std::string& text) {
+        text = program;
+        replaceAll(text, "%LIMIT_CHAIN%", end);
+        replaceAll(text, "%LIMIT_JOIN%", end);
+    }
+
+    static NLDependentJoinSettings keepingEveryRow() {
+        NLDependentJoinSettings settings;
+        settings._minHitRate = 0.0;
+        return settings;
+    }
+
+    static NLDependentJoinSettings keepingNoRow() {
+        NLDependentJoinSettings settings;
+        settings._minHitRate = 2.0;
+        return settings;
+    }
+
+    // A table of 50,000 values: a chunk of 7 stations brings 700 rows, and one of 65,536 brings
+    // every station's 200,000, so the cap is crossed partway through the body of a chunk
+    static NLDependentJoinSettings cappedMidChunk() {
+        NLDependentJoinSettings settings;
+        settings._minHitRate = 0.0;
+        settings._maxTableCells = 50000;
+        return settings;
+    }
+
+    void expectRowsOfTheChain(std::string_view chain, std::string_view join) {
+        for (const size_t chunkSize : {size_t {1}, size_t {7}, size_t {65536}}) {
+            RowSink chainSink;
+            run(chain, chunkSize, NLDependentJoinSettings(), chainSink);
+            ASSERT_FALSE(chainSink.rows().empty());
+
+            for (const NLDependentJoinSettings& settings : {NLDependentJoinSettings(), keepingEveryRow(), keepingNoRow(), cappedMidChunk()}) {
+                RowSink joinSink;
+                run(join, chunkSize, settings, joinSink);
+
+                EXPECT_EQ(joinSink.rows(), chainSink.rows()) << "at chunk size " << chunkSize
+                                                             << ", minimum hit rate " << settings._minHitRate
+                                                             << ", cap " << settings._maxTableCells;
+            }
+        }
+    }
+
+    std::unique_ptr<Graph> _graph;
+};
+
+TEST_F(DependentJoinPathsTest, returnsTheRowsOfTheChainInItsOrder) {
+    std::string chain;
+    std::string join;
+    departures(DEPARTURES_CHAIN, OUTPUT, chain);
+    departures(DEPARTURES_JOIN, OUTPUT, join);
+
+    expectRowsOfTheChain(chain, join);
+}
+
+// One chunk brings all 2,000 stations. Kept, the table holds their 200,000 departures. On the
+// chain path the rows go straight to the output and no table holds them.
+TEST_F(DependentJoinPathsTest, holdsNoTableForAChunkOfKeysThatDoNotRepeat) {
+    std::string join;
+    departures(DEPARTURES_JOIN, OUTPUT, join);
+
+    HeapSamplingSink keptSink;
+    run(join, 65536, keepingEveryRow(), keptSink);
+
+    HeapSamplingSink chainSink;
+    run(join, 65536, NLDependentJoinSettings(), chainSink);
+
+    EXPECT_EQ(keptSink.getRowCount(), STATION_COUNT * DEPARTURE_COUNT);
+    EXPECT_EQ(chainSink.getRowCount(), STATION_COUNT * DEPARTURE_COUNT);
+    EXPECT_LT(chainSink.getGrowthSinceStart(), MEGABYTE) << "grew by " << chainSink.getGrowthSinceStart();
+
+    // mallinfo2 counts nothing under the sanitizers' allocator, where the kept table reads as 0
+    const bool samplesTheHeap = keptSink.getGrowthSinceStart() > 0;
+    if (samplesTheHeap) {
+        EXPECT_GT(keptSink.getGrowthSinceStart(), 3 * MEGABYTE) << "grew by " << keptSink.getGrowthSinceStart();
+    }
+}
+
+TEST_F(DependentJoinPathsTest, budgetsALimitAfterTheJoinOnBothPaths) {
+    std::string chain;
+    std::string join;
+    departures(DEPARTURES_CHAIN, LIMITED_OUTPUT, chain);
+    departures(DEPARTURES_JOIN, LIMITED_OUTPUT, join);
+
+    expectRowsOfTheChain(chain, join);
+
+    RowSink sink;
+    run(join, 7, NLDependentJoinSettings(), sink);
+    EXPECT_EQ(sink.rows().size(), 150);
+}
+
+// Two joins before the output give four paths. 10 additions after the second join are lowered
+// on each of them, 4 times in all.
+TEST_F(DependentJoinPathsTest, lowersTheOpsAfterTwoJoinsOnEachOfTheirPaths) {
+    std::string chain;
+    std::string join;
+    withAdditions(TWO_JOINS_CHAIN, 10, OUTPUT_TOTAL, chain);
+    withAdditions(TWO_JOINS, 10, OUTPUT_TOTAL, join);
+
+    expectRowsOfTheChain(chain, join);
+
+    std::string printed;
+    print(join, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.add "), 40) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.output("), 4) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
+}
+
+// 80 additions on four paths are past the budget: the paths end in a row buffer, and the
+// additions after it are lowered once
+TEST_F(DependentJoinPathsTest, endsThePathsInARowBufferPastTheBudget) {
+    std::string chain;
+    std::string join;
+    withAdditions(TWO_JOINS_CHAIN, 80, OUTPUT_TOTAL, chain);
+    withAdditions(TWO_JOINS, 80, OUTPUT_TOTAL, join);
+
+    expectRowsOfTheChain(chain, join);
+
+    std::string printed;
+    print(join, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.output("), 1) << printed;
+    EXPECT_LT(countOccurrences(printed, "nl.add "), 4 * 80) << printed;
+}
+
+// A walk's handle holds for the step that made it, so no row buffer can keep one. Past the
+// budget, with the handle still read after it, the join runs its chain alone, as a hop would.
+TEST_F(DependentJoinPathsTest, runsTheChainAloneWhereAWalkHandleWouldCrossTheBuffer) {
+    std::string chain;
+    std::string join;
+    withAdditions(WALK_CHAIN, 130, "", chain);
+    withAdditions(WALK_JOIN, 130, "", join);
+
+    expectRowsOfTheChain(chain, join);
+
+    std::string printed;
+    print(join, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.dependent_enter"), 0) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.add "), 130) << printed;
+}
+
+// Four paths each feed the one sort after the second join, which drains once. Past the
+// budget, the paths end in a row buffer, and the sort is fed once, after it.
+TEST_F(DependentJoinPathsTest, feedsTheOneSortAfterTwoJoinsFromEachPath) {
+    std::string chain;
+    std::string join;
+    withAdditions(TWO_JOINS_CHAIN, 10, SORTED_OUTPUT_TOTAL, chain);
+    withAdditions(TWO_JOINS, 10, SORTED_OUTPUT_TOTAL, join);
+
+    expectRowsOfTheChain(chain, join);
+
+    std::string printed;
+    print(join, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.sort_collect"), 4) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.sort("), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
+
+    withAdditions(TWO_JOINS_CHAIN, 80, SORTED_OUTPUT_TOTAL, chain);
+    withAdditions(TWO_JOINS, 80, SORTED_OUTPUT_TOTAL, join);
+
+    expectRowsOfTheChain(chain, join);
+
+    printed.clear();
+    print(join, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.sort_collect"), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 1) << printed;
+}

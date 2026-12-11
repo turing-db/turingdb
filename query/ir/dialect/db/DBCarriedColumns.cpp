@@ -366,3 +366,43 @@ Value mlir::db::carryThrough(Operation* op, Value column, mlir::RewriterBase& re
 
     return appendCarriedColumn(op, column, rewriter);
 }
+
+DependentFactor mlir::db::carryThroughFactor(DependentJoin join) {
+    IRRewriter rewriter(join.getContext());
+    rewriter.setInsertionPoint(join);
+
+    DependentFactor factor = join.getFactorOp();
+    DependentFactor chain = cast<DependentFactor>(rewriter.clone(*factor.getOperation()));
+    Block* body = &chain.getBody().front();
+
+    llvm::SmallVector<Value, 8> carried;
+    for (const Value column : join.getColumnsToCarry()) {
+        carried.push_back(body->addArgument(column.getType(), column.getLoc()));
+    }
+
+    llvm::SmallVector<Operation*, 16> rowOps;
+    for (Operation& op : body->without_terminator()) {
+        CarrySet carrySet;
+        if (matchCarrySet(&op, carrySet)) {
+            rowOps.push_back(&op);
+        }
+    }
+
+    for (Operation* const rowOp : rowOps) {
+        Operation* carrier = rowOp;
+        for (const Value column : carried) {
+            carrier = appendCarriedColumn(carrier, column, rewriter).getDefiningOp();
+        }
+
+        for (Value& column : carried) {
+            column = carryThrough(carrier, column, rewriter);
+        }
+    }
+
+    Yield yield = chain.getBodyYield();
+    rewriter.modifyOpInPlace(yield, [&yield, &carried] {
+        yield.getColumnsMutable().append(carried);
+    });
+
+    return chain;
+}
