@@ -2,9 +2,11 @@
 #
 #   <warning> <header>:<line> <object>
 #
-# <header> matches a suffix of the path. <object> matches the whole object the warning
-# names, * standing for any run of characters. scripts/sanitize_launcher.py fails a
-# compile on any diagnostic of a demoted warning that no line here matches.
+# <header> matches a suffix of a path. <object> matches a whole name, * standing for any
+# run of characters. A line matches a diagnostic at its location and the object the
+# warning names, or at a frame GCC prints above it, inlined from '<function>' at
+# <path>:<line>, and that function. scripts/sanitize_launcher.py fails a compile on any
+# diagnostic of a demoted warning that no line here matches.
 
 # std::regex: _State holds its std::function only under _S_opcode_match, and builds,
 # moves and destroys it only under that opcode test, which GCC does not follow.
@@ -15,3 +17,11 @@ maybe-uninitialized bits/std_function.h:247 *(const std::_Function_base*)((char*
 # builds the LargeRep, before getBuckets and getNumBuckets read either, whatever the variable.
 maybe-uninitialized llvm/ADT/DenseMap.h:1060 *(const llvm::SmallDenseMap<*>::LargeRep*)((char*)&* + offsetof(*)).llvm::SmallDenseMap<*>::LargeRep::Buckets
 maybe-uninitialized llvm/ADT/DenseMap.h:1069 *(const llvm::SmallDenseMap<*>::LargeRep*)((char*)&* + offsetof(*)).llvm::SmallDenseMap<*>::LargeRep::NumBuckets
+
+# std::optional: operator== against a value reads the payload only when the optional
+# holds one, whatever the variable.
+maybe-uninitialized optional:1366 *(unsigned char*)((char*)&* + offsetof(const std::optional<bool>,std::optional<bool>::<unnamed>.std::_Optional_base<bool, true, true>::<unnamed>))
+
+# std::vector's copy assignment copies the elements of __x past size() only when size() is
+# below __x.size(), so it never reads past the end of __x. GCC drops that test from the length.
+stringop-overread bits/vector.tcc:257 constexpr std::vector<_Tp, _Alloc>& std::vector<_Tp, _Alloc>::operator=(const std::vector<_Tp, _Alloc>&) [with *]
