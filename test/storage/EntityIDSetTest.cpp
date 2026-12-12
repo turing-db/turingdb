@@ -1,0 +1,129 @@
+#include <gtest/gtest.h>
+
+#include <stdint.h>
+#include <random>
+#include <unordered_set>
+#include <vector>
+
+#include "EntityIDSet.h"
+#include "ID.h"
+
+using namespace db;
+
+namespace {
+
+constexpr uint64_t BEYOND_BITMAP = EntityIDSet::MAX_BITMAP_IDS;
+
+}
+
+TEST(EntityIDSetTest, insertsEachIDOnce) {
+    EntityIDSet set;
+
+    EXPECT_FALSE(set.contains(0));
+    EXPECT_TRUE(set.insert(0));
+    EXPECT_FALSE(set.insert(0));
+    EXPECT_TRUE(set.contains(0));
+
+    EXPECT_TRUE(set.insert(63));
+    EXPECT_TRUE(set.insert(64));
+    EXPECT_TRUE(set.insert(2978201));
+    EXPECT_FALSE(set.insert(63));
+    EXPECT_FALSE(set.insert(64));
+    EXPECT_FALSE(set.insert(2978201));
+
+    EXPECT_FALSE(set.contains(1));
+    EXPECT_FALSE(set.contains(65));
+    EXPECT_FALSE(set.contains(2978200));
+    EXPECT_FALSE(set.contains(2978202));
+}
+
+TEST(EntityIDSetTest, holdsTheIDsPastTheBitmapBesideIt) {
+    EntityIDSet set;
+
+    EXPECT_TRUE(set.insert(BEYOND_BITMAP));
+    EXPECT_TRUE(set.insert(BEYOND_BITMAP + 1));
+    EXPECT_TRUE(set.insert(uint64_t {1} << 40));
+    EXPECT_TRUE(set.insert(UINT64_MAX));
+    EXPECT_TRUE(set.insert(7));
+
+    EXPECT_FALSE(set.insert(BEYOND_BITMAP));
+    EXPECT_FALSE(set.insert(UINT64_MAX));
+    EXPECT_TRUE(set.contains(uint64_t {1} << 40));
+    EXPECT_TRUE(set.contains(7));
+    EXPECT_FALSE(set.contains(BEYOND_BITMAP + 2));
+    EXPECT_FALSE(set.contains(BEYOND_BITMAP - 1));
+
+    for (uint64_t id = BEYOND_BITMAP + 2; id < BEYOND_BITMAP + 5000; id++) {
+        EXPECT_TRUE(set.insert(id));
+    }
+
+    for (uint64_t id = BEYOND_BITMAP; id < BEYOND_BITMAP + 5000; id++) {
+        EXPECT_FALSE(set.insert(id));
+    }
+}
+
+TEST(EntityIDSetTest, clearForgetsEveryID) {
+    EntityIDSet set;
+
+    for (size_t round = 0; round < 3; round++) {
+        EXPECT_TRUE(set.insert(5));
+        EXPECT_TRUE(set.insert(100000));
+        EXPECT_TRUE(set.insert(BEYOND_BITMAP + 3));
+        EXPECT_FALSE(set.insert(5));
+
+        set.clear();
+
+        EXPECT_FALSE(set.contains(5));
+        EXPECT_FALSE(set.contains(100000));
+        EXPECT_FALSE(set.contains(BEYOND_BITMAP + 3));
+    }
+}
+
+TEST(EntityIDSetTest, insertsTheRowsOfAnIDColumnInOrder) {
+    EntityIDSet set;
+    std::vector<size_t> newRows;
+
+    const std::vector<NodeID> nodes {4, 9, 4, 4, 1, 9, 70000, 1};
+    set.insertRows(std::span<const NodeID>(nodes), 10, newRows);
+    EXPECT_EQ(newRows, (std::vector<size_t> {10, 11, 14, 16}));
+
+    newRows.clear();
+    const std::vector<NodeID> moreNodes {1, 2, 70000, 2, 3};
+    set.insertRows(std::span<const NodeID>(moreNodes), 0, newRows);
+    EXPECT_EQ(newRows, (std::vector<size_t> {1, 4}));
+
+    EntityIDSet edgeSet;
+    newRows.clear();
+    const std::vector<EdgeID> edges {EdgeID(BEYOND_BITMAP), EdgeID(3), EdgeID(BEYOND_BITMAP), EdgeID(3), EdgeID(0)};
+    edgeSet.insertRows(std::span<const EdgeID>(edges), 0, newRows);
+    EXPECT_EQ(newRows, (std::vector<size_t> {0, 1, 4}));
+}
+
+// Random IDs below and past the bitmap, the set cleared now and then, against a hash set
+TEST(EntityIDSetTest, agreesWithAHashSet) {
+    std::mt19937_64 random(511);
+    std::uniform_int_distribution<uint64_t> smallIDs(0, 3000);
+    std::uniform_int_distribution<uint64_t> largeIDs(0, 3000000);
+    std::uniform_int_distribution<uint64_t> spilledIDs(BEYOND_BITMAP, BEYOND_BITMAP + 3000);
+
+    EntityIDSet set;
+    std::unordered_set<uint64_t> reference;
+
+    for (size_t step = 0; step < 200000; step++) {
+        const uint64_t pick = random() % 100;
+
+        if (pick == 0) {
+            set.clear();
+            reference.clear();
+            continue;
+        }
+
+        const uint64_t id = pick < 50 ? smallIDs(random) : pick < 90 ? largeIDs(random) : spilledIDs(random);
+
+        if (pick % 7 == 0) {
+            ASSERT_EQ(set.contains(id), reference.contains(id)) << "id " << id << " at step " << step;
+        } else {
+            ASSERT_EQ(set.insert(id), reference.insert(id).second) << "id " << id << " at step " << step;
+        }
+    }
+}
