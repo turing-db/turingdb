@@ -1,14 +1,13 @@
 #include "EntityIDSet.h"
 
 #include <algorithm>
+#include <bit>
 
 using namespace db;
 
 namespace {
 
 constexpr size_t BITS_PER_WORD = 64;
-
-constexpr uint64_t MIN_BITMAP_IDS = 4096;
 
 constexpr size_t INITIAL_SPILLED_SLOTS = 1024;
 
@@ -45,17 +44,27 @@ EntityIDSet::~EntityIDSet() {
 }
 
 bool EntityIDSet::insertPastBitmap(uint64_t id) {
-    if (id >= MAX_BITMAP_IDS) {
+    const uint64_t budget = std::clamp(std::bit_floor((_insertedCount + 1) * BITS_PER_WORD), MIN_BITMAP_BUDGET, MAX_BITMAP_IDS);
+
+    if (id >= budget) {
         return insertSpilled(id);
     }
 
-    growBitmap(id);
+    const uint64_t doubled = std::max(2 * static_cast<uint64_t>(_bitmap.size()), MIN_BITMAP_IDS);
+    const uint64_t spilledBound = _spilledCount == 0 ? 0 : std::min(_maxSpilledID, budget - 1) + 1;
+    growBitmap(std::min(std::max({id + 1, spilledBound, doubled}), budget));
 
     return insertInBitmap(id);
 }
 
 bool EntityIDSet::insert(uint64_t id) {
-    return id < _bitmap.size() ? insertInBitmap(id) : insertPastBitmap(id);
+    const bool inserted = id < _bitmap.size() ? insertInBitmap(id) : insertPastBitmap(id);
+
+    if (inserted) {
+        _insertedCount++;
+    }
+
+    return inserted;
 }
 
 void EntityIDSet::insertRows(std::span<const NodeID> ids, size_t firstRow, std::vector<size_t>& newRows) {
@@ -75,19 +84,14 @@ void EntityIDSet::insertRowsOf(std::span<const IDType> ids, size_t firstRow, std
         const bool inserted = id < _bitmap.size() ? insertInBitmap(id) : insertPastBitmap(id);
 
         if (inserted) {
+            _insertedCount++;
             newRows.push_back(firstRow + index);
         }
     }
 }
 
 bool EntityIDSet::contains(uint64_t id) const {
-    if (id < _bitmap.size()) {
-        return _bitmap.test(id);
-    } else if (id >= MAX_BITMAP_IDS) {
-        return containsSpilled(id);
-    }
-
-    return false;
+    return id < _bitmap.size() ? _bitmap.test(id) : containsSpilled(id);
 }
 
 void EntityIDSet::clear() {
@@ -98,21 +102,38 @@ void EntityIDSet::clear() {
 
     _setWords.clear();
 
-    _spilledCount = 0;
-    _generation++;
+    forgetSpilled();
+}
 
-    if (_generation == 0) {
-        std::fill(_spilledStamps.begin(), _spilledStamps.end(), 0);
-        _generation = 1;
+void EntityIDSet::growBitmap(uint64_t size) {
+    const uint64_t wordAligned = (size + BITS_PER_WORD - 1) / BITS_PER_WORD * BITS_PER_WORD;
+
+    _bitmap.resize(wordAligned);
+
+    if (_spilledCount != 0) {
+        moveSpilledIntoBitmap();
     }
 }
 
-void EntityIDSet::growBitmap(uint64_t id) {
-    const uint64_t wanted = std::max({id + 1, 2 * static_cast<uint64_t>(_bitmap.size()), MIN_BITMAP_IDS});
-    const uint64_t bounded = std::min(wanted, MAX_BITMAP_IDS);
-    const uint64_t wordAligned = (bounded + BITS_PER_WORD - 1) / BITS_PER_WORD * BITS_PER_WORD;
+void EntityIDSet::moveSpilledIntoBitmap() {
+    const std::vector<uint64_t> ids(_spilledIDs);
+    const std::vector<uint32_t> stamps(_spilledStamps);
+    const uint32_t generation = _generation;
+    const size_t bitmapSize = _bitmap.size();
 
-    _bitmap.resize(wordAligned);
+    forgetSpilled();
+
+    for (size_t slot = 0; slot < ids.size(); slot++) {
+        const uint64_t id = ids[slot];
+
+        if (stamps[slot] != generation) {
+            continue;
+        } else if (id < bitmapSize) {
+            insertInBitmap(id);
+        } else {
+            insertSpilled(id);
+        }
+    }
 }
 
 // An open-addressing table emptied in constant time: a slot counts only while its stamp is
@@ -136,6 +157,7 @@ bool EntityIDSet::insertSpilled(uint64_t id) {
     _spilledIDs[slot] = id;
     _spilledStamps[slot] = _generation;
     _spilledCount++;
+    _maxSpilledID = std::max(_maxSpilledID, id);
 
     return true;
 }
@@ -174,5 +196,16 @@ void EntityIDSet::growSpilled() {
         if (stamps[slot] == _generation) {
             insertSpilled(ids[slot]);
         }
+    }
+}
+
+void EntityIDSet::forgetSpilled() {
+    _spilledCount = 0;
+    _maxSpilledID = 0;
+    _generation++;
+
+    if (_generation == 0) {
+        std::fill(_spilledStamps.begin(), _spilledStamps.end(), 0);
+        _generation = 1;
     }
 }

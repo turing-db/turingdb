@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <stdint.h>
+#include <algorithm>
+#include <bit>
 #include <random>
 #include <unordered_set>
 #include <vector>
@@ -108,6 +110,7 @@ TEST(EntityIDSetTest, agreesWithAHashSet) {
 
     EntityIDSet set;
     std::unordered_set<uint64_t> reference;
+    uint64_t insertedCount = 0;
 
     for (size_t step = 0; step < 200000; step++) {
         const uint64_t pick = random() % 100;
@@ -123,7 +126,92 @@ TEST(EntityIDSetTest, agreesWithAHashSet) {
         if (pick % 7 == 0) {
             ASSERT_EQ(set.contains(id), reference.contains(id)) << "id " << id << " at step " << step;
         } else {
-            ASSERT_EQ(set.insert(id), reference.insert(id).second) << "id " << id << " at step " << step;
+            const bool inserted = set.insert(id);
+            ASSERT_EQ(inserted, reference.insert(id).second) << "id " << id << " at step " << step;
+
+            if (inserted) {
+                insertedCount++;
+            }
+        }
+
+        ASSERT_LE(set.getBitmapSize(), std::max(EntityIDSet::MIN_BITMAP_BUDGET, insertedCount * 64)) << "at step " << step;
+    }
+}
+
+TEST(EntityIDSetTest, takesAFewIDsBelowTheBudgetFloorIntoTheBitmap) {
+    EntityIDSet set;
+
+    EXPECT_TRUE(set.insert(2978201));
+    EXPECT_TRUE(set.insert(EntityIDSet::MIN_BITMAP_BUDGET - 1));
+    EXPECT_TRUE(set.insert(5));
+
+    EXPECT_EQ(set.getBitmapSize(), EntityIDSet::MIN_BITMAP_BUDGET);
+}
+
+TEST(EntityIDSetTest, holdsAFewHighIDsWithoutABitmapOverThem) {
+    EntityIDSet set;
+
+    for (uint64_t id = 499999000; id < 500000000; id += 100) {
+        EXPECT_TRUE(set.insert(id));
+    }
+
+    for (uint64_t id = 499999000; id < 500000000; id += 100) {
+        EXPECT_FALSE(set.insert(id));
+        EXPECT_FALSE(set.contains(id + 1));
+    }
+
+    EXPECT_EQ(set.getBitmapSize(), 0);
+}
+
+TEST(EntityIDSetTest, movesTheSpilledIDsTheBitmapGrowsOverIntoIt) {
+    constexpr uint64_t SPILLED_ID = EntityIDSet::MIN_BITMAP_BUDGET + 1000;
+    constexpr uint64_t ID_COUNT = 2 * EntityIDSet::MIN_BITMAP_BUDGET / 64;
+
+    EntityIDSet set;
+
+    EXPECT_TRUE(set.insert(SPILLED_ID));
+    EXPECT_EQ(set.getBitmapSize(), 0);
+
+    for (uint64_t id = 0; id < ID_COUNT; id++) {
+        ASSERT_TRUE(set.insert(id));
+    }
+    EXPECT_LT(set.getBitmapSize(), SPILLED_ID);
+
+    EXPECT_TRUE(set.insert(SPILLED_ID + 4000));
+    EXPECT_GT(set.getBitmapSize(), SPILLED_ID + 4000);
+
+    EXPECT_FALSE(set.insert(SPILLED_ID));
+    EXPECT_TRUE(set.contains(SPILLED_ID));
+    EXPECT_FALSE(set.contains(SPILLED_ID - 1));
+}
+
+// Each growth scans the spilled IDs, so the bitmap at least doubles when it grows, or stops at
+// its budget, a power of two
+TEST(EntityIDSetTest, atLeastDoublesTheBitmapEachTimeItGrows) {
+    std::mt19937_64 random(511);
+    std::uniform_int_distribution<uint64_t> lowIDs(0, EntityIDSet::MIN_BITMAP_BUDGET - 1);
+    std::uniform_int_distribution<uint64_t> highIDs(EntityIDSet::MIN_BITMAP_BUDGET, EntityIDSet::MAX_BITMAP_IDS - 1);
+
+    EntityIDSet set;
+    size_t bitmapSize = 0;
+    uint64_t insertedCount = 0;
+
+    for (size_t step = 0; step < 3000000; step++) {
+        const uint64_t id = step % 20 == 0 ? highIDs(random) : lowIDs(random);
+
+        if (set.insert(id)) {
+            insertedCount++;
+        }
+
+        const size_t grown = set.getBitmapSize();
+        ASSERT_LE(grown, std::max(EntityIDSet::MIN_BITMAP_BUDGET, insertedCount * 64)) << "at step " << step;
+
+        if (grown != bitmapSize) {
+            const bool doubled = grown >= 2 * bitmapSize || std::has_single_bit(grown);
+            ASSERT_TRUE(doubled) << "from " << bitmapSize << " to " << grown << " at step " << step;
+            bitmapSize = grown;
         }
     }
+
+    EXPECT_GT(bitmapSize, EntityIDSet::MIN_BITMAP_BUDGET);
 }

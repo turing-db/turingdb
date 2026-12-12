@@ -11,12 +11,15 @@
 
 namespace db {
 
-// A set of node or edge IDs. Both are dense from 0, so the set is a bitmap over them, grown to
-// the largest ID it holds: a perfect hash, as DuckDB keys a small key range. An ID at or past
-// MAX_BITMAP_IDS goes to a hash table beside it, so the bitmap never takes more than 128 MB.
+// A set of node or edge IDs: a bitmap over the IDs below its size, and a hash table for the IDs
+// past it. The bitmap may cover the first 2^26 IDs (8 MiB). Past them, as DuckDB sizes a join's
+// perfect-hash bitmap, it takes at most one 64-bit word per ID the set has taken in since it was
+// made, rounded down to a power of two, and at most 64 MiB.
 class EntityIDSet {
 public:
-    static constexpr uint64_t MAX_BITMAP_IDS = uint64_t {1} << 30;
+    static constexpr uint64_t MIN_BITMAP_IDS = 4096;
+    static constexpr uint64_t MIN_BITMAP_BUDGET = uint64_t {1} << 26;
+    static constexpr uint64_t MAX_BITMAP_IDS = uint64_t {1} << 29;
 
     EntityIDSet();
     ~EntityIDSet();
@@ -31,27 +34,33 @@ public:
 
     bool contains(uint64_t id) const;
 
+    size_t getBitmapSize() const { return _bitmap.size(); }
+
     // Forget every ID, at the cost of the words they set rather than of the bitmap
     void clear();
 
 private:
     DynamicLargeBitMask<uint64_t> _bitmap;
     std::vector<size_t> _setWords;
+    uint64_t _insertedCount {0};
 
     std::vector<uint64_t> _spilledIDs;
     std::vector<uint32_t> _spilledStamps;
     uint32_t _generation {1};
     size_t _spilledCount {0};
+    uint64_t _maxSpilledID {0};
 
     template <typename IDType>
     void insertRowsOf(std::span<const IDType> ids, size_t firstRow, std::vector<size_t>& newRows);
 
     bool insertInBitmap(uint64_t id);
     bool insertPastBitmap(uint64_t id);
-    void growBitmap(uint64_t id);
+    void growBitmap(uint64_t size);
+    void moveSpilledIntoBitmap();
     bool insertSpilled(uint64_t id);
     bool containsSpilled(uint64_t id) const;
     void growSpilled();
+    void forgetSpilled();
 };
 
 }
