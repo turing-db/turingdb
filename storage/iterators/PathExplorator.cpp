@@ -246,8 +246,17 @@ const PathExplorator::WalkMemo::Slot* PathExplorator::WalkMemo::find(uint64_t se
 }
 
 void PathExplorator::ExpansionMemo::clear() {
+    if (_independentInBitmap) {
+        _independent.clear();
+        _independentInBitmap = false;
+    }
+
     _used = 0;
     _dependencyLists.clear();
+    nextGeneration();
+}
+
+void PathExplorator::ExpansionMemo::nextGeneration() {
     _generation++;
 
     if (_generation != 0) {
@@ -262,30 +271,69 @@ void PathExplorator::ExpansionMemo::clear() {
 }
 
 void PathExplorator::ExpansionMemo::grow() {
-    const size_t slotCount = _slots.empty() ? initialMemoSlots : _slots.size() * 2;
+    const size_t slotCount = _slots.empty() ? std::min(initialMemoSlots, _maxTableSlots) : _slots.size() * 2;
     const std::vector<Slot> slots(_slots);
 
     _slots.assign(slotCount, Slot {});
 
-    const size_t mask = slotCount - 1;
     for (const Slot& slot : slots) {
-        if (slot._stamp != _generation) {
-            continue;
+        if (slot._stamp == _generation) {
+            place(slot._key, slot._list);
         }
-
-        size_t target = scatter(slot._key) & mask;
-        while (_slots[target]._stamp == _generation) {
-            target = (target + 1) & mask;
-        }
-
-        _slots[target] = slot;
     }
+}
+
+void PathExplorator::ExpansionMemo::moveIndependentToBitmap() {
+    std::vector<Slot> dependent;
+
+    for (const Slot& slot : _slots) {
+        const bool held = slot._stamp == _generation;
+
+        if (held && slot._list == 0) {
+            _independent.insert(slot._key);
+        } else if (held) {
+            dependent.push_back(slot);
+        }
+    }
+
+    _independentInBitmap = true;
+    _used = dependent.size();
+    nextGeneration();
+
+    for (const Slot& slot : dependent) {
+        place(slot._key, slot._list);
+    }
+}
+
+void PathExplorator::ExpansionMemo::place(uint64_t key, uint32_t list) {
+    const size_t mask = _slots.size() - 1;
+    size_t index = scatter(key) & mask;
+
+    while (_slots[index]._stamp == _generation) {
+        index = (index + 1) & mask;
+    }
+
+    _slots[index] = Slot {._key = key, ._stamp = _generation, ._list = list};
 }
 
 // A list with fewer dependencies serves more arrivals, so it replaces a longer one; between two
 // of one length the newer is kept, being the one the prefixes walked next are likelier to hold
 void PathExplorator::ExpansionMemo::remember(uint64_t key, std::span<const Dependency> dependencies) {
-    if ((_used + 1) * 2 >= _slots.size()) {
+    const bool full = (_used + 1) * 2 >= _slots.size();
+    const bool outgrowsCache = full && !_independentInBitmap && _slots.size() >= _maxTableSlots;
+
+    if (outgrowsCache) {
+        moveIndependentToBitmap();
+    }
+
+    if (_independentInBitmap && dependencies.empty()) {
+        _independent.insert(key);
+        return;
+    } else if (_independentInBitmap && _independent.contains(key)) {
+        return;
+    }
+
+    while ((_used + 1) * 2 >= _slots.size()) {
         grow();
     }
 
@@ -329,7 +377,9 @@ void PathExplorator::ExpansionMemo::remember(uint64_t key, std::span<const Depen
 }
 
 const PathExplorator::DependencyList* PathExplorator::ExpansionMemo::find(uint64_t key) const {
-    if (_slots.empty()) {
+    if (_independentInBitmap && _independent.contains(key)) {
+        return &_noDependencies;
+    } else if (_used == 0) {
         return nullptr;
     }
 
@@ -418,6 +468,11 @@ void PathExplorator::setEndNodeSet(std::span<const NodeID> endNodeSet) {
 void PathExplorator::setDistinctEnds(bool distinct) {
     bioassert(!distinct || !_paths, "The distinct mode emits no path");
     _distinctEnds = distinct;
+}
+
+void PathExplorator::setMaxMemoTableSlots(size_t slots) {
+    bioassert(std::has_single_bit(slots), "the memo's table masks a hash into its slots");
+    _workspace->_expansions._maxTableSlots = slots;
 }
 
 // The level search answers "reached within k", which coincides with "reached by a trail

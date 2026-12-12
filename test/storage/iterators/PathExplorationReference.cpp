@@ -204,6 +204,9 @@ size_t turing::test::collectPaths(const GraphView& view,
     explorator.setTargetIndex(options._targetIndex);
     explorator.setDistinctEnds(options._distinctEnds);
     explorator.setCandidateLookahead(options._lookahead);
+    if (options._maxMemoTableSlots) {
+        explorator.setMaxMemoTableSlots(*options._maxMemoTableSlots);
+    }
 
     rows.clear();
     while (explorator.isValid()) {

@@ -43,6 +43,10 @@ class PathExplorator {
 public:
     static constexpr size_t NO_TAINT = SIZE_MAX;
 
+    // Past this many slots the memo's table no longer stays in cache: a seed's expansions that
+    // depend on no held edge then go to a bitmap
+    static constexpr size_t MAX_MEMO_TABLE_SLOTS = 16384;
+
     // The storage a walk works in: the stacks of its depth-first walk, its memos and the state of
     // its level and cycle searches. An explorator walks one chunk, and the loop running a walk
     // over many chunks hands each of them the same workspace, so it is allocated once for the
@@ -82,6 +86,7 @@ public:
     // No two rows of the input hold the same seed, so no walk is remembered to replay
     void setDistinctSeeds(bool distinct) { _distinctSeeds = distinct; }
     void setCandidateLookahead(size_t lookahead) { _lookahead = lookahead; }
+    void setMaxMemoTableSlots(size_t slots);
 
     void reset();
     void fill(size_t maxCount);
@@ -127,7 +132,9 @@ private:
     };
 
     // The expansions walked in full, keyed by node and remaining budget, each with the held
-    // edges its ends depend on: an arrival holding all of them reaches no end the walk missed
+    // edges its ends depend on: an arrival holding all of them reaches no end the walk missed.
+    // A seed's expansions that depend on no edge go to _independent once the table is full at
+    // _maxTableSlots, until the next seed.
     struct ExpansionMemo {
         struct Slot {
             uint64_t _key {0};
@@ -140,11 +147,17 @@ private:
         DependencyList _noDependencies;
         uint32_t _generation {1};
         size_t _used {0};
+        size_t _maxTableSlots {MAX_MEMO_TABLE_SLOTS};
+        EntityIDSet _independent;
+        bool _independentInBitmap {false};
 
         void clear();
         void remember(uint64_t key, std::span<const Dependency> dependencies);
         const DependencyList* find(uint64_t key) const;
         void grow();
+        void moveIndependentToBitmap();
+        void place(uint64_t key, uint32_t list);
+        void nextGeneration();
     };
 
     // The rows each walk finished in the chunk being filled emitted, keyed by its seed and the
