@@ -251,6 +251,10 @@ void PathExplorator::ExpansionMemo::clear() {
         _independentInBitmap = false;
     }
 
+    if (_slots.size() > _maxTableSlots) {
+        _slots.assign(_maxTableSlots, Slot {});
+    }
+
     _used = 0;
     _dependencyLists.clear();
     nextGeneration();
@@ -473,6 +477,10 @@ void PathExplorator::setDistinctEnds(bool distinct) {
 void PathExplorator::setMaxMemoTableSlots(size_t slots) {
     bioassert(std::has_single_bit(slots), "the memo's table masks a hash into its slots");
     _workspace->_expansions._maxTableSlots = slots;
+}
+
+size_t PathExplorator::getMemoTableSlotCount() const {
+    return _workspace->_expansions._slots.size();
 }
 
 // The level search answers "reached within k", which coincides with "reached by a trail

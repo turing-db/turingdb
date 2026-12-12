@@ -96,6 +96,7 @@ public:
 
     // How many edge records the walk has examined since the last reset
     size_t getCandidateCheckCount() const { return _candidateChecks; }
+    size_t getMemoTableSlotCount() const;
 
 private:
     static constexpr size_t MAX_DEPENDENCIES = 4;

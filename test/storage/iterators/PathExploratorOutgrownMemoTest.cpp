@@ -15,6 +15,7 @@
 #include "columns/ColumnIDs.h"
 #include "iterators/PathExplorationDir.h"
 #include "iterators/PathExplorator.h"
+#include "iterators/PartDirectory.h"
 #include "metadata/LabelSet.h"
 #include "reader/GraphReader.h"
 #include "versioning/Change.h"
@@ -157,6 +158,30 @@ protected:
         expectSameRows(expected, ends);
     }
 
+    size_t memoTableSlotsAfterWalking(const ColumnNodeIDs& input, uint64_t hops, size_t maxMemoTableSlots) {
+        const FrozenCommitTx transaction = _graph->openTransaction();
+        const GraphReader reader = transaction.readGraph();
+        const GraphView& view = reader.getView();
+        const PartDirectory parts(view);
+
+        ColumnVector<size_t> indices;
+        ColumnNodeIDs targets;
+
+        PathExplorator::Workspace workspace;
+        PathExplorator explorator(view, &parts, &workspace, &input, hops, hops);
+        explorator.addStep(PathStep {._direction = PathExplorationDir::BOTH});
+        explorator.setIndices(&indices);
+        explorator.setTargets(&targets);
+        explorator.setDistinctEnds(true);
+        explorator.setMaxMemoTableSlots(maxMemoTableSlots);
+
+        while (explorator.isValid()) {
+            explorator.fill(ChunkConfig::CHUNK_SIZE);
+        }
+
+        return explorator.getMemoTableSlotCount();
+    }
+
     std::unique_ptr<JobSystem> _jobSystem;
     std::unique_ptr<Graph> _graph;
     Adjacency _adjacency;
@@ -216,4 +241,28 @@ TEST_F(PathExploratorOutgrownMemoTest, agreesWithTheReferenceAroundASeedWhoseMem
     for (const auto& [minHops, maxHops] : hopRanges) {
         expectReferenceEnds(input, PathExplorationDir::FORWARD, minHops, maxHops, std::nullopt);
     }
+}
+
+// A seed whose dependent expansions grow the table past its cap hands the next seed a table back
+// at the cap, so the next fills no more of it before moving to the bitmap
+TEST_F(PathExploratorOutgrownMemoTest, startsEachSeedWithTheTableAtItsCap) {
+    constexpr size_t NODE_COUNT = 9;
+    constexpr size_t TABLE_SLOTS = 16;
+    constexpr uint64_t HOPS = 7;
+
+    std::vector<GeneratedArc> arcs;
+    randomArcs(NODE_COUNT, 2, 3, arcs);
+    build(NODE_COUNT + 1, arcs);
+
+    const NodeID grower(3);
+    const NodeID isolated(NODE_COUNT);
+
+    ColumnNodeIDs growerAlone;
+    growerAlone.push_back(grower);
+    ASSERT_GT(memoTableSlotsAfterWalking(growerAlone, HOPS, TABLE_SLOTS), TABLE_SLOTS);
+
+    ColumnNodeIDs growerThenIsolated;
+    growerThenIsolated.push_back(grower);
+    growerThenIsolated.push_back(isolated);
+    EXPECT_EQ(memoTableSlotsAfterWalking(growerThenIsolated, HOPS, TABLE_SLOTS), TABLE_SLOTS);
 }
