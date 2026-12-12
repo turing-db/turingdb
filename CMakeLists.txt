@@ -259,10 +259,11 @@ if(TURING_USE_MOLD AND NOT APPLE)
     endif()
 endif()
 
-# GCC's sanitizer instrumentation raises false -Wmaybe-uninitialized. The launcher fails a
-# compile on any of them that cmake/sanitize_exclusions.txt does not list.
+# GCC's sanitizer instrumentation raises false -Wmaybe-uninitialized and -Wstringop-overread.
+# The launcher fails a compile on any of them that cmake/sanitize_exclusions.txt does not list.
 if (TURING_SANITIZE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-error=maybe-uninitialized>)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-error=stringop-overread>)
     set(CMAKE_CXX_COMPILER_LAUNCHER
         ${CMAKE_SOURCE_DIR}/scripts/sanitize_launcher.py
         ${CMAKE_SOURCE_DIR}/cmake/sanitize_exclusions.txt

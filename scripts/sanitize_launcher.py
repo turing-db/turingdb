@@ -8,8 +8,10 @@ of the exclusion file matches. An entry reads
 
   <warning> <header>:<line> <object>
 
-<header> matches a suffix of the diagnostic's path. <object> matches the whole object
-the warning names, * standing for any run of characters.
+<header> matches a suffix of a path. <object> matches a whole name, * standing for any
+run of characters. An entry matches a diagnostic at its location and the object the
+warning names, or at a frame GCC prints above it, inlined from '<function>' at
+<path>:<line>, and that function.
 
 Usage:
   sanitize_launcher.py EXCLUSIONS COMMAND...
@@ -23,6 +25,7 @@ import sys
 DIAGNOSTIC = re.compile(
     r"^(?P<path>[^:]+):(?P<line>\d+):\d+: (?:warning|error): (?P<message>.*) \[-W(?:error=)?(?P<warning>[\w-]+)\]$")
 QUOTED_OBJECT = re.compile(r"^[‘'](?P<object>.*)[’'] ")
+FRAME = re.compile(r"^\s+inlined from [‘'](?P<function>.*)[’'] at (?P<path>[^:]+):(?P<line>\d+):\d+[,:]$")
 COLOR = re.compile(r"\x1b\[[0-9;]*[mK]")
 
 
@@ -49,25 +52,36 @@ def read_exclusions(path):
     return exclusions
 
 
-def is_excluded(exclusions, warning, path, line, quoted_object):
+def is_excluded(exclusions, warning, sites):
     for excluded_warning, header, excluded_line, pattern in exclusions:
-        same_location = excluded_line == line and (path == header or path.endswith("/" + header))
-        if excluded_warning == warning and same_location and pattern.fullmatch(quoted_object):
-            return True
+        for path, line, name in sites:
+            same_location = excluded_line == line and (path == header or path.endswith("/" + header))
+            if excluded_warning == warning and same_location and pattern.fullmatch(name):
+                return True
 
     return False
 
 
 def find_unexcluded(exclusions, demoted, stderr):
     unexcluded = []
+    frames = []
     for text in stderr.splitlines():
-        diagnostic = DIAGNOSTIC.match(COLOR.sub("", text))
+        text = COLOR.sub("", text)
+        frame = FRAME.match(text)
+        if frame:
+            frames.append((frame["path"], frame["line"], frame["function"]))
+            continue
+
+        diagnostic = DIAGNOSTIC.match(text)
+        inlined_frames = frames
+        frames = []
         if not diagnostic or diagnostic["warning"] not in demoted:
             continue
 
         quoted = QUOTED_OBJECT.match(diagnostic["message"])
         quoted_object = quoted["object"] if quoted else diagnostic["message"]
-        if not is_excluded(exclusions, diagnostic["warning"], diagnostic["path"], diagnostic["line"], quoted_object):
+        sites = [(diagnostic["path"], diagnostic["line"], quoted_object)] + inlined_frames
+        if not is_excluded(exclusions, diagnostic["warning"], sites):
             unexcluded.append(f"{diagnostic['path']}:{diagnostic['line']}: [-W{diagnostic['warning']}] {quoted_object}")
 
     return unexcluded
