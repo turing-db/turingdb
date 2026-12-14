@@ -75,6 +75,14 @@ def NLDependentState : NLType<"DependentState", "dependent_state"> {
     }];
 }
 
+def NLSubroutine : NLType<"Subroutine", "subroutine"> {
+    let summary = "The ops an nl.call runs";
+    let description = [{
+        Stands for the body of one nl.subroutine. Every nl.call naming the handle runs
+        that body over the chunks it binds to its arguments.
+    }];
+}
+
 def NLDistinctState : NLType<"DistinctState", "distinct_state"> {
     let summary = "A DISTINCT seen-set handle";
     let description = [{
@@ -457,6 +465,13 @@ def NLDependentStateHandle : Type<
         CPred<"::llvm::isa<::mlir::nl::DependentStateType>($_self)">,
         "dependent state handle", "::mlir::nl::DependentStateType">,
     BuildableType<"::mlir::nl::DependentStateType::get($_builder.getContext())">;
+
+// Constrains an operand to an !nl.subroutine handle, whose single concrete type lets nl.call
+// omit it in its assembly.
+def NLSubroutineHandle : Type<
+        CPred<"::llvm::isa<::mlir::nl::SubroutineType>($_self)">,
+        "subroutine handle", "::mlir::nl::SubroutineType">,
+    BuildableType<"::mlir::nl::SubroutineType::get($_builder.getContext())">;
 
 // Constrains an operand to an !nl.distinct_state handle, the same way
 // NLSortStateHandle constrains the sort handle. The single concrete type - there

@@ -355,6 +355,51 @@ void NLTranslator::translateIf(nl::If ifOp, NLStmtContainer* body) {
     body->emplaceStmt(&NLExecutor::runIf, data);
 }
 
+void NLTranslator::translateSubroutine(nl::Subroutine subroutine) {
+    NLSubroutineData* data = _program->allocFunctionData<NLSubroutineData>();
+
+    mlir::Block* subroutineBody = subroutine.getBody();
+    for (const mlir::BlockArgument argument : subroutineBody->getArguments()) {
+        Column* column = allocColumnForChunkType(argument.getType());
+        _valueSlots[argument] = column;
+        data->addArgument(column);
+    }
+
+    _subroutines[subroutine.getHandle()] = data;
+    translateBlock(*subroutineBody, data->getStmts());
+}
+
+void NLTranslator::translateCall(nl::Call call, NLStmtContainer* body) {
+    const auto subroutineIt = _subroutines.find(call.getSubroutine());
+    if (subroutineIt == _subroutines.end()) {
+        throw IRException("nl.call must name an nl.subroutine defined before it");
+    }
+
+    const NLSubroutineData* subroutine = subroutineIt->second;
+    const std::vector<Column*>& arguments = subroutine->getArguments();
+    const mlir::OperandRange chunks = call.getArguments();
+
+    NLCallData* data = _program->allocFunctionData<NLCallData>(subroutine);
+
+    llvm::SmallDenseMap<Column*, Column*, 8> holders;
+    for (size_t index = 0; index < arguments.size(); index++) {
+        Column* argument = arguments[index];
+        Column* chunk = getColumn(chunks[static_cast<unsigned>(index)]);
+        if (chunk->getKind() != argument->getKind()) {
+            throw IRException("nl.call must bind each argument to a chunk laid out as the argument is");
+        }
+
+        const auto [holder, isFirstBinding] = holders.try_emplace(chunk, argument);
+        if (isFirstBinding) {
+            data->addBinding(NLCallData::Binding {argument, chunk, NLExecutor::selectSwapFunction(argument)});
+        } else {
+            data->addBinding(NLCallData::Binding {argument, holder->second, nullptr});
+        }
+    }
+
+    body->emplaceStmt(&NLExecutor::runCall, data);
+}
+
 void NLTranslator::translateLazyFill(nl::LazyFill fill, NLStmtContainer* body) {
     const auto stateIt = _lazyStates.find(fill.getState());
     if (stateIt == _lazyStates.end()) {
