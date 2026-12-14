@@ -320,6 +320,15 @@ private:
     llvm::SmallVector<mlir::Operation*, 4> _runningChains;
     size_t _sharedFactorDepth {0};
 
+    // The counter argument of the chain being lowered, whether a loop of that chain needs
+    // whole steps of it, and the factors whose chain does: each caller's counter then keeps
+    // whole steps
+    mlir::Value _chainCounter;
+    bool _chainCounterKeepsWholeSteps {false};
+    llvm::DenseSet<mlir::Operation*> _chainsKeepingWholeSteps;
+
+    mlir::Value _unspentLimit;
+
     // How the driver of the block being walked lowers each of its ops
     const BlockLowering* _blockLowering {nullptr};
 
@@ -634,8 +643,8 @@ private:
                                   mlir::nl::Subroutine tail,
                                   bool callsTheSharedChain);
 
-    // Whether @param join calls the chain its factor's joins share. A join a LIMIT bounds, or
-    // one that could call the chain while it runs, lowers a chain of its own where it is.
+    // Whether @param join calls the chain its factor's joins share. A join that could call
+    // the chain while it runs lowers a chain of its own where it is.
     bool canCallTheSharedChain(mlir::db::DependentJoin join) const;
     void lowerChain(mlir::db::DependentJoin join, llvm::ArrayRef<mlir::Value> probeChunks);
 
@@ -657,9 +666,10 @@ private:
                                   mlir::nl::Subroutine tail);
 
     // The nl.subroutine running the body of @param factor over the rows of a step, as a hop
-    // would. It takes the key, a tag numbering the rows and the subroutine to hand its rows
-    // to. It is lowered once, the first time a join of the factor calls it, from @param
-    // callBlock, for the types of that join's @param keyChunks.
+    // would. It takes the key, a tag numbering the rows, the counter of the LIMIT bounding its
+    // loops and the subroutine to hand its rows to. It is lowered once, the first time a join
+    // of the factor calls it, from @param callBlock, for the types of that join's @param
+    // keyChunks.
     mlir::nl::Subroutine dependentChainOf(mlir::db::DependentFactor factor,
                                           llvm::ArrayRef<mlir::Value> keyChunks,
                                           mlir::Block* callBlock);
@@ -1190,6 +1200,13 @@ private:
     // move the order of the rows a cross product or a distinct exploration hands on, so
     // where the rows of @param dbOp reach one, the counter is told to keep whole steps.
     mlir::Value stepLoopLimitHandle(mlir::Operation* dbOp);
+
+    // Makes the loops the counter @param handle bounds ask for whole chunks
+    void keepWholeSteps(mlir::Value handle);
+
+    // A counter no query spends, for a factor's chain called by a join no LIMIT bounds: its
+    // loops ask for whole chunks and never end early
+    mlir::Value unspentLimitHandle();
 
     // Peephole over the lowered nl function: where an nl.limit_truncate's results
     // are consumed exactly by one adjacent nl.output (the terminal-LIMIT shape),
