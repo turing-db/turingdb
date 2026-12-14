@@ -495,12 +495,38 @@ TEST_F(DependentJoinPathsTest, budgetsALimitAfterTheJoinOnBothPaths) {
     run(join, 7, NLDependentJoinSettings(), sink);
     EXPECT_EQ(sink.rows().size(), 150);
 
-    // The LIMIT sizes the steps of the chain's loop and ends it, so this join lowers its chain
-    // where the LIMIT's counter is: a hop for the body and a hop for the chain, and no tag
+    // The LIMIT sizes the steps of the chain's loop and ends it: the chain takes the LIMIT's
+    // counter as an argument, and its loop is bounded by that argument
     std::string printed;
     print(join, printed);
     EXPECT_EQ(countOccurrences(printed, "nl.get_out_edges"), 2) << printed;
-    EXPECT_EQ(countOccurrences(printed, "nl.row_tags"), 0) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.row_tags"), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, " limit %arg"), 1) << printed;
+}
+
+// The first join's rows feed a sort, the second's a LIMIT. Both call the one chain of their
+// factor: the second passes the LIMIT's counter, the first a counter no query spends.
+TEST_F(DependentJoinPathsTest, passesTheChainTheCounterOfEachJoin) {
+    const std::string_view output = R"mlir(db.output(%sb, %first, %d2) names ["s", "first", "second"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)mlir";
+    const std::string_view limitedOutput = R"mlir(%l1, %l2, %l3 = db.limit(%sb, %first, %d2) count 150 : (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%l1, %l2, %l3) names ["s", "first", "second"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)mlir";
+
+    std::string chain(SEQUENCE_OF_JOINS_CHAIN);
+    std::string join(SEQUENCE_OF_JOINS);
+    replaceAll(chain, output, limitedOutput);
+    replaceAll(join, output, limitedOutput);
+
+    expectRowsOfTheChain(chain, join);
+
+    RowSink sink;
+    run(join, 7, NLDependentJoinSettings(), sink);
+    EXPECT_EQ(sink.rows().size(), 150);
+
+    std::string printed;
+    print(join, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.get_out_edges"), 2) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.row_tags"), 2) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.limit(18446744073709551615) whole_steps"), 1) << printed;
 }
 
 // Two joins before the output give four paths. The 10 additions after the second join are
