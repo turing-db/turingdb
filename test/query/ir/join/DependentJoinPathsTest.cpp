@@ -166,6 +166,47 @@ func.func @main() {
 }
 )mlir";
 
+// MATCH p = (s:Station)-->(d), (:Depot) RETURN s, relationships(p), d.minute: the walk and the
+// join with each departure's minute inside a factor of a product, whose yield its driver lowers
+constexpr std::string_view WALK_IN_A_FACTOR_CHAIN = R"mlir(
+func.func @main() {
+  %r:4 = db.cross_product factor {
+    %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+    %st, %d, %p = db.explore_paths(%s, {}) forward hops 1 to 1 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)
+    %m = db.get_node_properties(%d, "minute") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    %edges = db.expand_path(%p, %st) kind edges : (!db.column<!storage.path_ref>, !db.column<!storage.node_id>) -> !db.column<!storage.list<!storage.edge_id>>
+    db.yield %st, %edges, %m : !db.column<!storage.node_id>, !db.column<!storage.list<!storage.edge_id>>, !db.column<!storage.nullable<i64>>
+  } factor {
+    %depot = db.scan_nodes_by_label(["Depot"]) : !db.column<!storage.node_id>
+    db.yield %depot : !db.column<!storage.node_id>
+  }
+  db.output(%r#0, %r#1, %r#2) names ["s", "edges", "minute"] : !db.column<!storage.node_id>, !db.column<!storage.list<!storage.edge_id>>, !db.column<!storage.nullable<i64>>
+  return
+}
+)mlir";
+
+constexpr std::string_view WALK_IN_A_FACTOR_JOIN = R"mlir(
+func.func @main() {
+  %minutes = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %minute = db.get_node_properties(%k, "minute") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
+    db.yield %k, %minute : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>
+  }
+  %r:4 = db.cross_product factor {
+    %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+    %ws, %wd, %wp = db.explore_paths(%s, {}) forward hops 1 to 1 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)
+    %d, %m, %st, %p = db.dependent_join(%minutes, %wd, {%ws, %wp}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)
+    %edges = db.expand_path(%p, %st) kind edges : (!db.column<!storage.path_ref>, !db.column<!storage.node_id>) -> !db.column<!storage.list<!storage.edge_id>>
+    db.yield %st, %edges, %m : !db.column<!storage.node_id>, !db.column<!storage.list<!storage.edge_id>>, !db.column<!storage.nullable<i64>>
+  } factor {
+    %depot = db.scan_nodes_by_label(["Depot"]) : !db.column<!storage.node_id>
+    db.yield %depot : !db.column<!storage.node_id>
+  }
+  db.output(%r#0, %r#1, %r#2) names ["s", "edges", "minute"] : !db.column<!storage.node_id>, !db.column<!storage.list<!storage.edge_id>>, !db.column<!storage.nullable<i64>>
+  return
+}
+)mlir";
+
 constexpr std::string_view OUTPUT_TOTAL = R"mlir(  db.output(%st, %d, %LAST%) names ["s", "d", "total"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)mlir";
 
 // ORDER BY d, a pipeline breaker each path feeds
@@ -207,8 +248,8 @@ size_t countOccurrences(std::string_view text, std::string_view word) {
 // A dependent join runs each chunk on one of two paths: the kept path pairs the chunk's rows
 // with the rows its table keeps, and the chain path runs the factor's body over the chunk's own
 // rows and keeps nothing. The ops after the join, up to the next pipeline breaker, are lowered
-// on both. Each of 2,000 stations has its own 100 departures, so no key repeats. 10 days repeat
-// each station they are paired with.
+// once, in a tail both paths call. Each of 2,000 stations has its own 100 departures, so no key
+// repeats. 10 days repeat each station they are paired with. One depot pairs with every row.
 class DependentJoinPathsTest : public TuringTest {
 protected:
     void initialize() override {
@@ -230,6 +271,8 @@ protected:
         for (size_t day = 0; day < DAY_COUNT; day++) {
             writer.addNode({"Day"});
         }
+
+        writer.addNode({"Depot"});
 
         writer.submit();
     }
@@ -369,9 +412,9 @@ TEST_F(DependentJoinPathsTest, budgetsALimitAfterTheJoinOnBothPaths) {
     EXPECT_EQ(sink.rows().size(), 150);
 }
 
-// Two joins before the output give four paths. 10 additions after the second join are lowered
-// on each of them, 4 times in all.
-TEST_F(DependentJoinPathsTest, lowersTheOpsAfterTwoJoinsOnEachOfTheirPaths) {
+// Two joins before the output give four paths. The 10 additions after the second join are
+// lowered once, in the tail of the second join, which the tail of the first holds.
+TEST_F(DependentJoinPathsTest, lowersTheOpsAfterTwoJoinsOnce) {
     std::string chain;
     std::string join;
     withAdditions(TWO_JOINS_CHAIN, 10, OUTPUT_TOTAL, chain);
@@ -381,14 +424,16 @@ TEST_F(DependentJoinPathsTest, lowersTheOpsAfterTwoJoinsOnEachOfTheirPaths) {
 
     std::string printed;
     print(join, printed);
-    EXPECT_EQ(countOccurrences(printed, "nl.add "), 40) << printed;
-    EXPECT_EQ(countOccurrences(printed, "nl.output("), 4) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.add "), 10) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.output("), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, "= nl.subroutine "), 2) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.call "), 4) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
 }
 
-// 80 additions on four paths are past the budget: the paths end in a row buffer, and the
-// additions after it are lowered once
-TEST_F(DependentJoinPathsTest, endsThePathsInARowBufferPastTheBudget) {
+// The program grows with the ops after the joins, not with their paths: 80 additions are
+// lowered once and no row buffer ends the paths
+TEST_F(DependentJoinPathsTest, lowersManyOpsAfterTwoJoinsWithoutARowBuffer) {
     std::string chain;
     std::string join;
     withAdditions(TWO_JOINS_CHAIN, 80, OUTPUT_TOTAL, chain);
@@ -398,14 +443,14 @@ TEST_F(DependentJoinPathsTest, endsThePathsInARowBufferPastTheBudget) {
 
     std::string printed;
     print(join, printed);
-    EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.output("), 1) << printed;
-    EXPECT_LT(countOccurrences(printed, "nl.add "), 4 * 80) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.add "), 80) << printed;
 }
 
-// A walk's handle holds for the step that made it, so no row buffer can keep one. Past the
-// budget, with the handle still read after it, the join runs its chain alone, as a hop would.
-TEST_F(DependentJoinPathsTest, runsTheChainAloneWhereAWalkHandleWouldCrossTheBuffer) {
+// A walk's handle holds for the step that made it. The tail takes it as an argument, so the
+// ops reading it after the join run in the step of either path.
+TEST_F(DependentJoinPathsTest, handsAWalkHandleToTheTail) {
     std::string chain;
     std::string join;
     withAdditions(WALK_CHAIN, 130, "", chain);
@@ -416,13 +461,24 @@ TEST_F(DependentJoinPathsTest, runsTheChainAloneWhereAWalkHandleWouldCrossTheBuf
     std::string printed;
     print(join, printed);
     EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
-    EXPECT_EQ(countOccurrences(printed, "nl.dependent_enter"), 0) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.dependent_enter"), 1) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.add "), 130) << printed;
 }
 
-// Four paths each feed the one sort after the second join, which drains once. Past the
-// budget, the paths end in a row buffer, and the sort is fed once, after it.
-TEST_F(DependentJoinPathsTest, feedsTheOneSortAfterTwoJoinsFromEachPath) {
+// No row buffer can keep a walk's handle. A product lowers the yield of its factor itself, so
+// the rows of a join in the factor would cross a row buffer to reach it: the join runs its
+// chain alone, as a hop would.
+TEST_F(DependentJoinPathsTest, runsTheChainAloneWhereAWalkHandleWouldCrossARowBuffer) {
+    expectRowsOfTheChain(WALK_IN_A_FACTOR_CHAIN, WALK_IN_A_FACTOR_JOIN);
+
+    std::string printed;
+    print(WALK_IN_A_FACTOR_JOIN, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.dependent_enter"), 0) << printed;
+}
+
+// The tail feeds the one sort after the second join once, and the sort drains once
+TEST_F(DependentJoinPathsTest, feedsTheOneSortAfterTwoJoinsFromTheTail) {
     std::string chain;
     std::string join;
     withAdditions(TWO_JOINS_CHAIN, 10, SORTED_OUTPUT_TOTAL, chain);
@@ -432,19 +488,9 @@ TEST_F(DependentJoinPathsTest, feedsTheOneSortAfterTwoJoinsFromEachPath) {
 
     std::string printed;
     print(join, printed);
-    EXPECT_EQ(countOccurrences(printed, "nl.sort_collect"), 4) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.sort_collect"), 1) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.sort("), 1) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
-
-    withAdditions(TWO_JOINS_CHAIN, 80, SORTED_OUTPUT_TOTAL, chain);
-    withAdditions(TWO_JOINS, 80, SORTED_OUTPUT_TOTAL, join);
-
-    expectRowsOfTheChain(chain, join);
-
-    printed.clear();
-    print(join, printed);
-    EXPECT_EQ(countOccurrences(printed, "nl.sort_collect"), 1) << printed;
-    EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 1) << printed;
 }
 
 // A chunk of 65,536 rows brings about 6,554 stations, each 10 times, none seen before. The table

@@ -137,28 +137,29 @@ private:
     };
 
     // How a block's driver lowers each of its ops, so that a dependent join in the block
-    // lowers the ops after it the same way on each of its paths. A WHEN branch collects
-    // what its db.yield names once per path; another block's terminator ends the paths.
+    // lowers the ops after it the same way in the tail its paths run. A WHEN branch collects
+    // what its db.yield names there; another block's terminator ends the tail.
     struct BlockLowering {
         mlir::Block* _block {nullptr};
         llvm::function_ref<void(mlir::Operation&)> _lowerOperation;
         bool _lowersTerminatorOnEachPath {false};
     };
 
-    // A sink the paths of a dependent join feed: its buffer, which the first path to reach
-    // it makes in the root the join is lowered in, and the update each path lowers
+    // A sink the tail of a dependent join feeds: its buffer, made in the root the join is
+    // lowered in, and its update, lowered in the tail
     struct StreamSink {
         mlir::Operation* _sink {nullptr};
         mlir::Value _state;
         mlir::Value _distinctState;
-        llvm::SmallVector<mlir::Operation*, 4> _updates;
+        mlir::Operation* _update {nullptr};
     };
 
-    // The ops after the first dependent join of a stream that each path of its joins lowers.
-    // Each path feeds the sinks among them, drained once after. A path ends in a row buffer
-    // before _cut where it cannot lower the rest, unless a column the rest reads holds for its
-    // step only: then the join runs its chain alone. Ops making no rows, such as constants
-    // and the factors of later joins, are lowered once, ahead.
+    // The ops after the first dependent join of a stream, which the two paths of its joins
+    // run: they are lowered once, in the tail each path calls. The tail feeds the sinks among
+    // them, drained once after. It ends in a row buffer before _cut where it cannot lower the
+    // rest, unless a column the rest reads holds for its step only: then the join runs its
+    // chain alone. Ops making no rows, such as constants and the factors of later joins, are
+    // lowered ahead.
     struct DependentStream {
         mlir::Operation* _start {nullptr};
         mlir::Block* _root {nullptr};
@@ -169,8 +170,7 @@ private:
         llvm::SmallVector<StreamSink, 4> _sinks;
         mlir::Value _rowBuffer;
         llvm::SmallVector<mlir::Value, 8> _crossing;
-        llvm::SmallVector<mlir::Operation*, 4> _rowCollects;
-        mlir::Operation* _paths {nullptr};
+        mlir::nl::RowCollect _rowCollect;
     };
 
     class FoldInsertionRecorder : public mlir::OpBuilder::Listener {
@@ -602,21 +602,37 @@ private:
     // the factor's table and, where the table keeps the step's rows, the factor's body over
     // the keys new to it, filing its rows. Then one of two paths: the probe pairing each row
     // with the rows of its key, or the factor's body over the step's own rows. The ops after
-    // the join, up to the next pipeline breaker, are lowered on each path.
+    // the join, up to the next pipeline breaker, are lowered once, in an nl.subroutine each
+    // path calls with its rows.
     void lowerDependentJoin(mlir::db::DependentJoin join);
 
-    void lowerKeptPath(mlir::db::DependentJoin join,
-                       mlir::Block* path,
-                       mlir::Value state,
-                       mlir::Value slots,
-                       llvm::ArrayRef<mlir::Value> probeChunks,
-                       llvm::ArrayRef<mlir::Type> resultTypes);
-    void lowerChainPath(mlir::db::DependentJoin join, mlir::Block* path, llvm::ArrayRef<mlir::Value> probeChunks);
+    mlir::nl::Call lowerKeptPath(mlir::db::DependentJoin join,
+                                 mlir::Block* path,
+                                 mlir::Value state,
+                                 mlir::Value slots,
+                                 llvm::ArrayRef<mlir::Value> probeChunks,
+                                 llvm::ArrayRef<mlir::Type> resultTypes,
+                                 mlir::nl::Subroutine tail);
+    mlir::nl::Call lowerChainPath(mlir::db::DependentJoin join,
+                                  mlir::Block* path,
+                                  llvm::ArrayRef<mlir::Value> probeChunks,
+                                  mlir::nl::Subroutine tail);
     void lowerChain(mlir::db::DependentJoin join, llvm::ArrayRef<mlir::Value> probeChunks);
 
-    // The ops after @param join its paths lower. Past the budget, at an op a path cannot
-    // lower, or at a terminator its block's driver lowers once only, the paths end in a row
-    // buffer.
+    // The results of @param join its tail takes as arguments: those an op reads
+    void collectTailColumns(mlir::db::DependentJoin join, llvm::SmallVectorImpl<mlir::Value>& columns);
+
+    // Calls @param tail with the chunks the path being lowered holds the join's results in
+    mlir::nl::Call callTail(mlir::db::DependentJoin join, mlir::nl::Subroutine tail);
+
+    // Gives @param tail the arguments its two calls agree on and lowers the join's stream in it
+    void lowerTail(mlir::db::DependentJoin join,
+                   mlir::nl::Subroutine tail,
+                   mlir::nl::Call keptCall,
+                   mlir::nl::Call chainCall);
+
+    // The ops after @param join its tail holds. At an op the tail cannot lower, or at a
+    // terminator its block's driver lowers once only, the tail ends in a row buffer.
     void matchDependentStream(mlir::db::DependentJoin join, DependentStream& stream);
     void openDependentStream(DependentStream& stream);
     void lowerStreamFrom(mlir::Operation* operation);
