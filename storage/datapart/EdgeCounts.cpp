@@ -138,6 +138,11 @@ std::unique_ptr<EdgeCounts> EdgeCounts::create(const EdgeIndexer& indexer, const
 void EdgeCounts::assign(std::span<const EdgeCount> counts) {
     _counts.assign(counts.begin(), counts.end());
     sortAndCombine(_counts);
+
+    _total = 0;
+    for (const EdgeCount& count : _counts) {
+        _total += count._count;
+    }
 }
 
 void EdgeCounts::subtract(std::span<const EdgeCount> counts) {
@@ -152,12 +157,17 @@ void EdgeCounts::subtract(std::span<const EdgeCount> counts) {
         bioassert(holdsTheEdges, "Subtracting edges the counts do not hold");
 
         entry->_count -= count._count;
+        _total -= count._count;
     }
 
     std::erase_if(_counts, [](const EdgeCount& count) { return count._count == 0; });
 }
 
 size_t EdgeCounts::countEdges(const LabelSetHandle& source, const LabelSetHandle& target) const {
+    if (source.empty() && target.empty()) {
+        return _total;
+    }
+
     size_t edges = 0;
     for (const EdgeCount& count : _counts) {
         if (count._sourceLabelSet.hasAtLeastLabels(source) && count._targetLabelSet.hasAtLeastLabels(target)) {
