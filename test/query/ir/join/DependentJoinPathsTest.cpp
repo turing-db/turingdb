@@ -260,6 +260,37 @@ func.func @main() {
 }
 )mlir";
 
+// MATCH (s:Station) WITH s LIMIT 20 MATCH (s)-->(d1) WITH s, d1 ORDER BY d1 MATCH (s)-->(d2)
+// RETURN s, d1, d2: two joins with one factor, the second after the sort has drained
+constexpr std::string_view SEQUENCE_OF_JOINS_CHAIN = R"mlir(
+func.func @main() {
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %ls = db.limit(%s) count 20 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>)
+  %sa, %e1, %t1, %d1 = db.get_out_edges(%ls, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %ss, %sd = db.sort(%sa, %d1) keys [1] ascending [true] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  %sb, %e2, %t2, %d2, %first = db.get_out_edges(%ss, {%sd}) : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%sb, %first, %d2) names ["s", "first", "second"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+constexpr std::string_view SEQUENCE_OF_JOINS = R"mlir(
+func.func @main() {
+  %departures = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %k1, %e, %t, %d = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    db.yield %k1, %d : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  }
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %ls = db.limit(%s) count 20 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>)
+  %sa, %d1 = db.dependent_join(%departures, %ls, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  %ss, %sd = db.sort(%sa, %d1) keys [1] ascending [true] : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  %sb, %d2, %first = db.dependent_join(%departures, %ss, {%sd}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%sb, %first, %d2) names ["s", "first", "second"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
 constexpr std::string_view OUTPUT_TOTAL = R"mlir(  db.output(%st, %d, %LAST%) names ["s", "d", "total"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)mlir";
 
 // ORDER BY d, a pipeline breaker each path feeds
@@ -463,11 +494,20 @@ TEST_F(DependentJoinPathsTest, budgetsALimitAfterTheJoinOnBothPaths) {
     RowSink sink;
     run(join, 7, NLDependentJoinSettings(), sink);
     EXPECT_EQ(sink.rows().size(), 150);
+
+    // The LIMIT sizes the steps of the chain's loop and ends it, so this join lowers its chain
+    // where the LIMIT's counter is: a hop for the body and a hop for the chain, and no tag
+    std::string printed;
+    print(join, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.get_out_edges"), 2) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.row_tags"), 0) << printed;
 }
 
 // Two joins before the output give four paths. The 10 additions after the second join are
 // lowered once, in the tail of the second join, which the tail of the first holds. Each join
-// calls its tail from both paths and its factor's body once: 4 subroutines and 6 calls.
+// has its tail and the subroutine its factor's chain hands its rows to, and each factor its
+// body and its chain: 8 subroutines. Each join calls the body, the chain and, from the probe
+// and from the rows of the chain, its tail, and each chain calls what it is handed: 10 calls.
 TEST_F(DependentJoinPathsTest, lowersTheOpsAfterTwoJoinsOnce) {
     std::string chain;
     std::string join;
@@ -480,8 +520,8 @@ TEST_F(DependentJoinPathsTest, lowersTheOpsAfterTwoJoinsOnce) {
     print(join, printed);
     EXPECT_EQ(countOccurrences(printed, "nl.add "), 10) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.output("), 1) << printed;
-    EXPECT_EQ(countOccurrences(printed, "= nl.subroutine "), 4) << printed;
-    EXPECT_EQ(countOccurrences(printed, "nl.call "), 6) << printed;
+    EXPECT_EQ(countOccurrences(printed, "= nl.subroutine "), 8) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.call "), 10) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
 }
 
@@ -547,18 +587,37 @@ TEST_F(DependentJoinPathsTest, feedsTheOneSortAfterTwoJoinsFromTheTail) {
     EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
 }
 
-// Two joins name one factor. Its body over the keys new to its table is lowered once, in a
-// subroutine each join calls, and files its rows through one collect. Each join still lowers
-// the chain it runs over its own rows: three hops in all, not four.
-TEST_F(DependentJoinPathsTest, lowersTheBodyOfAFactorOnceForTheJoinsSharingIt) {
+// Two joins name one factor, the second after a sort has drained the rows of the first. Its
+// body over the keys new to its table is lowered once, in a subroutine each join calls, and
+// files its rows through one collect. Its chain, the body over a chunk's own rows, is lowered
+// once too: two hops in all, not four. The chain carries the tag of the rows it is given and
+// hands its rows to the subroutine each join passes it. The second join's fetches the column
+// that join carries; the first join carries none.
+TEST_F(DependentJoinPathsTest, lowersTheBodyAndTheChainOfAFactorOnceForItsJoins) {
+    expectRowsOfTheChain(SEQUENCE_OF_JOINS_CHAIN, SEQUENCE_OF_JOINS);
+
+    std::string printed;
+    print(SEQUENCE_OF_JOINS, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.dependent_buffer"), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.dependent_enter"), 2) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.dependent_collect"), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.get_out_edges"), 2) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.row_tags"), 2) << printed;
+    EXPECT_EQ(countOccurrences(printed, "= nl.gather "), 1) << printed;
+}
+
+// The second join sits in the tail of the first, which runs inside the chain's loop. A
+// subroutine holds one set of columns and loops, so the second join cannot call the chain the
+// first is running: it lowers a chain of its own. The body is still lowered once: three hops.
+TEST_F(DependentJoinPathsTest, lowersAChainOfItsOwnForAJoinInTheTailOfAJoinOfItsFactor) {
     expectRowsOfTheChain(SHARED_FACTOR_CHAIN, SHARED_FACTOR_JOIN);
 
     std::string printed;
     print(SHARED_FACTOR_JOIN, printed);
     EXPECT_EQ(countOccurrences(printed, "nl.dependent_buffer"), 1) << printed;
-    EXPECT_EQ(countOccurrences(printed, "nl.dependent_enter"), 2) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.dependent_collect"), 1) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.get_out_edges"), 3) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.row_tags"), 1) << printed;
 }
 
 // A join no loop holds sits in the function's block, and the body it calls is defined ahead

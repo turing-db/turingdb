@@ -311,6 +311,15 @@ private:
     llvm::DenseMap<mlir::Operation*, mlir::Value> _dependentBodies;
     llvm::DenseMap<mlir::Operation*, llvm::SmallVector<mlir::Type, 8>> _dependentFactorTypes;
 
+    // Each db.dependent_factor a join has run its chain of -> the nl.subroutine that runs its
+    // body over the rows of a step and hands them to the subroutine it is passed
+    llvm::DenseMap<mlir::Operation*, mlir::Value> _dependentChains;
+
+    // The factors whose shared chain runs the tail being lowered, and how many bodies and
+    // chains of factors are being lowered around the op at hand
+    llvm::SmallVector<mlir::Operation*, 4> _runningChains;
+    size_t _sharedFactorDepth {0};
+
     // How the driver of the block being walked lowers each of its ops
     const BlockLowering* _blockLowering {nullptr};
 
@@ -607,9 +616,9 @@ private:
     // Lowers a db.dependent_join where its rows are bound: the keys of each step entered in
     // the factor's table and, where the table keeps the step's rows, a call of the factor's
     // body over the keys new to it, which files their rows. Then one of two paths: the probe
-    // pairing each row with the rows of its key, or the factor's body over the step's own
-    // rows. The ops after the join, up to the next pipeline breaker, are lowered once, in an
-    // nl.subroutine each path calls with its rows.
+    // pairing each row with the rows of its key, or a call of the factor's chain, its body
+    // over the step's own rows. The ops after the join, up to the next pipeline breaker, are
+    // lowered once, in an nl.subroutine each path calls with its rows.
     void lowerDependentJoin(mlir::db::DependentJoin join);
 
     mlir::nl::Call lowerKeptPath(mlir::db::DependentJoin join,
@@ -622,8 +631,38 @@ private:
     mlir::nl::Call lowerChainPath(mlir::db::DependentJoin join,
                                   mlir::Block* path,
                                   llvm::ArrayRef<mlir::Value> probeChunks,
-                                  mlir::nl::Subroutine tail);
+                                  mlir::nl::Subroutine tail,
+                                  bool callsTheSharedChain);
+
+    // Whether @param join calls the chain its factor's joins share. A join a LIMIT bounds, or
+    // one that could call the chain while it runs, lowers a chain of its own where it is.
+    bool canCallTheSharedChain(mlir::db::DependentJoin join) const;
     void lowerChain(mlir::db::DependentJoin join, llvm::ArrayRef<mlir::Value> probeChunks);
+
+    // Calls, from @param path, the chain of the factor of @param join over the step's rows.
+    // The chain hands its rows to a subroutine lowered here, which fetches the columns the
+    // join carries and calls @param tail: that call is returned.
+    mlir::nl::Call callDependentChain(mlir::db::DependentJoin join,
+                                      mlir::Block* path,
+                                      llvm::ArrayRef<mlir::Value> probeChunks,
+                                      mlir::nl::Subroutine tail);
+
+    // Lowers into @param rows what @param join does with the rows its factor's chain hands
+    // it: its key, the factor's columns and their tag. The columns the join carries are those
+    // of @param carriedChunks the tag names.
+    mlir::nl::Call lowerChainRows(mlir::db::DependentJoin join,
+                                  mlir::nl::Subroutine rows,
+                                  llvm::ArrayRef<mlir::Value> keyChunks,
+                                  llvm::ArrayRef<mlir::Value> carriedChunks,
+                                  mlir::nl::Subroutine tail);
+
+    // The nl.subroutine running the body of @param factor over the rows of a step, as a hop
+    // would. It takes the key, a tag numbering the rows and the subroutine to hand its rows
+    // to. It is lowered once, the first time a join of the factor calls it, from @param
+    // callBlock, for the types of that join's @param keyChunks.
+    mlir::nl::Subroutine dependentChainOf(mlir::db::DependentFactor factor,
+                                          llvm::ArrayRef<mlir::Value> keyChunks,
+                                          mlir::Block* callBlock);
 
     // The results of @param join its tail takes as arguments: those an op reads
     void collectTailColumns(mlir::db::DependentJoin join, llvm::SmallVectorImpl<mlir::Value>& columns);

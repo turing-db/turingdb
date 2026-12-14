@@ -71,4 +71,8 @@ Value carryThrough(Operation* op, Value column, mlir::RewriterBase& rewriter);
 // its rows, and yielded after the columns the factor adds
 DependentFactor carryThroughFactor(DependentJoin join);
 
+// The same copy of @param factor, placed before @param successor, taking columns of
+// @param columnTypes
+DependentFactor carryThroughFactor(DependentFactor factor, llvm::ArrayRef<Type> columnTypes, Operation* successor);
+
 }
