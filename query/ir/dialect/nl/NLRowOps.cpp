@@ -42,6 +42,73 @@ LogicalResult verifyCutColumns(Operation* op, ValueRange columns) {
 void Yield::build(OpBuilder& builder, OperationState& state) {
 }
 
+void Subroutine::build(OpBuilder& builder, OperationState& state, ArrayRef<Type> argumentTypes) {
+    const OpBuilder::InsertionGuard guard(builder);
+
+    state.addTypes(SubroutineType::get(builder.getContext()));
+
+    const llvm::SmallVector<Location> argumentLocations(argumentTypes.size(), state.location);
+
+    Region* bodyRegion = state.addRegion();
+    builder.createBlock(bodyRegion, bodyRegion->end(), argumentTypes, argumentLocations);
+    Subroutine::ensureTerminator(*bodyRegion, builder, state.location);
+}
+
+// Custom syntax:
+//
+//   %handle = nl.subroutine (%chunk0: type0, %chunk1: type1, ...) { body }
+//
+// The arguments are the entry block arguments of the body, and the implicit nl.yield is elided.
+ParseResult Subroutine::parse(OpAsmParser& parser, OperationState& result) {
+    llvm::SmallVector<OpAsmParser::Argument, 8> arguments;
+    if (parser.parseArgumentList(arguments, OpAsmParser::Delimiter::Paren, /*allowType=*/true)) {
+        return failure();
+    }
+
+    result.addTypes(SubroutineType::get(parser.getContext()));
+
+    Region* bodyRegion = result.addRegion();
+    if (parser.parseRegion(*bodyRegion, arguments)) {
+        return failure();
+    }
+
+    Subroutine::ensureTerminator(*bodyRegion, parser.getBuilder(), result.location);
+
+    return parser.parseOptionalAttrDict(result.attributes);
+}
+
+void Subroutine::print(OpAsmPrinter& printer) {
+    printer << " (";
+    llvm::interleaveComma(getBody()->getArguments(), printer, [&](BlockArgument argument) {
+        printer.printRegionArgument(argument);
+    });
+    printer << ") ";
+
+    printer.printRegion(getBodyRegion(), /*printEntryBlockArgs=*/false, /*printBlockTerminators=*/false);
+    printer.printOptionalAttrDict((*this)->getAttrs());
+}
+
+LogicalResult Call::verify() {
+    Subroutine subroutine = getSubroutine().getDefiningOp<Subroutine>();
+    if (!subroutine) {
+        return emitOpError("expects its subroutine to be defined by an nl.subroutine");
+    }
+
+    Block* body = subroutine.getBody();
+    const OperandRange chunks = getArguments();
+    if (body->getNumArguments() != chunks.size()) {
+        return emitOpError("expects one chunk per argument of its subroutine");
+    }
+
+    for (const auto [argument, chunk] : llvm::zip_equal(body->getArguments(), chunks)) {
+        if (argument.getType() != chunk.getType()) {
+            return emitOpError("expects each chunk to hold the type of the argument it is bound to");
+        }
+    }
+
+    return success();
+}
+
 LogicalResult EachRow::inferReturnTypes(MLIRContext* context,
                                         std::optional<Location> location,
                                         EachRow::Adaptor adaptor,

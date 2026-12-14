@@ -148,6 +148,20 @@ NLIfData::NLIfData(const bool* condition)
 NLIfData::~NLIfData() {
 }
 
+NLSubroutineData::NLSubroutineData() {
+}
+
+NLSubroutineData::~NLSubroutineData() {
+}
+
+NLCallData::NLCallData(const NLSubroutineData* subroutine)
+    : _subroutine(subroutine)
+{
+}
+
+NLCallData::~NLCallData() {
+}
+
 NLLazyFillData::NLLazyFillData(NLLazyState* state, const Column* rows)
     : _state(state),
     _rows(rows)

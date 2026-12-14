@@ -777,6 +777,48 @@ private:
     NLStmtContainer _elseStmts;
 };
 
+// nl.subroutine data: the statements of its body, which each nl.call naming it runs, and the
+// columns its arguments stand for
+class NLSubroutineData : public NLFunctionData {
+public:
+    NLSubroutineData();
+    ~NLSubroutineData() override;
+
+    NLStmtContainer* getStmts() { return &_stmts; }
+    const NLStmtContainer* getStmts() const { return &_stmts; }
+
+    void addArgument(Column* argument) { _arguments.push_back(argument); }
+    const std::vector<Column*>& getArguments() const { return _arguments; }
+
+private:
+    NLStmtContainer _stmts;
+    std::vector<Column*> _arguments;
+};
+
+// nl.call data: the subroutine it runs and what it binds each argument to. An argument takes
+// the rows of its chunk by a swap, undone once the body has run. A chunk bound to an earlier
+// argument too is copied from that argument, which holds its rows by then.
+class NLCallData : public NLFunctionData {
+public:
+    struct Binding {
+        Column* _argument {nullptr};
+        Column* _chunk {nullptr};
+        NLSwapFunction _swap {nullptr};
+    };
+
+    explicit NLCallData(const NLSubroutineData* subroutine);
+    ~NLCallData() override;
+
+    const NLStmtContainer* getStmts() const { return _subroutine->getStmts(); }
+
+    void addBinding(const Binding& binding) { _bindings.push_back(binding); }
+    const std::vector<Binding>& getBindings() const { return _bindings; }
+
+private:
+    const NLSubroutineData* _subroutine {nullptr};
+    std::vector<Binding> _bindings;
+};
+
 // nl.lazy_fill data: the slot, the chunk whose rows say whether a row reaches the op, the
 // statements of its region and the values they compute
 class NLLazyFillData : public NLFunctionData {

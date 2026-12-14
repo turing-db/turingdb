@@ -87,12 +87,58 @@ def If : NLOp<"if", [SingleBlockImplicitTerminator<"Yield">, NoRegionArguments]>
 /**
 * Yield
 */
-def Yield : NLOp<"yield", [Pure, Terminator, ParentOneOf<["For", "If", "ExplorePaths"]>]> {
-  let summary = "End one step of an nl.for loop or a region of an nl.if, or yield the mask of an explore_paths hop";
+/**
+* Subroutine
+*/
+def Subroutine : NLOp<"subroutine", [SingleBlockImplicitTerminator<"Yield">]> {
+  let summary = "Hold ops that several nl.call run";
   let description = [{
-    The implicit terminator of an nl.for body or an nl.if region carries nothing. The
-    terminator of an nl.explore_paths hop region yields the one boolean mask chunk that
-    says which candidates of a hop pass its predicate.
+    Holds ops to run from more than one place, written once. Each nl.call naming the
+    handle runs the body once, over the chunks it binds to the body's arguments. The
+    body reads the values above it, as an nl.for body does, and hands its rows on
+    through the ops inside it: it returns nothing.
+
+      %tail = nl.subroutine (%first: !nl.chunk<!storage.node_id>, %depart: !nl.chunk<i64>) {
+        ...
+      }
+  }];
+
+  let results = (outs NLSubroutineHandle:$handle);
+  let regions = (region SizedRegion<1>:$bodyRegion);
+  let hasCustomAssemblyFormat = 1;
+
+  // The builder takes the chunk types of the body's arguments, and creates the body with
+  // its implicit nl.yield
+  let skipDefaultBuilders = 1;
+  let builders = [
+      OpBuilder<(ins "::llvm::ArrayRef<::mlir::Type>":$argumentTypes)>
+  ];
+}
+
+/**
+* Call
+*/
+def Call : NLOp<"call", []> {
+  let summary = "Run a subroutine over chunks of this step";
+  let description = [{
+    Runs the body of an nl.subroutine once, with its arguments bound to the given
+    chunks, which hold the rows of one step. The chunks are handed to the body, not
+    copied, and the caller reads them again once the body has run.
+
+      nl.call %tail(%first, %depart) : !nl.chunk<!storage.node_id>, !nl.chunk<i64>
+  }];
+
+  let arguments = (ins NLSubroutineHandle:$subroutine, Variadic<NLChunk>:$arguments);
+  let assemblyFormat = "$subroutine `(` $arguments `)` attr-dict (`:` qualified(type($arguments))^)?";
+  let hasVerifier = 1;
+}
+
+def Yield : NLOp<"yield", [Pure, Terminator, ParentOneOf<["For", "If", "Subroutine", "ExplorePaths"]>]> {
+  let summary = "End one step of an nl.for loop, a region of an nl.if or a run of an nl.subroutine, or yield the mask of an explore_paths hop";
+  let description = [{
+    The implicit terminator of an nl.for body, an nl.if region or an nl.subroutine body
+    carries nothing. The terminator of an nl.explore_paths hop region yields the one
+    boolean mask chunk that says which candidates of a hop pass its predicate.
   }];
 
   let arguments = (ins Variadic<NLChunk>:$columns);
