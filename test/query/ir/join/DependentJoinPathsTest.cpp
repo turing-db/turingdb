@@ -207,6 +207,59 @@ func.func @main() {
 }
 )mlir";
 
+// MATCH (s:Station) WITH s LIMIT 20 MATCH (s)-->(d1), (s)-->(d2) RETURN s, d1, d2: two joins
+// with one factor, each station's departures
+constexpr std::string_view SHARED_FACTOR_CHAIN = R"mlir(
+func.func @main() {
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %ls = db.limit(%s) count 20 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>)
+  %sa, %e1, %t1, %d1 = db.get_out_edges(%ls, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %sb, %e2, %t2, %d2, %first = db.get_out_edges(%sa, {%d1}) : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%sb, %first, %d2) names ["s", "first", "second"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+constexpr std::string_view SHARED_FACTOR_JOIN = R"mlir(
+func.func @main() {
+  %departures = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %k1, %e, %t, %d = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    db.yield %k1, %d : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  }
+  %s = db.scan_nodes_by_label(["Station"]) : !db.column<!storage.node_id>
+  %ls = db.limit(%s) count 20 : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>)
+  %sa, %d1 = db.dependent_join(%departures, %ls, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  %sb, %d2, %first = db.dependent_join(%departures, %sa, {%d1}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%sb, %first, %d2) names ["s", "first", "second"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// RETURN 21, 21 + 21: one row, bound by no loop, joined on a constant key
+constexpr std::string_view CONSTANT_KEY_CHAIN = R"mlir(
+func.func @main() {
+  %c = db.constant(21 : i64)
+  %twice = db.add %c, %c : (!db.column<i64>, !db.column<i64>) -> !db.column<i64>
+  db.output(%c, %twice) names ["k", "twice"] : !db.column<i64>, !db.column<i64>
+  return
+}
+)mlir";
+
+constexpr std::string_view CONSTANT_KEY_JOIN = R"mlir(
+func.func @main() {
+  %doubles = db.dependent_factor {
+  ^bb0(%k: !db.column<i64>):
+    %twice = db.add %k, %k : (!db.column<i64>, !db.column<i64>) -> !db.column<i64>
+    db.yield %k, %twice : !db.column<i64>, !db.column<i64>
+  }
+  %c = db.constant(21 : i64)
+  %k1, %twice = db.dependent_join(%doubles, %c, {}) : (!db.dependent_factor, !db.column<i64>) -> (!db.column<i64>, !db.column<i64>)
+  db.output(%k1, %twice) names ["k", "twice"] : !db.column<i64>, !db.column<i64>
+  return
+}
+)mlir";
+
 constexpr std::string_view OUTPUT_TOTAL = R"mlir(  db.output(%st, %d, %LAST%) names ["s", "d", "total"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)mlir";
 
 // ORDER BY d, a pipeline breaker each path feeds
@@ -413,7 +466,8 @@ TEST_F(DependentJoinPathsTest, budgetsALimitAfterTheJoinOnBothPaths) {
 }
 
 // Two joins before the output give four paths. The 10 additions after the second join are
-// lowered once, in the tail of the second join, which the tail of the first holds.
+// lowered once, in the tail of the second join, which the tail of the first holds. Each join
+// calls its tail from both paths and its factor's body once: 4 subroutines and 6 calls.
 TEST_F(DependentJoinPathsTest, lowersTheOpsAfterTwoJoinsOnce) {
     std::string chain;
     std::string join;
@@ -426,8 +480,8 @@ TEST_F(DependentJoinPathsTest, lowersTheOpsAfterTwoJoinsOnce) {
     print(join, printed);
     EXPECT_EQ(countOccurrences(printed, "nl.add "), 10) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.output("), 1) << printed;
-    EXPECT_EQ(countOccurrences(printed, "= nl.subroutine "), 2) << printed;
-    EXPECT_EQ(countOccurrences(printed, "nl.call "), 4) << printed;
+    EXPECT_EQ(countOccurrences(printed, "= nl.subroutine "), 4) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.call "), 6) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
 }
 
@@ -491,6 +545,26 @@ TEST_F(DependentJoinPathsTest, feedsTheOneSortAfterTwoJoinsFromTheTail) {
     EXPECT_EQ(countOccurrences(printed, "nl.sort_collect"), 1) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.sort("), 1) << printed;
     EXPECT_EQ(countOccurrences(printed, "nl.row_buffer"), 0) << printed;
+}
+
+// Two joins name one factor. Its body over the keys new to its table is lowered once, in a
+// subroutine each join calls, and files its rows through one collect. Each join still lowers
+// the chain it runs over its own rows: three hops in all, not four.
+TEST_F(DependentJoinPathsTest, lowersTheBodyOfAFactorOnceForTheJoinsSharingIt) {
+    expectRowsOfTheChain(SHARED_FACTOR_CHAIN, SHARED_FACTOR_JOIN);
+
+    std::string printed;
+    print(SHARED_FACTOR_JOIN, printed);
+    EXPECT_EQ(countOccurrences(printed, "nl.dependent_buffer"), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.dependent_enter"), 2) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.dependent_collect"), 1) << printed;
+    EXPECT_EQ(countOccurrences(printed, "nl.get_out_edges"), 3) << printed;
+}
+
+// A join no loop holds sits in the function's block, and the body it calls is defined ahead
+// of it there
+TEST_F(DependentJoinPathsTest, lowersTheBodyOfAFactorAheadOfAJoinNoLoopHolds) {
+    expectRowsOfTheChain(CONSTANT_KEY_CHAIN, CONSTANT_KEY_JOIN);
 }
 
 // A chunk of 65,536 rows brings about 6,554 stations, each 10 times, none seen before. The table

@@ -305,6 +305,12 @@ private:
     // join of the factor shares
     llvm::DenseMap<mlir::Operation*, mlir::Value> _dependentBuffers;
 
+    // Each db.dependent_factor a join has been lowered for -> the nl.subroutine that runs its
+    // body over keys new to its table and files their rows, and the types of the columns the
+    // body adds to its key
+    llvm::DenseMap<mlir::Operation*, mlir::Value> _dependentBodies;
+    llvm::DenseMap<mlir::Operation*, llvm::SmallVector<mlir::Type, 8>> _dependentFactorTypes;
+
     // How the driver of the block being walked lowers each of its ops
     const BlockLowering* _blockLowering {nullptr};
 
@@ -599,11 +605,11 @@ private:
     void lowerHashJoin(mlir::db::HashJoin join);
 
     // Lowers a db.dependent_join where its rows are bound: the keys of each step entered in
-    // the factor's table and, where the table keeps the step's rows, the factor's body over
-    // the keys new to it, filing its rows. Then one of two paths: the probe pairing each row
-    // with the rows of its key, or the factor's body over the step's own rows. The ops after
-    // the join, up to the next pipeline breaker, are lowered once, in an nl.subroutine each
-    // path calls with its rows.
+    // the factor's table and, where the table keeps the step's rows, a call of the factor's
+    // body over the keys new to it, which files their rows. Then one of two paths: the probe
+    // pairing each row with the rows of its key, or the factor's body over the step's own
+    // rows. The ops after the join, up to the next pipeline breaker, are lowered once, in an
+    // nl.subroutine each path calls with its rows.
     void lowerDependentJoin(mlir::db::DependentJoin join);
 
     mlir::nl::Call lowerKeptPath(mlir::db::DependentJoin join,
@@ -648,6 +654,22 @@ private:
                                   mlir::Block* rootBlock,
                                   mlir::Value state,
                                   llvm::SmallVectorImpl<mlir::Type>& factorTypes);
+
+    // Calls, from @param block, the body of @param factor over @param newKeys, and appends to
+    // @param factorTypes the types of the columns the factor adds
+    void callDependentFactorBody(mlir::db::DependentFactor factor,
+                                 mlir::ValueRange newKeys,
+                                 mlir::Block* block,
+                                 mlir::Value state,
+                                 llvm::SmallVectorImpl<mlir::Type>& factorTypes);
+
+    // The nl.subroutine running the body of @param factor over keys new to its table @param
+    // state. It is lowered once, the first time a join of the factor calls it, from @param
+    // callBlock, for the types of that join's @param newKeys.
+    mlir::nl::Subroutine dependentBodyOf(mlir::db::DependentFactor factor,
+                                         mlir::ValueRange newKeys,
+                                         mlir::Block* callBlock,
+                                         mlir::Value state);
 
     // The nl.dependent_buffer holding the rows of @param factor, hoisted above every loop
     // the first time a join of the factor is lowered
