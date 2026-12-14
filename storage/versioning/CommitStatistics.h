@@ -76,6 +76,7 @@ private:
     LabelSetIndexer<size_t> _inEdgeCounts;
     EdgeCounts _edgeCounts;
     DegreeProductIndex _degreeProducts;
+    size_t _nodeTotal {0};
     size_t _nodeCountsDatapartCount {0};
     size_t _deletedNodeCount {0};
     bool _areNodeCountsSummed {false};
@@ -86,6 +87,7 @@ private:
     void sumNodeCountsIfStale(DataPartSpan parts, const Tombstones& tombstones);
     void sumEdgeStatisticsIfStale(DataPartSpan parts, const Tombstones& tombstones);
     void sumEndpointCounts();
+    void sumNodeTotal();
 };
 
 }

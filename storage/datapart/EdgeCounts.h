@@ -49,6 +49,7 @@ public:
 
 private:
     std::vector<EdgeCount> _counts;
+    size_t _total {0};
 };
 
 }
