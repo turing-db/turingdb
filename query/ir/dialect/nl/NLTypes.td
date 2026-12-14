@@ -76,11 +76,20 @@ def NLDependentState : NLType<"DependentState", "dependent_state"> {
 }
 
 def NLSubroutine : NLType<"Subroutine", "subroutine"> {
-    let summary = "The ops an nl.call runs";
+    let summary = "Ops an nl.call runs, by the types of their arguments";
     let description = [{
-        Stands for the body of one nl.subroutine. Every nl.call naming the handle runs
-        that body over the chunks it binds to its arguments.
+        Stands for the body of an nl.subroutine whose arguments have the given types. An
+        nl.call of a value of this type runs that body over what it binds to the
+        arguments. The value is the handle an nl.subroutine defines, or an argument of
+        a subroutine, which stands for the subroutine each call passes.
+
+          !nl.subroutine<!nl.chunk<!storage.node_id>, !nl.chunk<i64>>
     }];
+
+    // OptionalArrayRefParameter prints nothing for an empty list, where ArrayRefParameter
+    // would need `<>` to parse an element
+    let parameters = (ins OptionalArrayRefParameter<"::mlir::Type">:$argumentTypes);
+    let assemblyFormat = "(`<` $argumentTypes^ `>`)?";
 }
 
 def NLDistinctState : NLType<"DistinctState", "distinct_state"> {
@@ -466,12 +475,11 @@ def NLDependentStateHandle : Type<
         "dependent state handle", "::mlir::nl::DependentStateType">,
     BuildableType<"::mlir::nl::DependentStateType::get($_builder.getContext())">;
 
-// Constrains an operand to an !nl.subroutine handle, whose single concrete type lets nl.call
-// omit it in its assembly.
+// Constrains an operand to an !nl.subroutine handle. The type lists the subroutine's argument
+// types, so it is not buildable: nl.call derives it from the types of what it binds.
 def NLSubroutineHandle : Type<
         CPred<"::llvm::isa<::mlir::nl::SubroutineType>($_self)">,
-        "subroutine handle", "::mlir::nl::SubroutineType">,
-    BuildableType<"::mlir::nl::SubroutineType::get($_builder.getContext())">;
+        "subroutine handle", "::mlir::nl::SubroutineType">;
 
 // Constrains an operand to an !nl.distinct_state handle, the same way
 // NLSortStateHandle constrains the sort handle. The single concrete type - there

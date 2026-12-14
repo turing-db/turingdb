@@ -187,11 +187,11 @@ void DBLowering::lowerTail(mlir::db::DependentJoin join, nl::Subroutine tail, nl
     llvm::SmallVector<mlir::Value, 16> columns;
     collectTailColumns(join, columns);
 
-    mlir::Block* const body = tail.getBody();
-    const mlir::Location loc = _builder.getUnknownLoc();
     for (const auto [column, chunk] : llvm::zip_equal(columns, keptCall.getArguments())) {
-        _valueMap[column] = body->addArgument(chunk.getType(), loc);
+        _valueMap[column] = tail.addArgument(chunk.getType());
     }
+
+    mlir::Block* const body = tail.getBody();
 
     mlir::Block* const previousRoot = _rootBlock;
     mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;

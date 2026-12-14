@@ -360,41 +360,59 @@ void NLTranslator::translateSubroutine(nl::Subroutine subroutine) {
 
     mlir::Block* subroutineBody = subroutine.getBody();
     for (const mlir::BlockArgument argument : subroutineBody->getArguments()) {
-        Column* column = allocColumnForChunkType(argument.getType());
-        _valueSlots[argument] = column;
-        data->addArgument(column);
+        const mlir::Type argumentType = argument.getType();
+        if (mlir::isa<nl::SubroutineType>(argumentType)) {
+            _subroutines[argument] = data->addSubroutineArgument();
+        } else {
+            Column* column = allocColumnForChunkType(argumentType);
+            _valueSlots[argument] = column;
+            data->addArgument(column);
+        }
     }
 
-    _subroutines[subroutine.getHandle()] = data;
+    _subroutines[subroutine.getHandle()] = data->getCell();
     translateBlock(*subroutineBody, data->getStmts());
 }
 
-void NLTranslator::translateCall(nl::Call call, NLStmtContainer* body) {
-    const auto subroutineIt = _subroutines.find(call.getSubroutine());
-    if (subroutineIt == _subroutines.end()) {
-        throw IRException("nl.call must name an nl.subroutine defined before it");
+NLSubroutineData* const* NLTranslator::subroutineCellOf(mlir::Value subroutine) const {
+    const auto cell = _subroutines.find(subroutine);
+    if (cell == _subroutines.end()) {
+        throw IRException("A subroutine must be defined, or taken as an argument, before an nl.call names it");
     }
 
-    const NLSubroutineData* subroutine = subroutineIt->second;
-    const std::vector<Column*>& arguments = subroutine->getArguments();
-    const mlir::OperandRange chunks = call.getArguments();
+    return cell->second;
+}
 
-    NLCallData* data = _program->allocFunctionData<NLCallData>(subroutine);
+void NLTranslator::translateCall(nl::Call call, NLStmtContainer* body) {
+    NLSubroutineData* const* subroutineCell = subroutineCellOf(call.getSubroutine());
+    NLCallData* data = _program->allocFunctionData<NLCallData>(subroutineCell);
 
-    llvm::SmallDenseMap<Column*, Column*, 8> holders;
-    for (size_t index = 0; index < arguments.size(); index++) {
-        Column* argument = arguments[index];
-        Column* chunk = getColumn(chunks[static_cast<unsigned>(index)]);
-        if (chunk->getKind() != argument->getKind()) {
+    // The subroutine is known here unless it is an argument, which a call binds as it runs
+    const NLSubroutineData* knownSubroutine = *subroutineCell;
+
+    size_t chunkArgument = 0;
+    size_t subroutineArgument = 0;
+    llvm::SmallDenseMap<Column*, size_t, 8> boundArguments;
+
+    for (const mlir::Value value : call.getArguments()) {
+        if (mlir::isa<nl::SubroutineType>(value.getType())) {
+            data->addSubroutineBinding(NLCallData::SubroutineBinding {subroutineArgument, subroutineCellOf(value)});
+            subroutineArgument++;
+            continue;
+        }
+
+        Column* chunk = getColumn(value);
+        const bool laidOutAsTheArgument = knownSubroutine
+                                        ? chunk->getKind() == knownSubroutine->getArguments()[chunkArgument]->getKind()
+                                        : !isConstantColumn(chunk);
+        if (!laidOutAsTheArgument) {
             throw IRException("nl.call must bind each argument to a chunk laid out as the argument is");
         }
 
-        const auto [holder, isFirstBinding] = holders.try_emplace(chunk, argument);
-        if (isFirstBinding) {
-            data->addBinding(NLCallData::Binding {argument, chunk, NLExecutor::selectSwapFunction(argument)});
-        } else {
-            data->addBinding(NLCallData::Binding {argument, holder->second, nullptr});
-        }
+        const auto [bound, isFirstBinding] = boundArguments.try_emplace(chunk, chunkArgument);
+        const NLSwapFunction swap = isFirstBinding ? NLExecutor::selectSwapFunction(chunk) : nullptr;
+        data->addChunkBinding(NLCallData::ChunkBinding {chunkArgument, chunk, swap, bound->second});
+        chunkArgument++;
     }
 
     body->emplaceStmt(&NLExecutor::runCall, data);

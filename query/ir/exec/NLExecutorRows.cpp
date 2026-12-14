@@ -162,21 +162,28 @@ void NLExecutor::runIf(NLExecutionContext* context, NLFunctionData* data) {
 
 void NLExecutor::runCall(NLExecutionContext* context, NLFunctionData* data) {
     const NLCallData* call = static_cast<const NLCallData*>(data);
-    const std::vector<NLCallData::Binding>& bindings = call->getBindings();
+    NLSubroutineData* subroutine = call->getSubroutine();
+    const std::vector<Column*>& arguments = subroutine->getArguments();
+    const std::vector<NLCallData::ChunkBinding>& chunkBindings = call->getChunkBindings();
 
-    for (const NLCallData::Binding& binding : bindings) {
+    for (const NLCallData::ChunkBinding& binding : chunkBindings) {
+        Column* argument = arguments[binding._argument];
         if (binding._swap) {
-            binding._swap(binding._argument, binding._chunk);
+            binding._swap(argument, binding._chunk);
         } else {
-            binding._argument->assign(binding._chunk);
+            argument->assign(arguments[binding._boundArgument]);
         }
     }
 
-    runBody(context, call->getStmts());
+    for (const NLCallData::SubroutineBinding& binding : call->getSubroutineBindings()) {
+        subroutine->bindSubroutineArgument(binding._argument, *binding._subroutine);
+    }
 
-    for (const NLCallData::Binding& binding : bindings) {
+    runBody(context, subroutine->getStmts());
+
+    for (const NLCallData::ChunkBinding& binding : chunkBindings) {
         if (binding._swap) {
-            binding._swap(binding._argument, binding._chunk);
+            binding._swap(arguments[binding._argument], binding._chunk);
         }
     }
 }

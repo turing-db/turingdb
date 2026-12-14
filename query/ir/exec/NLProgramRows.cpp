@@ -154,7 +154,11 @@ NLSubroutineData::NLSubroutineData() {
 NLSubroutineData::~NLSubroutineData() {
 }
 
-NLCallData::NLCallData(const NLSubroutineData* subroutine)
+NLSubroutineData* const* NLSubroutineData::addSubroutineArgument() {
+    return &_subroutineArguments.emplace_back(nullptr);
+}
+
+NLCallData::NLCallData(NLSubroutineData* const* subroutine)
     : _subroutine(subroutine)
 {
 }

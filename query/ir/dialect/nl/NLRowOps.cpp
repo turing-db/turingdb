@@ -1,5 +1,6 @@
 #include "NLOps.h"
 
+#include <algorithm>
 #include <optional>
 
 #include "llvm/ADT/STLExtras.h"
@@ -45,7 +46,7 @@ void Yield::build(OpBuilder& builder, OperationState& state) {
 void Subroutine::build(OpBuilder& builder, OperationState& state, ArrayRef<Type> argumentTypes) {
     const OpBuilder::InsertionGuard guard(builder);
 
-    state.addTypes(SubroutineType::get(builder.getContext()));
+    state.addTypes(SubroutineType::get(builder.getContext(), argumentTypes));
 
     const llvm::SmallVector<Location> argumentLocations(argumentTypes.size(), state.location);
 
@@ -54,18 +55,33 @@ void Subroutine::build(OpBuilder& builder, OperationState& state, ArrayRef<Type>
     Subroutine::ensureTerminator(*bodyRegion, builder, state.location);
 }
 
+BlockArgument Subroutine::addArgument(Type type) {
+    Block* body = getBody();
+    const BlockArgument argument = body->addArgument(type, getLoc());
+
+    const llvm::SmallVector<Type, 8> argumentTypes(body->getArgumentTypes());
+    getHandle().setType(SubroutineType::get(getContext(), argumentTypes));
+
+    return argument;
+}
+
 // Custom syntax:
 //
 //   %handle = nl.subroutine (%chunk0: type0, %chunk1: type1, ...) { body }
 //
 // The arguments are the entry block arguments of the body, and the implicit nl.yield is elided.
+// The handle's type is not written: it lists the types of the arguments.
 ParseResult Subroutine::parse(OpAsmParser& parser, OperationState& result) {
     llvm::SmallVector<OpAsmParser::Argument, 8> arguments;
     if (parser.parseArgumentList(arguments, OpAsmParser::Delimiter::Paren, /*allowType=*/true)) {
         return failure();
     }
 
-    result.addTypes(SubroutineType::get(parser.getContext()));
+    llvm::SmallVector<Type, 8> argumentTypes;
+    for (const OpAsmParser::Argument& argument : arguments) {
+        argumentTypes.push_back(argument.type);
+    }
+    result.addTypes(SubroutineType::get(parser.getContext(), argumentTypes));
 
     Region* bodyRegion = result.addRegion();
     if (parser.parseRegion(*bodyRegion, arguments)) {
@@ -88,21 +104,81 @@ void Subroutine::print(OpAsmPrinter& printer) {
     printer.printOptionalAttrDict((*this)->getAttrs());
 }
 
+LogicalResult Subroutine::verify() {
+    Block* body = getBody();
+    for (const BlockArgument argument : body->getArguments()) {
+        const Type type = argument.getType();
+        if (!llvm::isa<ChunkType, SubroutineType>(type)) {
+            return emitOpError("takes chunks and subroutines as its arguments");
+        }
+    }
+
+    const SubroutineType handleType = llvm::cast<SubroutineType>(getHandle().getType());
+    const ArrayRef<Type> listedTypes = handleType.getArgumentTypes();
+    const auto argumentTypes = body->getArgumentTypes();
+    const bool listsItsArguments = std::equal(listedTypes.begin(), listedTypes.end(), argumentTypes.begin(), argumentTypes.end());
+    if (!listsItsArguments) {
+        return emitOpError("expects the type of its handle to list the types of its arguments");
+    }
+
+    return success();
+}
+
+// Custom syntax:
+//
+//   nl.call %subroutine(%value0, %value1, ...) : type0, type1, ...
+//
+// The type of %subroutine is not written: it is !nl.subroutine<type0, type1, ...>.
+ParseResult Call::parse(OpAsmParser& parser, OperationState& result) {
+    OpAsmParser::UnresolvedOperand subroutine;
+    llvm::SmallVector<OpAsmParser::UnresolvedOperand, 8> arguments;
+    llvm::SmallVector<Type, 8> argumentTypes;
+
+    if (parser.parseOperand(subroutine)
+        || parser.parseOperandList(arguments, OpAsmParser::Delimiter::Paren)
+        || parser.parseOptionalAttrDict(result.attributes)) {
+        return failure();
+    }
+
+    if (!arguments.empty() && (parser.parseColon() || parser.parseTypeList(argumentTypes))) {
+        return failure();
+    }
+
+    const Type subroutineType = SubroutineType::get(parser.getContext(), argumentTypes);
+    if (parser.resolveOperand(subroutine, subroutineType, result.operands)
+        || parser.resolveOperands(arguments, argumentTypes, parser.getCurrentLocation(), result.operands)) {
+        return failure();
+    }
+
+    return success();
+}
+
+void Call::print(OpAsmPrinter& printer) {
+    const OperandRange arguments = getArguments();
+
+    printer << ' ' << getSubroutine() << '(' << arguments << ')';
+    printer.printOptionalAttrDict((*this)->getAttrs());
+
+    if (!arguments.empty()) {
+        printer << " : ";
+        llvm::interleaveComma(arguments.getTypes(), printer, [&](Type type) {
+            printer.printType(type);
+        });
+    }
+}
+
 LogicalResult Call::verify() {
-    Subroutine subroutine = getSubroutine().getDefiningOp<Subroutine>();
-    if (!subroutine) {
-        return emitOpError("expects its subroutine to be defined by an nl.subroutine");
+    const SubroutineType subroutineType = llvm::cast<SubroutineType>(getSubroutine().getType());
+    const ArrayRef<Type> argumentTypes = subroutineType.getArgumentTypes();
+    const OperandRange arguments = getArguments();
+
+    if (argumentTypes.size() != arguments.size()) {
+        return emitOpError("expects one value per argument of its subroutine");
     }
 
-    Block* body = subroutine.getBody();
-    const OperandRange chunks = getArguments();
-    if (body->getNumArguments() != chunks.size()) {
-        return emitOpError("expects one chunk per argument of its subroutine");
-    }
-
-    for (const auto [argument, chunk] : llvm::zip_equal(body->getArguments(), chunks)) {
-        if (argument.getType() != chunk.getType()) {
-            return emitOpError("expects each chunk to hold the type of the argument it is bound to");
+    for (const auto [argumentType, argument] : llvm::zip_equal(argumentTypes, arguments)) {
+        if (argumentType != argument.getType()) {
+            return emitOpError("expects each value to hold the type of the argument it is bound to");
         }
     }
 
