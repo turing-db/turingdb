@@ -521,6 +521,32 @@ private:
     ColumnVector<size_t> _indices;
 };
 
+// nl.gather data: the positions, and each column to fetch with the kernel that moves its rows
+class NLGatherData : public NLFunctionData {
+public:
+    struct GatherColumn {
+        const Column* _input {nullptr};
+        Column* _output {nullptr};
+        NLGatherFunction _gather {nullptr};
+    };
+
+    explicit NLGatherData(const ColumnVector<uint64_t>* positions);
+
+    const ColumnVector<uint64_t>* getPositions() const { return _positions; }
+
+    void addColumn(const GatherColumn& column) { _columns.push_back(column); }
+    const std::vector<GatherColumn>& getColumns() const { return _columns; }
+
+    std::vector<size_t>* getIndices() { return &_indices; }
+
+private:
+    const ColumnVector<uint64_t>* _positions {nullptr};
+    std::vector<GatherColumn> _columns;
+
+    // This step's positions as the indices the kernels take
+    std::vector<size_t> _indices;
+};
+
 // nl.output data
 class NLOutputData : public NLFunctionData {
 public:

@@ -43,6 +43,22 @@ LogicalResult verifyCutColumns(Operation* op, ValueRange columns) {
 void Yield::build(OpBuilder& builder, OperationState& state) {
 }
 
+LogicalResult Gather::verify() {
+    const OperandRange columns = getColumns();
+    const ResultRange results = getResults();
+    if (columns.size() != results.size()) {
+        return emitOpError("expects one result per column");
+    }
+
+    for (const auto [column, result] : llvm::zip_equal(columns, results)) {
+        if (column.getType() != result.getType()) {
+            return emitOpError("expects each result to hold the type of its column");
+        }
+    }
+
+    return success();
+}
+
 void Subroutine::build(OpBuilder& builder, OperationState& state, ArrayRef<Type> argumentTypes) {
     const OpBuilder::InsertionGuard guard(builder);
 
