@@ -23,10 +23,11 @@ your branches and opens the PRs from the manifest you write in step 7.
 
 `build/` is the sanitizer build the nightly ran. It is configured and built, so a rebuild of
 one target is incremental. The environment already holds the test step's `ASAN_OPTIONS`,
-`LSAN_OPTIONS` and `UBSAN_OPTIONS`, or its `TSAN_OPTIONS` and `OMP_NUM_THREADS=1`. The TSan
-job runs you with ASLR off (`setarch -R`), which GCC 13's TSan runtime needs, and every
-process you start inherits it. `gh` has a read-only token. The repository is
-`turing-db/turingdb`. Nobody can answer a question: decide, and write the reason down.
+`LSAN_OPTIONS` and `UBSAN_OPTIONS`, or its `TSAN_OPTIONS` and `OMP_NUM_THREADS=1`. GCC 13's
+TSan runtime needs mmap randomisation below 32 bits, and the runner hosts set
+`vm.mmap_rnd_bits=28`. Do not use `setarch -R`: the runner containers forbid it. `gh` has a
+read-only token. The repository is `turing-db/turingdb`. Nobody can answer a question:
+decide, and write the reason down.
 
 CLAUDE.md binds you, in particular "Fix the root cause, in its most general form",
 "Undefined behaviour found in this code", "Triaging review findings" and the C++ style.
