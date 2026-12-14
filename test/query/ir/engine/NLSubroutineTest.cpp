@@ -270,12 +270,65 @@ TEST_F(NLSubroutineTest, rejectsACallPassingASubroutineOfOtherArguments) {
 TEST_F(NLSubroutineTest, rejectsAnArgumentThatIsNeitherAChunkNorASubroutine) {
     std::string text;
     calledProgram(text);
-    replace(text, "%rows = nl.subroutine (%row: !nl.chunk<!storage.node_id>) {", "%rows = nl.subroutine (%row: !nl.chunk<!storage.node_id>, %budget: !nl.limit_state) {");
+    replace(text, "%rows = nl.subroutine (%row: !nl.chunk<!storage.node_id>) {", "%rows = nl.subroutine (%row: !nl.chunk<!storage.node_id>, %skipped: !nl.skip_state) {");
     replace(text, "nl.call %rows(%node) : !nl.chunk<!storage.node_id>", "");
     replace(text, "nl.call %rows(%far) : !nl.chunk<!storage.node_id>", "");
 
     EXPECT_FALSE(verifies(text));
-    EXPECT_NE(_diagnostic.find("takes chunks and subroutines as its arguments"), std::string::npos) << _diagnostic;
+    EXPECT_NE(_diagnostic.find("takes chunks, subroutines and limit counters as its arguments"), std::string::npos) << _diagnostic;
+}
+
+// The first 5 nodes that end an out-edge. The hop's loop and the ops that spend the budget are
+// written where the scan is, or in a subroutine that takes the counter.
+TEST_F(NLSubroutineTest, readsAndSpendsTheCounterACallPassesIt) {
+    const std::string_view program = R"mlir(
+func.func @main() {
+  %budget = nl.limit(5)
+  %SUBROUTINE%
+  %sources = nl.scan_nodes()
+  nl.for %source in %sources limit %budget : !nl.iter<!nl.chunk<!storage.node_id>> {
+    %BODY%
+  }
+  func.return
+}
+)mlir";
+
+    const std::string_view hop = R"mlir(%edges = nl.get_out_edges(%ROWS%, {})
+    nl.for %from, %edge, %type, %far in %edges limit %COUNTER% : !nl.iter<!nl.chunk<!storage.node_id>, !nl.chunk<!storage.edge_id>, !nl.chunk<!storage.edge_type_id>, !nl.chunk<!storage.node_id>> {
+      nl.limit_update %COUNTER%, %far : !nl.chunk<!storage.node_id>
+      %kept = nl.limit_truncate %COUNTER%, (%far) : !nl.chunk<!storage.node_id>
+      nl.output(%kept) : !nl.chunk<!storage.node_id>
+    })mlir";
+
+    const auto withHop = [&hop](std::string& text, std::string_view placeholder, std::string_view rows, std::string_view counter) {
+        std::string lowered(hop);
+        replace(lowered, "%ROWS%", rows);
+        for (size_t use = 0; use < 3; use++) {
+            replace(lowered, "%COUNTER%", counter);
+        }
+        replace(text, placeholder, lowered);
+    };
+
+    std::string inlined(program);
+    replace(inlined, "%SUBROUTINE%", "");
+    withHop(inlined, "%BODY%", "%source", "%budget");
+
+    // The argument stands for %budget: a counter of its own would let every call write 5 rows
+    std::string called(program);
+    replace(called, "%SUBROUTINE%", "%walk = nl.subroutine (%rows: !nl.chunk<!storage.node_id>, %left: !nl.limit_state) {\n    %HOP%\n  }");
+    withHop(called, "%HOP%", "%rows", "%left");
+    replace(called, "%BODY%", "nl.call %walk(%source, %budget) : !nl.chunk<!storage.node_id>, !nl.limit_state");
+
+    for (const size_t chunkSize : {size_t {1}, size_t {7}, size_t {65536}}) {
+        RowSink inlinedSink;
+        run(inlined, chunkSize, inlinedSink);
+
+        RowSink calledSink;
+        run(called, chunkSize, calledSink);
+
+        ASSERT_EQ(inlinedSink.rows().size(), 5u);
+        EXPECT_EQ(calledSink.rows(), inlinedSink.rows()) << "chunk size " << chunkSize;
+    }
 }
 
 TEST_F(NLSubroutineTest, rejectsACallBindingAnotherCountOfChunks) {

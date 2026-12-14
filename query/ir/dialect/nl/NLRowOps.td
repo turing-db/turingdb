@@ -109,6 +109,14 @@ def Subroutine : NLOp<"subroutine", [SingleBlockImplicitTerminator<"Yield">]> {
         ...
         nl.call %then(%reached) : !nl.chunk<!storage.node_id>
       }
+
+    An argument can also be a limit counter, which stands for the counter each call
+    passes: a loop of the body bounded by it asks for what that caller's LIMIT still
+    needs, and ends when the caller's ops have spent it.
+
+      %walk = nl.subroutine (%from: !nl.chunk<!storage.node_id>, %budget: !nl.limit_state) {
+        nl.for %to in %edges limit %budget : ... { ... }
+      }
   }];
 
   let results = (outs NLSubroutineHandle:$handle);
@@ -138,7 +146,7 @@ def Call : NLOp<"call", []> {
     Runs the body of a subroutine once, with its arguments bound to the given values. A
     chunk holds the rows of one step: it is handed to the body, not copied, and the
     caller reads it again once the body has run. A subroutine is passed for the body to
-    call.
+    call. A limit counter is passed by reference: the body reads the caller's counter.
 
     The subroutine is the handle of an nl.subroutine, or an argument of the subroutine
     the call sits in: then it runs whichever subroutine that one was called with.

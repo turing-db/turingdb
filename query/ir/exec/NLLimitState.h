@@ -13,27 +13,39 @@ namespace db {
 class NLLimitState {
 public:
     void reset(size_t budget) {
-        _remaining = budget;
-        _emitThisStep = 0;
+        NLLimitState* counter = getCounter();
+        counter->_remaining = budget;
+        counter->_emitThisStep = 0;
     }
 
-    size_t getRemaining() const { return _remaining; }
-    size_t getEmitThisStep() const { return _emitThisStep; }
+    size_t getRemaining() const { return getCounter()->_remaining; }
+    size_t getEmitThisStep() const { return getCounter()->_emitThisStep; }
 
-    bool keepsWholeSteps() const { return _keepsWholeSteps; }
+    bool keepsWholeSteps() const { return getCounter()->_keepsWholeSteps; }
     void setKeepsWholeSteps(bool keepsWholeSteps) { _keepsWholeSteps = keepsWholeSteps; }
 
     // Called once per innermost step by nl.limit_update, before nl.output: emit
     // min(rowsAvailable, remaining) this step and charge it against the budget.
     void update(size_t rowsAvailable) {
-        _emitThisStep = std::min(rowsAvailable, _remaining);
-        _remaining -= _emitThisStep;
+        NLLimitState* counter = getCounter();
+        counter->_emitThisStep = std::min(rowsAvailable, counter->_remaining);
+        counter->_remaining -= counter->_emitThisStep;
     }
+
+    // Makes this state stand for @param counter until unbind(). An nl.call binds the counter
+    // it passes to the argument of the subroutine it runs: the subroutine's loops then read
+    // the caller's budget as the caller's own ops spend it.
+    void bind(NLLimitState* counter) { _boundCounter = counter->getCounter(); }
+    void unbind() { _boundCounter = nullptr; }
 
 private:
     size_t _remaining {0};
     size_t _emitThisStep {0};
     bool _keepsWholeSteps {false};
+    NLLimitState* _boundCounter {nullptr};
+
+    NLLimitState* getCounter() { return _boundCounter ? _boundCounter : this; }
+    const NLLimitState* getCounter() const { return _boundCounter ? _boundCounter : this; }
 };
 
 // The rows a loop asks its source for, one step at a time. With no LIMIT in flight, or under

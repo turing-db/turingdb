@@ -179,7 +179,17 @@ void NLExecutor::runCall(NLExecutionContext* context, NLFunctionData* data) {
         subroutine->bindSubroutineArgument(binding._argument, *binding._subroutine);
     }
 
+    const std::vector<NLLimitState*>& limitArguments = subroutine->getLimitArguments();
+    const std::vector<NLCallData::LimitBinding>& limitBindings = call->getLimitBindings();
+    for (const NLCallData::LimitBinding& binding : limitBindings) {
+        limitArguments[binding._argument]->bind(binding._counter);
+    }
+
     runBody(context, subroutine->getStmts());
+
+    for (const NLCallData::LimitBinding& binding : limitBindings) {
+        limitArguments[binding._argument]->unbind();
+    }
 
     for (const NLCallData::ChunkBinding& binding : chunkBindings) {
         if (binding._swap) {
