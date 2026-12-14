@@ -188,6 +188,18 @@ void NLExecutor::runCall(NLExecutionContext* context, NLFunctionData* data) {
     }
 }
 
+void NLExecutor::runGather(NLExecutionContext* context, NLFunctionData* data) {
+    NLGatherData* gather = static_cast<NLGatherData*>(data);
+    const std::vector<uint64_t>& positions = gather->getPositions()->getRaw();
+
+    std::vector<size_t>* indices = gather->getIndices();
+    indices->assign(positions.begin(), positions.end());
+
+    for (const NLGatherData::GatherColumn& column : gather->getColumns()) {
+        column._gather(column._input, *indices, column._output);
+    }
+}
+
 void NLExecutor::runLimitInit(NLExecutionContext* context, NLFunctionData* data) {
     const NLLimitInitData* init = static_cast<NLLimitInitData*>(data);
     const Column* boundCount = init->getBoundCount();

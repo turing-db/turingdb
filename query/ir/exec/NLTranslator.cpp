@@ -375,6 +375,8 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             translateLazyFill(lazyFill, body);
         } else if (nl::If ifOp = mlir::dyn_cast<nl::If>(operation)) {
             translateIf(ifOp, body);
+        } else if (nl::Gather gather = mlir::dyn_cast<nl::Gather>(operation)) {
+            translateGather(gather, body);
         } else if (nl::Subroutine subroutine = mlir::dyn_cast<nl::Subroutine>(operation)) {
             translateSubroutine(subroutine);
         } else if (nl::Call call = mlir::dyn_cast<nl::Call>(operation)) {
