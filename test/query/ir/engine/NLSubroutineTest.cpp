@@ -72,6 +72,35 @@ func.func @main() {
 }
 )mlir";
 
+// Each node once, then the node at the end of each out-edge twice: one subroutine hands its
+// rows to the subroutine each call passes it, the first writing a row once, the second twice
+constexpr std::string_view PASSED_SUBROUTINE_PROGRAM = R"mlir(
+func.func @main() {
+  %once = nl.subroutine (%row: !nl.chunk<!storage.node_id>) {
+    nl.output(%row) : !nl.chunk<!storage.node_id>
+  }
+  %twice = nl.subroutine (%row: !nl.chunk<!storage.node_id>) {
+    nl.output(%row) : !nl.chunk<!storage.node_id>
+    nl.output(%row) : !nl.chunk<!storage.node_id>
+  }
+  %hand = nl.subroutine (%rows: !nl.chunk<!storage.node_id>, %then: !nl.subroutine<!nl.chunk<!storage.node_id>>) {
+    nl.call %then(%rows) : !nl.chunk<!storage.node_id>
+  }
+  %nodes = nl.scan_nodes()
+  nl.for %node in %nodes : !nl.iter<!nl.chunk<!storage.node_id>> {
+    nl.call %hand(%node, %once) : !nl.chunk<!storage.node_id>, !nl.subroutine<!nl.chunk<!storage.node_id>>
+  }
+  %sources = nl.scan_nodes()
+  nl.for %source in %sources : !nl.iter<!nl.chunk<!storage.node_id>> {
+    %edges = nl.get_out_edges(%source, {})
+    nl.for %from, %edge, %type, %far in %edges : !nl.iter<!nl.chunk<!storage.node_id>, !nl.chunk<!storage.edge_id>, !nl.chunk<!storage.edge_type_id>, !nl.chunk<!storage.node_id>> {
+      nl.call %hand(%far, %twice) : !nl.chunk<!storage.node_id>, !nl.subroutine<!nl.chunk<!storage.node_id>>
+    }
+  }
+  func.return
+}
+)mlir";
+
 constexpr size_t SIMPLEDB_NODE_COUNT = 18;
 
 }
@@ -204,13 +233,58 @@ TEST_F(NLSubroutineTest, handsTheCallerItsChunkBackAndBindsOneChunkToTwoArgument
     }
 }
 
+TEST_F(NLSubroutineTest, runsTheSubroutineACallPassesIt) {
+    std::string inlined;
+    inlinedProgram(inlined);
+    replace(inlined, "nl.output(%far) : !nl.chunk<!storage.node_id>", "nl.output(%far) : !nl.chunk<!storage.node_id>\n      nl.output(%far) : !nl.chunk<!storage.node_id>");
+
+    for (const size_t chunkSize : {size_t {1}, size_t {7}, size_t {65536}}) {
+        RowSink inlinedSink;
+        run(inlined, chunkSize, inlinedSink);
+
+        RowSink passedSink;
+        run(PASSED_SUBROUTINE_PROGRAM, chunkSize, passedSink);
+
+        ASSERT_GT(inlinedSink.rows().size(), 2 * SIMPLEDB_NODE_COUNT);
+        EXPECT_EQ(passedSink.rows(), inlinedSink.rows()) << "chunk size " << chunkSize;
+    }
+
+    std::string printed;
+    print(PASSED_SUBROUTINE_PROGRAM, printed);
+
+    std::string printedAgain;
+    print(printed, printedAgain);
+
+    EXPECT_EQ(printed, printedAgain);
+    EXPECT_NE(printed.find(": !nl.subroutine<!nl.chunk<!storage.node_id>>) {"), std::string::npos) << printed;
+}
+
+TEST_F(NLSubroutineTest, rejectsACallPassingASubroutineOfOtherArguments) {
+    std::string text(PASSED_SUBROUTINE_PROGRAM);
+    replace(text, "%once = nl.subroutine (%row: !nl.chunk<!storage.node_id>) {\n    nl.output(%row) : !nl.chunk<!storage.node_id>", "%once = nl.subroutine (%row: !nl.chunk<!storage.node_id>, %other: !nl.chunk<!storage.node_id>) {\n    nl.output(%row) : !nl.chunk<!storage.node_id>");
+
+    EXPECT_FALSE(verifies(text));
+    EXPECT_NE(_diagnostic.find("expects different type than prior uses"), std::string::npos) << _diagnostic;
+}
+
+TEST_F(NLSubroutineTest, rejectsAnArgumentThatIsNeitherAChunkNorASubroutine) {
+    std::string text;
+    calledProgram(text);
+    replace(text, "%rows = nl.subroutine (%row: !nl.chunk<!storage.node_id>) {", "%rows = nl.subroutine (%row: !nl.chunk<!storage.node_id>, %budget: !nl.limit_state) {");
+    replace(text, "nl.call %rows(%node) : !nl.chunk<!storage.node_id>", "");
+    replace(text, "nl.call %rows(%far) : !nl.chunk<!storage.node_id>", "");
+
+    EXPECT_FALSE(verifies(text));
+    EXPECT_NE(_diagnostic.find("takes chunks and subroutines as its arguments"), std::string::npos) << _diagnostic;
+}
+
 TEST_F(NLSubroutineTest, rejectsACallBindingAnotherCountOfChunks) {
     std::string text;
     calledProgram(text);
     replace(text, "nl.call %rows(%far) : !nl.chunk<!storage.node_id>", "nl.call %rows(%far, %from) : !nl.chunk<!storage.node_id>, !nl.chunk<!storage.node_id>");
 
     EXPECT_FALSE(verifies(text));
-    EXPECT_NE(_diagnostic.find("expects one chunk per argument of its subroutine"), std::string::npos) << _diagnostic;
+    EXPECT_NE(_diagnostic.find("expects different type than prior uses"), std::string::npos) << _diagnostic;
 }
 
 TEST_F(NLSubroutineTest, rejectsACallBindingAChunkOfAnotherType) {
@@ -219,7 +293,7 @@ TEST_F(NLSubroutineTest, rejectsACallBindingAChunkOfAnotherType) {
     replace(text, "nl.call %rows(%far) : !nl.chunk<!storage.node_id>", "nl.call %rows(%edge) : !nl.chunk<!storage.edge_id>");
 
     EXPECT_FALSE(verifies(text));
-    EXPECT_NE(_diagnostic.find("expects each chunk to hold the type of the argument it is bound to"), std::string::npos) << _diagnostic;
+    EXPECT_NE(_diagnostic.find("expects different type than prior uses"), std::string::npos) << _diagnostic;
 }
 
 int main(int argc, char** argv) {

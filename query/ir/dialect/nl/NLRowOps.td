@@ -93,26 +93,40 @@ def If : NLOp<"if", [SingleBlockImplicitTerminator<"Yield">, NoRegionArguments]>
 def Subroutine : NLOp<"subroutine", [SingleBlockImplicitTerminator<"Yield">]> {
   let summary = "Hold ops that several nl.call run";
   let description = [{
-    Holds ops to run from more than one place, written once. Each nl.call naming the
-    handle runs the body once, over the chunks it binds to the body's arguments. The
-    body reads the values above it, as an nl.for body does, and hands its rows on
-    through the ops inside it: it returns nothing.
+    Holds ops to run from more than one place, written once. Each nl.call of the handle
+    runs the body once, over what it binds to the body's arguments. The body reads the
+    values above it, as an nl.for body does, and hands its rows on through the ops inside
+    it: it returns nothing.
 
       %tail = nl.subroutine (%first: !nl.chunk<!storage.node_id>, %depart: !nl.chunk<i64>) {
         ...
+      }
+
+    An argument is a chunk, or a subroutine the body calls: each call then passes the
+    subroutine to run, so one body serves callers that do different things with its rows.
+
+      %walk = nl.subroutine (%from: !nl.chunk<!storage.node_id>, %then: !nl.subroutine<!nl.chunk<!storage.node_id>>) {
+        ...
+        nl.call %then(%reached) : !nl.chunk<!storage.node_id>
       }
   }];
 
   let results = (outs NLSubroutineHandle:$handle);
   let regions = (region SizedRegion<1>:$bodyRegion);
   let hasCustomAssemblyFormat = 1;
+  let hasVerifier = 1;
 
-  // The builder takes the chunk types of the body's arguments, and creates the body with
-  // its implicit nl.yield
+  // The builder takes the types of the body's arguments, and creates the body with its
+  // implicit nl.yield. The handle's type is derived from them.
   let skipDefaultBuilders = 1;
   let builders = [
       OpBuilder<(ins "::llvm::ArrayRef<::mlir::Type>":$argumentTypes)>
   ];
+
+  let extraClassDeclaration = [{
+    // Adds an argument to the body, and to the argument types the handle's type lists
+    ::mlir::BlockArgument addArgument(::mlir::Type type);
+  }];
 }
 
 /**
@@ -121,15 +135,22 @@ def Subroutine : NLOp<"subroutine", [SingleBlockImplicitTerminator<"Yield">]> {
 def Call : NLOp<"call", []> {
   let summary = "Run a subroutine over chunks of this step";
   let description = [{
-    Runs the body of an nl.subroutine once, with its arguments bound to the given
-    chunks, which hold the rows of one step. The chunks are handed to the body, not
-    copied, and the caller reads them again once the body has run.
+    Runs the body of a subroutine once, with its arguments bound to the given values. A
+    chunk holds the rows of one step: it is handed to the body, not copied, and the
+    caller reads it again once the body has run. A subroutine is passed for the body to
+    call.
+
+    The subroutine is the handle of an nl.subroutine, or an argument of the subroutine
+    the call sits in: then it runs whichever subroutine that one was called with.
 
       nl.call %tail(%first, %depart) : !nl.chunk<!storage.node_id>, !nl.chunk<i64>
+      nl.call %walk(%first, %tail) : !nl.chunk<!storage.node_id>, !nl.subroutine<!nl.chunk<!storage.node_id>>
   }];
 
-  let arguments = (ins NLSubroutineHandle:$subroutine, Variadic<NLChunk>:$arguments);
-  let assemblyFormat = "$subroutine `(` $arguments `)` attr-dict (`:` qualified(type($arguments))^)?";
+  // The custom assembly writes the types of the bound values alone: they are the argument
+  // types the subroutine's own type lists.
+  let arguments = (ins NLSubroutineHandle:$subroutine, Variadic<AnyType>:$arguments);
+  let hasCustomAssemblyFormat = 1;
   let hasVerifier = 1;
 }
 
