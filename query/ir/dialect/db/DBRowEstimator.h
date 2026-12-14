@@ -294,6 +294,12 @@ double estimateFactorRows(Region& factor, const RowEstimator& estimator);
 // row, cut by its filters
 double estimateRowsPerKey(DependentFactor factor, const RowEstimator& estimator);
 
+// The rows of @param column where the graph's counts measure them: it comes from a scan through
+// hops, filters and dependent joins alone, each of which goes into @param knowledge. Nothing
+// where its rows are handed in from elsewhere - the argument of a body, an unwind, a walk -
+// which no count measures.
+std::optional<double> estimateCountedRows(Value column, const RowEstimator& estimator, WalkKnowledge& knowledge);
+
 // The rows the scan of a walk's first node makes, and the work the whole walk does. A walk
 // crossing the other side in after its last step, with only joins left, also states what
 // the crossing and those joins cost.
