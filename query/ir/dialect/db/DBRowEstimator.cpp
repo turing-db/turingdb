@@ -938,6 +938,53 @@ double mlir::db::estimateRowsPerKey(DependentFactor factor, const RowEstimator& 
     return countFactorRows(factor.getBody(), estimator)._rows;
 }
 
+std::optional<double> mlir::db::estimateCountedRows(Value column, const RowEstimator& estimator, WalkKnowledge& knowledge) {
+    llvm::SmallVector<Operation*, 8> chain;
+    Value current = column;
+
+    while (current) {
+        Operation* const op = current.getDefiningOp();
+        if (!op) {
+            return std::nullopt;
+        }
+
+        chain.push_back(op);
+
+        if (FilterOp filter = dyn_cast<FilterOp>(op)) {
+            current = filter.getColumnsToFilter().front();
+        } else if (isEdgeHop(op)) {
+            current = op->getOperand(0);
+        } else if (DependentJoin join = dyn_cast<DependentJoin>(op)) {
+            current = join.getKeys().front();
+        } else {
+            current = Value();
+        }
+    }
+
+    Operation* const source = chain.pop_back_val();
+    const std::optional<double> seeded = estimateSourceRows(source, estimator, knowledge);
+    if (!seeded) {
+        return std::nullopt;
+    }
+
+    const auto columnItself = [](Value side) {
+        return side;
+    };
+
+    double rows = *seeded;
+    for (Operation* const op : llvm::reverse(chain)) {
+        if (FilterOp filter = dyn_cast<FilterOp>(op)) {
+            rows *= estimator.getSelectivity(filter.getMask(), columnItself, knowledge);
+        } else if (const std::optional<double> multiplier = estimateRowMultiplier(op, estimator, knowledge)) {
+            rows *= *multiplier;
+        }
+
+        knowledge.handOn(op);
+    }
+
+    return rows;
+}
+
 void mlir::db::estimateWalk(const SeedPattern& pattern,
                             Value start,
                             ArrayAttr startLabels,

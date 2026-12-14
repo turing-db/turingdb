@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 
@@ -806,9 +807,19 @@ bool expandsRows(Operation* op) {
     return isEdgeHop(op) || isa<ExplorePaths>(op);
 }
 
-// What a factor saves per key, on RowCostOpInterface's scale: the work its body does, less the
-// gathers that hand its rows back. An expansion's work is making rows, which a gather of them
-// does as well, so an expansion counts for the rows it makes and nothing more.
+// The rows reaching the start of a chain, where the graph's counts measure them, and the rows
+// the start makes of one: the same for every cut of the chain
+struct ReachingRows {
+    WalkKnowledge _knowledge;
+    double _rows {0};
+    double _startRows {1};
+    bool _areCounted {false};
+};
+
+// What a factor gains per row reaching its join, on RowCostOpInterface's scale. A row whose key
+// an earlier row held saves the work of the body, less the gathers that hand its rows back,
+// and every row pays a lookup. An expansion's work is making rows, which a gather of them does
+// as well, so an expansion counts for the rows it makes and nothing more.
 class FactorCosts {
 public:
     explicit FactorCosts(const DBPassContext* context)
@@ -817,6 +828,55 @@ public:
     {
     }
 
+    void countReachingRows(const FactorMatch& match, ReachingRows& reaching) {
+        const RowEstimator* const estimator = getEstimator();
+
+        std::optional<double> counted;
+        if (estimator) {
+            counted = estimateCountedRows(match._keys.front(), *estimator, reaching._knowledge);
+        }
+
+        reaching._areCounted = counted.has_value();
+        reaching._rows = counted.value_or(0);
+        reaching._startRows = getMultiplier(match._start, reaching._knowledge);
+    }
+
+    // The share of the rows whose key an earlier row held. Where the graph counts the rows, no
+    // more keys are distinct than the nodes carrying the labels of each key column. Where it
+    // cannot, every row is taken to repeat its key: the join measures the repeats while it runs.
+    double getRepeatedShare(llvm::ArrayRef<Value> keys, const ReachingRows& reaching) {
+        if (!reaching._areCounted) {
+            return 1;
+        } else if (reaching._rows <= 0) {
+            return 0;
+        }
+
+        double distinctKeys = 1;
+        for (const Value key : keys) {
+            distinctKeys *= getDistinctValuesBound(key, reaching);
+        }
+
+        return std::max(0.0, 1.0 - distinctKeys / reaching._rows);
+    }
+
+    double getGain(const FactorMatch& match, const ReachingRows& reaching) {
+        const double savings = getSavings(match);
+        if (savings <= 0) {
+            return savings;
+        }
+
+        // A row no count measures is taken to find an edge of the start, as it is to repeat its key
+        const double startRows = reaching._areCounted ? reaching._startRows : std::max(1.0, reaching._startRows);
+        return getRepeatedShare(match._keys, reaching) * startRows * savings - _costModel._keyLookupRowCost;
+    }
+
+private:
+    const DBPassContext* _context {nullptr};
+    const CostModelSettings _costModel;
+    std::unique_ptr<RowEstimator> _estimator;
+
+    // What the body saves for each row its start makes: its work, less the gathers of the
+    // rows it yields
     double getSavings(const FactorMatch& match) {
         WalkKnowledge knowledge;
         double rows = 1;
@@ -852,10 +912,15 @@ public:
         return work - gathers;
     }
 
-private:
-    const DBPassContext* _context {nullptr};
-    const CostModelSettings _costModel;
-    std::unique_ptr<RowEstimator> _estimator;
+    // The most distinct values @param key holds over the rows: one per node carrying the labels
+    // known of a node column, and one per row of any other column
+    double getDistinctValuesBound(Value key, const ReachingRows& reaching) {
+        if (!isNodeColumn(key)) {
+            return reaching._rows;
+        }
+
+        return std::min(reaching._rows, getEstimator()->getLabelledNodes(reaching._knowledge._labels.lookup(key)));
+    }
 
     // An estimator sums the graph's counts when it is built, which costs more than matching
     // a chain: it is built for the first chain that matches
@@ -926,7 +991,7 @@ bool matchChainFrom(Operation* start, Operation* stopBefore, FactorMatch& match)
     }
 }
 
-// The factor from @param start that saves the most, if any saves: the chain cut before one of
+// The factor from @param start that gains the most, if any gains: the chain cut before one of
 // its expansions, or whole. An expansion at its end only adds rows to gather back.
 bool matchFactor(Operation* start, FactorCosts& costs, FactorMatch& match) {
     if (!startsAFactor(start) || start->getParentOfType<DependentFactor>() || !holdsFactors(start->getBlock())) {
@@ -934,7 +999,14 @@ bool matchFactor(Operation* start, FactorCosts& costs, FactorMatch& match) {
     }
 
     FactorMatch whole;
-    if (!matchChainFrom(start, nullptr, whole)) {
+    if (!matchChainFrom(start, nullptr, whole) || whole._insideOps.size() < 2) {
+        return false;
+    }
+
+    // The source of the start is a key of every cut: where its rows cannot repeat it, none gains
+    ReachingRows reaching;
+    costs.countReachingRows(whole, reaching);
+    if (costs.getRepeatedShare(whole._keys.front(), reaching) <= 0) {
         return false;
     }
 
@@ -946,7 +1018,7 @@ bool matchFactor(Operation* start, FactorCosts& costs, FactorMatch& match) {
     }
     ends.push_back(nullptr);
 
-    double bestSavings = 0;
+    double bestGain = 0;
     bool found = false;
     for (Operation* const end : ends) {
         FactorMatch candidate;
@@ -960,9 +1032,9 @@ bool matchFactor(Operation* start, FactorCosts& costs, FactorMatch& match) {
             continue;
         }
 
-        const double savings = costs.getSavings(candidate);
-        if (savings > bestSavings) {
-            bestSavings = savings;
+        const double gain = costs.getGain(candidate, reaching);
+        if (gain > bestGain) {
+            bestGain = gain;
             match = candidate;
             found = true;
         }
@@ -1008,9 +1080,11 @@ struct FormDependentFactors : public impl::FormDependentFactorsBase<FormDependen
             // A start the chain of an earlier start takes in is formed with it. The others form
             // last first, so that each reads the chain an earlier factor has not yet cut.
             llvm::DenseSet<Operation*> takenIn;
+            llvm::DenseSet<Operation*> unmatched;
             for (Operation* const start : candidates) {
                 FactorMatch match;
                 if (!matchFactor(start, costs, match)) {
+                    unmatched.insert(start);
                     continue;
                 }
 
@@ -1020,7 +1094,8 @@ struct FormDependentFactors : public impl::FormDependentFactorsBase<FormDependen
             }
 
             for (Operation* const start : llvm::reverse(candidates)) {
-                if (erased.contains(start) || takenIn.contains(start)) {
+                const bool staysUnmatched = !rewritten && unmatched.contains(start);
+                if (staysUnmatched || erased.contains(start) || takenIn.contains(start)) {
                     continue;
                 }
 
