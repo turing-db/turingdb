@@ -826,16 +826,23 @@ public:
     NLSubroutineData* const* addSubroutineArgument();
     void bindSubroutineArgument(size_t index, NLSubroutineData* subroutine) { _subroutineArguments[index] = subroutine; }
 
+    // The states its limit counter arguments are, each standing for a caller's counter
+    // during a call
+    void addLimitArgument(NLLimitState* argument) { _limitArguments.push_back(argument); }
+    const std::vector<NLLimitState*>& getLimitArguments() const { return _limitArguments; }
+
 private:
     NLStmtContainer _stmts;
     std::vector<Column*> _arguments;
     std::deque<NLSubroutineData*> _subroutineArguments;
+    std::vector<NLLimitState*> _limitArguments;
     NLSubroutineData* _self {this};
 };
 
 // nl.call data: where to read the subroutine it runs, and what it binds each argument to. A
 // chunk argument takes the rows of its chunk by a swap, undone once the body has run. A chunk
 // bound to an earlier argument too is copied from that argument, which holds its rows by then.
+// A limit counter argument stands for the counter passed, until the body has run.
 class NLCallData : public NLFunctionData {
 public:
     struct ChunkBinding {
@@ -850,6 +857,11 @@ public:
         NLSubroutineData* const* _subroutine {nullptr};
     };
 
+    struct LimitBinding {
+        size_t _argument {0};
+        NLLimitState* _counter {nullptr};
+    };
+
     explicit NLCallData(NLSubroutineData* const* subroutine);
     ~NLCallData() override;
 
@@ -861,10 +873,14 @@ public:
     void addSubroutineBinding(const SubroutineBinding& binding) { _subroutineBindings.push_back(binding); }
     const std::vector<SubroutineBinding>& getSubroutineBindings() const { return _subroutineBindings; }
 
+    void addLimitBinding(const LimitBinding& binding) { _limitBindings.push_back(binding); }
+    const std::vector<LimitBinding>& getLimitBindings() const { return _limitBindings; }
+
 private:
     NLSubroutineData* const* _subroutine {nullptr};
     std::vector<ChunkBinding> _chunkBindings;
     std::vector<SubroutineBinding> _subroutineBindings;
+    std::vector<LimitBinding> _limitBindings;
 };
 
 // nl.lazy_fill data: the slot, the chunk whose rows say whether a row reaches the op, the

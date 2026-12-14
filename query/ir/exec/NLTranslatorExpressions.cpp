@@ -363,6 +363,10 @@ void NLTranslator::translateSubroutine(nl::Subroutine subroutine) {
         const mlir::Type argumentType = argument.getType();
         if (mlir::isa<nl::SubroutineType>(argumentType)) {
             _subroutines[argument] = data->addSubroutineArgument();
+        } else if (mlir::isa<nl::LimitStateType>(argumentType)) {
+            NLLimitState* state = _program->allocLimitState();
+            _limitStates[argument] = state;
+            data->addLimitArgument(state);
         } else {
             Column* column = allocColumnForChunkType(argumentType);
             _valueSlots[argument] = column;
@@ -392,12 +396,18 @@ void NLTranslator::translateCall(nl::Call call, NLStmtContainer* body) {
 
     size_t chunkArgument = 0;
     size_t subroutineArgument = 0;
+    size_t limitArgument = 0;
     llvm::SmallDenseMap<Column*, size_t, 8> boundArguments;
 
     for (const mlir::Value value : call.getArguments()) {
-        if (mlir::isa<nl::SubroutineType>(value.getType())) {
+        const mlir::Type valueType = value.getType();
+        if (mlir::isa<nl::SubroutineType>(valueType)) {
             data->addSubroutineBinding(NLCallData::SubroutineBinding {subroutineArgument, subroutineCellOf(value)});
             subroutineArgument++;
+            continue;
+        } else if (mlir::isa<nl::LimitStateType>(valueType)) {
+            data->addLimitBinding(NLCallData::LimitBinding {limitArgument, limitStateFor(value)});
+            limitArgument++;
             continue;
         }
 
