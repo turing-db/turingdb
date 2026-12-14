@@ -279,6 +279,7 @@ void DBLowering::eraseOps(const llvm::SetVector<mlir::Operation*>& operations) {
     forgetValuesDefinedWithin(operations, _edgeTypeSets);
     forgetValuesDefinedWithin(operations, _dependentBuffers);
     forgetValuesDefinedWithin(operations, _dependentBodies);
+    forgetValuesDefinedWithin(operations, _dependentChains);
 
     while (_lastHoisted && operations.contains(_lastHoisted)) {
         _lastHoisted = _lastHoisted->getPrevNode();

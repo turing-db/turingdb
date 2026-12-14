@@ -78,8 +78,21 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
     nl::If paths = _builder.create<nl::If>(loc, kept.getKept(), true);
 
     nl::Call keptCall = lowerKeptPath(join, paths.getThenBlock(), state, enter.getSlots(), probeChunks, resultTypes, tail);
-    nl::Call chainCall = lowerChainPath(join, paths.getElseBlock(), probeChunks, tail);
+
+    // The tail runs inside the chain's loop, so a join of this factor in the tail would call
+    // the chain while it runs: the tail is lowered with the factor's chain marked as running
+    const bool callsTheSharedChain = canCallTheSharedChain(join);
+    nl::Call chainCall = lowerChainPath(join, paths.getElseBlock(), probeChunks, tail, callsTheSharedChain);
+
+    if (callsTheSharedChain) {
+        _runningChains.push_back(factor.getOperation());
+    }
+
     lowerTail(join, tail, keptCall, chainCall);
+
+    if (callsTheSharedChain) {
+        _runningChains.pop_back();
+    }
 
     if (startsAStream) {
         _dependentStream = outerStream;
@@ -130,10 +143,25 @@ nl::Call DBLowering::lowerKeptPath(mlir::db::DependentJoin join,
     return call;
 }
 
+bool DBLowering::canCallTheSharedChain(mlir::db::DependentJoin join) const {
+    mlir::Operation* const factorOp = join.getFactorOp().getOperation();
+
+    // A LIMIT sizes the steps of the loops it bounds and ends them, which it does through its
+    // counter: a chain it bounds is lowered where the counter is
+    const bool isBoundedByALimit = _loopLimits.lookup(join.getOperation()) != nullptr;
+
+    // A subroutine holds one set of columns and loops, so it cannot be called while it runs.
+    // Inside a factor's body or chain, who is running is not known: they have several callers.
+    const bool mayCallItWhileItRuns = _sharedFactorDepth > 0 || llvm::is_contained(_runningChains, factorOp);
+
+    return !isBoundedByALimit && !mayCallItWhileItRuns;
+}
+
 nl::Call DBLowering::lowerChainPath(mlir::db::DependentJoin join,
                                     mlir::Block* path,
                                     llvm::ArrayRef<mlir::Value> probeChunks,
-                                    nl::Subroutine tail) {
+                                    nl::Subroutine tail,
+                                    bool callsTheSharedChain) {
     mlir::Block* const previousRoot = _rootBlock;
     mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
     const mlir::Value previousInnermostCardinality = _innermostCardinality;
@@ -141,7 +169,106 @@ nl::Call DBLowering::lowerChainPath(mlir::db::DependentJoin join,
     _innermostLoopBody = nullptr;
     _innermostCardinality = probeChunks.front();
 
-    lowerChain(join, probeChunks);
+    nl::Call call;
+    if (callsTheSharedChain) {
+        call = callDependentChain(join, path, probeChunks, tail);
+    } else {
+        lowerChain(join, probeChunks);
+        call = callTail(join, tail);
+    }
+
+    _rootBlock = previousRoot;
+    _innermostLoopBody = previousInnermostLoopBody;
+    _innermostCardinality = previousInnermostCardinality;
+
+    return call;
+}
+
+nl::Call DBLowering::callDependentChain(mlir::db::DependentJoin join,
+                                        mlir::Block* path,
+                                        llvm::ArrayRef<mlir::Value> probeChunks,
+                                        nl::Subroutine tail) {
+    const mlir::Location loc = _builder.getUnknownLoc();
+    const size_t keyCount = join.getKeys().size();
+    const llvm::ArrayRef<mlir::Value> keyChunks = probeChunks.take_front(keyCount);
+    const llvm::ArrayRef<mlir::Value> carriedChunks = probeChunks.drop_front(keyCount);
+
+    nl::Subroutine chain = dependentChainOf(join.getFactorOp(), keyChunks, path);
+    mlir::Block* const chainBlock = chain.getBody();
+    const mlir::Type rowsType = chainBlock->getArgument(static_cast<unsigned>(keyCount + 1)).getType();
+
+    setInsertionInto(path);
+    nl::RowTags tags = _builder.create<nl::RowTags>(loc, keyChunks.front());
+    nl::Subroutine rows = _builder.create<nl::Subroutine>(loc, mlir::cast<nl::SubroutineType>(rowsType).getArgumentTypes());
+
+    nl::Call tailCall = lowerChainRows(join, rows, keyChunks, carriedChunks, tail);
+
+    llvm::SmallVector<mlir::Value, 8> arguments;
+    for (const auto [keyChunk, argument] : llvm::zip(keyChunks, chainBlock->getArguments())) {
+        arguments.push_back(branchChunkAs(keyChunk, argument.getType()));
+    }
+    arguments.push_back(tags.getTag());
+    arguments.push_back(rows.getHandle());
+
+    setInsertionInto(path);
+    _builder.create<nl::Call>(loc, chain.getHandle(), arguments);
+
+    return tailCall;
+}
+
+nl::Call DBLowering::lowerChainRows(mlir::db::DependentJoin join,
+                                    nl::Subroutine rows,
+                                    llvm::ArrayRef<mlir::Value> keyChunks,
+                                    llvm::ArrayRef<mlir::Value> carriedChunks,
+                                    nl::Subroutine tail) {
+    mlir::Block* const rowsBlock = rows.getBody();
+    const size_t keyCount = keyChunks.size();
+    const size_t factorCount = join.getFactorResults().size();
+    const mlir::Value tag = rowsBlock->getArgument(static_cast<unsigned>(keyCount + factorCount));
+
+    mlir::Block* const previousRoot = _rootBlock;
+    mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
+    const mlir::Value previousInnermostCardinality = _innermostCardinality;
+    _rootBlock = rowsBlock;
+    _innermostLoopBody = rowsBlock;
+    _innermostCardinality = rowsBlock->getArgument(0);
+
+    for (const auto [index, result] : llvm::enumerate(join.getKeyResults())) {
+        _valueMap[result] = rowsBlock->getArgument(static_cast<unsigned>(index));
+    }
+    for (const auto [index, result] : llvm::enumerate(join.getFactorResults())) {
+        _valueMap[result] = rowsBlock->getArgument(static_cast<unsigned>(keyCount + index));
+    }
+
+    // The chain was handed the key chunks, and hands the key back: a carried column that is
+    // a key is read from there
+    llvm::SmallVector<mlir::Value, 8> fetchedChunks;
+    llvm::SmallVector<mlir::Type, 8> fetchedTypes;
+    for (const mlir::Value chunk : carriedChunks) {
+        if (!llvm::is_contained(keyChunks, chunk)) {
+            fetchedChunks.push_back(chunk);
+            fetchedTypes.push_back(chunk.getType());
+        }
+    }
+
+    mlir::ValueRange fetched;
+    if (!fetchedChunks.empty()) {
+        setInsertionInto(rowsBlock);
+        nl::Gather gather = _builder.create<nl::Gather>(_builder.getUnknownLoc(), fetchedTypes, tag, fetchedChunks);
+        fetched = gather.getResults();
+    }
+
+    size_t fetchedIndex = 0;
+    for (const auto [result, chunk] : llvm::zip_equal(join.getCarriedResults(), carriedChunks)) {
+        const auto* const key = llvm::find(keyChunks, chunk);
+        if (key != keyChunks.end()) {
+            _valueMap[result] = rowsBlock->getArgument(static_cast<unsigned>(key - keyChunks.begin()));
+        } else {
+            _valueMap[result] = fetched[fetchedIndex];
+            fetchedIndex++;
+        }
+    }
+
     nl::Call call = callTail(join, tail);
 
     _rootBlock = previousRoot;
@@ -149,6 +276,83 @@ nl::Call DBLowering::lowerChainPath(mlir::db::DependentJoin join,
     _innermostCardinality = previousInnermostCardinality;
 
     return call;
+}
+
+nl::Subroutine DBLowering::dependentChainOf(mlir::db::DependentFactor factor,
+                                            llvm::ArrayRef<mlir::Value> keyChunks,
+                                            mlir::Block* callBlock) {
+    mlir::Operation* const factorOp = factor.getOperation();
+    if (const mlir::Value handle = _dependentChains.lookup(factorOp)) {
+        return mlir::cast<nl::Subroutine>(handle.getDefiningOp());
+    }
+
+    const mlir::OpBuilder::InsertionGuard guard(_builder);
+
+    mlir::Operation* const holder = _entryBlock->findAncestorOpInBlock(*callBlock->getParentOp());
+    bioassert(holder, "A dependent join is lowered inside the function's block");
+    _builder.setInsertionPoint(holder);
+
+    mlir::MLIRContext* const context = _builder.getContext();
+    const mlir::Location loc = _builder.getUnknownLoc();
+    const mlir::Type tagElement = mlir::IntegerType::get(context, 64, mlir::IntegerType::Unsigned);
+
+    llvm::SmallVector<mlir::Type, 8> argumentTypes;
+    for (const mlir::Value keyChunk : keyChunks) {
+        argumentTypes.push_back(keyChunk.getType());
+    }
+    argumentTypes.push_back(nl::ChunkType::get(context, tagElement));
+
+    nl::Subroutine chain = _builder.create<nl::Subroutine>(loc, argumentTypes);
+    _dependentChains[factorOp] = chain.getHandle();
+    mlir::Block* const chainBlock = chain.getBody();
+
+    // The body carries the tag of its rows in place of any join's columns, so one chain serves
+    // every join of the factor: each fetches its own columns by the tag
+    const std::array<mlir::Type, 1> tagColumn {mlir::db::ColumnType::get(context, tagElement)};
+    mlir::db::DependentFactor tagged = mlir::db::carryThroughFactor(factor, tagColumn, factorOp);
+    mlir::Block& body = tagged.getBody().front();
+
+    mlir::Block* const previousRoot = _rootBlock;
+    mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
+    const mlir::Value previousInnermostCardinality = _innermostCardinality;
+    _rootBlock = chainBlock;
+    _innermostLoopBody = nullptr;
+    _innermostCardinality = chainBlock->getArgument(0);
+
+    for (const auto [argument, chunk] : llvm::zip_equal(body.getArguments(), chainBlock->getArguments())) {
+        _valueMap[argument] = chunk;
+    }
+
+    _sharedFactorDepth++;
+    for (mlir::Operation& operation : body.without_terminator()) {
+        lowerOperation(operation);
+    }
+    _sharedFactorDepth--;
+
+    llvm::SmallVector<mlir::Value, 16> yieldedChunks;
+    llvm::SmallVector<mlir::Type, 16> yieldedTypes;
+    for (const mlir::Value column : tagged.getBodyYield().getColumns()) {
+        yieldedChunks.push_back(mapValue(column));
+    }
+
+    rowAlignFactorChunks(yieldedChunks);
+
+    for (const mlir::Value chunk : yieldedChunks) {
+        yieldedTypes.push_back(chunk.getType());
+    }
+
+    const mlir::BlockArgument rows = chain.addArgument(nl::SubroutineType::get(context, yieldedTypes));
+
+    setInsertionInto(deepestOwnerBlock(yieldedChunks, chainBlock));
+    _builder.create<nl::Call>(loc, rows, yieldedChunks);
+
+    _rootBlock = previousRoot;
+    _innermostLoopBody = previousInnermostLoopBody;
+    _innermostCardinality = previousInnermostCardinality;
+
+    eraseOp(tagged.getOperation());
+
+    return chain;
 }
 
 void DBLowering::collectTailColumns(mlir::db::DependentJoin join, llvm::SmallVectorImpl<mlir::Value>& columns) {
@@ -351,7 +555,11 @@ nl::Subroutine DBLowering::dependentBodyOf(mlir::db::DependentFactor factor,
 
     mlir::Block* const bodyBlock = body.getBody();
     llvm::SmallVector<mlir::Type, 8> addedTypes;
+
+    _sharedFactorDepth++;
     lowerDependentFactorBody(factor, mlir::ValueRange(bodyBlock->getArguments()), bodyBlock, state, addedTypes);
+    _sharedFactorDepth--;
+
     _dependentFactorTypes[factorOp] = addedTypes;
 
     return body;

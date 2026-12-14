@@ -368,16 +368,24 @@ Value mlir::db::carryThrough(Operation* op, Value column, mlir::RewriterBase& re
 }
 
 DependentFactor mlir::db::carryThroughFactor(DependentJoin join) {
-    IRRewriter rewriter(join.getContext());
-    rewriter.setInsertionPoint(join);
+    llvm::SmallVector<Type, 8> columnTypes;
+    for (const Value column : join.getColumnsToCarry()) {
+        columnTypes.push_back(column.getType());
+    }
 
-    DependentFactor factor = join.getFactorOp();
+    return carryThroughFactor(join.getFactorOp(), columnTypes, join.getOperation());
+}
+
+DependentFactor mlir::db::carryThroughFactor(DependentFactor factor, llvm::ArrayRef<Type> columnTypes, Operation* successor) {
+    IRRewriter rewriter(factor.getContext());
+    rewriter.setInsertionPoint(successor);
+
     DependentFactor chain = cast<DependentFactor>(rewriter.clone(*factor.getOperation()));
     Block* body = &chain.getBody().front();
 
     llvm::SmallVector<Value, 8> carried;
-    for (const Value column : join.getColumnsToCarry()) {
-        carried.push_back(body->addArgument(column.getType(), column.getLoc()));
+    for (const Type columnType : columnTypes) {
+        carried.push_back(body->addArgument(columnType, factor.getLoc()));
     }
 
     llvm::SmallVector<Operation*, 16> rowOps;
