@@ -1,6 +1,9 @@
 # !storage.record: its fields sorted and distinct, its lookups and its round trips.
 add_ir_tests(test_query_ir_record_type RecordTypeTest.cpp)
 
+# !storage.record_ref: the handle of a row of a record table, and the record type it names.
+add_ir_tests(test_query_ir_record_ref_type RecordRefTypeTest.cpp)
+
 # The distinct-key rule nl.make_map shares with db.make_map.
 add_ir_tests(test_query_ir_nl_make_map_keys NLMakeMapKeysTest.cpp)
 
