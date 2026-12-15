@@ -237,24 +237,33 @@ TEST_F(JourneyPrunedLegsTest, holdsTheBoardingWindowOfALegAsTheConditionOfItsJoi
     ParameterMap parameters;
     setParameters(470, 500, parameters);
 
-    std::string query = "EXPLAIN (db) ";
-    writePrunedLegs(query, 4);
+    const auto countIn = [this, &parameters](std::string_view stage, std::string_view text) {
+        std::string query = "EXPLAIN ";
+        query += stage;
+        query += " ";
+        writePrunedLegs(query, 4);
 
-    Rows rows;
-    run(query, &parameters, rows);
+        Rows rows;
+        run(query, &parameters, rows);
 
-    std::string plan;
-    for (const std::vector<std::string>& row : rows) {
-        for (const std::string& cell : row) {
-            plan += cell;
-            plan += "\n";
+        std::string plan;
+        for (const std::vector<std::string>& row : rows) {
+            for (const std::string& cell : row) {
+                plan += cell;
+                plan += "\n";
+            }
         }
-    }
 
-    size_t conditionCount = 0;
-    for (size_t position = plan.find(") where({"); position != std::string::npos; position = plan.find(") where({", position + 1)) {
-        conditionCount++;
-    }
+        size_t count = 0;
+        for (size_t position = plan.find(text); position != std::string::npos; position = plan.find(text, position + 1)) {
+            count++;
+        }
+        return count;
+    };
 
-    EXPECT_EQ(conditionCount, 3u) << plan;
+    EXPECT_EQ(countIn("(db)", ") where({"), 3u);
+
+    // The window compares integers of the departures with the row's own, so each probe tests it
+    // before it writes a pair
+    EXPECT_EQ(countIn("(nl)", ") where("), 3u);
 }

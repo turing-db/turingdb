@@ -152,6 +152,7 @@ private:
         // for the other kinds. It pairs _probeColumns too.
         mlir::Value _dependentState;
         mlir::Value _dependentSlots;
+        mlir::Operation* _dependentProbe {nullptr};
 
         // The label names a ScanNodesByLabel, ScanNodesByPropertyValue or by-label edge
         // iterator filters by, or the end labels an ExplorePaths iterator keeps to; empty
@@ -709,6 +710,10 @@ private:
                                      mlir::Block& loopBody,
                                      NLLimitState* limit,
                                      NLStmtContainer* body);
+
+    // Fills @param condition with the program the condition region of @param probe holds:
+    // its arguments read become condition columns of @param table or values read per row
+    void translateProbeCondition(mlir::nl::DependentProbe probe, NLDependentBuffer* table, NLDependentCondition* condition);
 
     // The table a dependent join handle names; throws when no nl.dependent_buffer made it
     NLDependentBuffer* dependentBufferFor(mlir::Value handle) const;

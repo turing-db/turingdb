@@ -640,6 +640,13 @@ NLDependentProbeLoopData::NLDependentProbeLoopData(NLDependentBuffer* buffer, co
 NLDependentProbeLoopData::~NLDependentProbeLoopData() {
 }
 
+NLDependentCondition* NLDependentProbeLoopData::makeCondition() {
+    _condition = std::make_unique<NLDependentCondition>(_buffer);
+    _writer.setCondition(_condition.get());
+
+    return _condition.get();
+}
+
 void NLHashJoinState::reset() {
     for (Column* buffer : _buffers) {
         buffer->clear();

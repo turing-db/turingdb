@@ -162,12 +162,13 @@ def Call : NLOp<"call", []> {
   let hasVerifier = 1;
 }
 
-def Yield : NLOp<"yield", [Pure, Terminator, ParentOneOf<["For", "If", "Subroutine", "ExplorePaths"]>]> {
-  let summary = "End one step of an nl.for loop, a region of an nl.if or a run of an nl.subroutine, or yield the mask of an explore_paths hop";
+def Yield : NLOp<"yield", [Pure, Terminator, ParentOneOf<["For", "If", "Subroutine", "ExplorePaths", "DependentProbe"]>]> {
+  let summary = "End one step of an nl.for loop, a region of an nl.if or a run of an nl.subroutine, or yield the mask of an explore_paths hop or the answer of a dependent probe's condition";
   let description = [{
     The implicit terminator of an nl.for body, an nl.if region or an nl.subroutine body
     carries nothing. The terminator of an nl.explore_paths hop region yields the one
-    boolean mask chunk that says which candidates of a hop pass its predicate.
+    boolean mask chunk that says which candidates of a hop pass its predicate, and that of
+    an nl.dependent_probe condition the one chunk that says which pairs it holds for.
   }];
 
   let arguments = (ins Variadic<NLChunk>:$columns);

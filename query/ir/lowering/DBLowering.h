@@ -320,6 +320,10 @@ private:
     llvm::SmallVector<mlir::Operation*, 4> _runningChains;
     size_t _sharedFactorDepth {0};
 
+    // The joins being lowered whose probe tests their condition: their chain path tests it too
+    // before it hands its rows to the tail, which then tests nothing
+    llvm::DenseSet<mlir::Operation*> _joinsTestedByTheirProbe;
+
     // The counter argument of the chain being lowered, whether a loop of that chain needs
     // whole steps of it, and the factors whose chain does: each caller's counter then keeps
     // whole steps
@@ -677,6 +681,13 @@ private:
     // The columns of a row @param join pairs with its factor's rows: its carry set, then the
     // condition columns that are neither a key nor carried
     void collectPairedColumns(mlir::db::DependentJoin join, llvm::SmallVectorImpl<mlir::Value>& columns);
+
+    // The chunks the path being lowered holds the condition columns of @param join in, among
+    // @param keyChunks and @param pairedChunks
+    void collectConditionChunks(mlir::db::DependentJoin join,
+                                llvm::ArrayRef<mlir::Value> keyChunks,
+                                llvm::ArrayRef<mlir::Value> pairedChunks,
+                                llvm::SmallVectorImpl<mlir::Value>& chunks);
 
     // Maps the arguments of the condition of @param join to the chunks the path being lowered
     // holds its pairs in: the factor's columns, and of @param keyChunks and @param

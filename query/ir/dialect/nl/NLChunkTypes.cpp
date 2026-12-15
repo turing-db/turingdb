@@ -33,6 +33,20 @@ Type mlir::nl::valueElementOf(Type chunkType) {
     return nullable ? nullable.getValueType() : element;
 }
 
+bool mlir::nl::holdsIntegers(Type chunkType) {
+    return valueElementOf(chunkType).isSignlessInteger(64);
+}
+
+bool mlir::nl::holdsBooleans(Type chunkType) {
+    const Type element = valueElementOf(chunkType);
+
+    return llvm::isa<storage::BoolType>(element) || element.isInteger(1);
+}
+
+bool mlir::nl::holdsCells(Type chunkType) {
+    return llvm::isa<storage::AnyType>(llvm::cast<ChunkType>(chunkType).getElementType());
+}
+
 Type mlir::nl::getEdgeIDChunkType(MLIRContext* context) {
     return ChunkType::get(context, storage::EdgeIDType::get(context));
 }

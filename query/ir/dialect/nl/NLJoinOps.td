@@ -297,7 +297,7 @@ def DependentKept : NLOp<"dependent_kept", []> {
 */
 // Pure: given a filled table it pairs the same rows with the same chunk, and it writes only
 // its own result chunks.
-def DependentProbe : NLOp<"dependent_probe", [Pure]> {
+def DependentProbe : NLOp<"dependent_probe", [Pure, AttrSizedOperandSegments]> {
   let summary = "Create an iterator over each row paired with the rows of its slot";
   let description = [{
     Stands where nl.hash_join_probe stands: for each row of the chunk, in order, it pairs
@@ -312,19 +312,48 @@ def DependentProbe : NLOp<"dependent_probe", [Pure]> {
          -> !nl.iter<!nl.chunk<!storage.node_id>, !nl.chunk<i64>, !nl.chunk<!storage.node_id>>
 
     A `limit` on the enclosing nl.for bounds the pairing as it bounds a hash join's.
+
+    A probe may test a condition, and then pairs a row only with the rows the condition
+    holds for. It tests a pair before it writes it, so a pair it drops costs no copy:
+
+      %joined = nl.dependent_probe %boards, %slot, (%station) where (%after) {
+      ^bb0(%first: !nl.chunk<!storage.node_id>, %depart: !nl.chunk<!storage.nullable<i64>>, %afterIn: !nl.chunk<!storage.any>):
+        %late = nl.gte %depart, %afterIn : ...
+        nl.yield %late : !nl.chunk<!storage.nullable<i1>>
+      } : (!nl.chunk<!storage.node_id>), (!nl.chunk<!storage.any>) -> !nl.iter<...>
+
+    The condition takes the table's columns, then `condition_columns`, columns of the rows
+    read once per row. It is a program over those: a comparison reads an integer column of
+    the table beside another, or beside an integer or a tagged cell of the row, and
+    nl.and, nl.or, nl.not and nl.case join the answers of comparisons and the booleans
+    among its arguments. It yields the answer a pair is kept for when true.
   }];
 
   let arguments = (ins NLDependentStateHandle:$state,
                        NLUInt64Chunk:$slots,
-                       Variadic<NLChunk>:$columns);
+                       Variadic<NLChunk>:$columns,
+                       Variadic<NLChunk>:$condition_columns);
   let results   = (outs NLIterator:$result);
 
+  // No block, or one taking the table's columns and the condition columns and ending in an
+  // nl.yield of the answer
+  let regions = (region MaxSizedRegion<1>:$condition);
+
   let assemblyFormat = [{
-    $state `,` $slots `,` `(` $columns `)` attr-dict `:`
-    `(` qualified(type($columns)) `)` `->` qualified(type($result))
+    $state `,` $slots `,` `(` $columns `)` (`where` `(` $condition_columns `)` $condition^)? attr-dict `:`
+    `(` qualified(type($columns)) `)` (`,` `(` qualified(type($condition_columns))^ `)`)?
+    `->` qualified(type($result))
   }];
 
   let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    // Whether @param value, read in the condition, is an argument holding a column of the
+    // table rather than one of the row
+    bool isTableColumn(::mlir::Value value);
+
+    ::mlir::LogicalResult verifyCondition();
+  }];
 }
 
 #endif // TURINGDB_NL_JOIN_OPS
