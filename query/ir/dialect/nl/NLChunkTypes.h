@@ -26,9 +26,18 @@ bool holdsRecordHandles(Type chunkType);
 // is built into maps where it is read as a value
 bool namesRecordsByHandle(Type chunkType);
 
+// Whether a chunk holds list handles, nullable or not, and whether it holds them or lists of
+// them at any depth: what is laid out where it is read as a value
+bool holdsListHandles(Type chunkType);
+bool namesListsByHandle(Type chunkType);
+
+// @param element with a list handle, nullable or not, replaced by the list it names
+Type laidOutHandleElement(Type element);
+
 // The chunk of the record a make_map or a keep_records of @param keys over @param values
-// names, each key under the element type of its chunk, or the chunk of its handles. A key
-// written twice names its first chunk, which leaves the op's verifier to turn the keys away.
+// names, each key under the element type of its chunk, or the chunk of its handles. A map
+// holds a list a handle names laid out. A key written twice names its first chunk, which
+// leaves the op's verifier to turn the keys away.
 Type recordChunkType(MLIRContext* context, ArrayAttr keys, ValueRange values, bool byHandle);
 
 // What a chunk holds, nullable or not, among the kinds the condition of an nl.dependent_probe
@@ -44,6 +53,12 @@ bool holdsCells(Type chunkType);
 Type getEdgeIteratorType(MLIRContext* context, TypeRange carriedChunkTypes);
 
 LogicalResult verifyReadAsCells(Operation* op, TypeRange chunkTypes);
+
+// verifyReadAsCells for an op that lays out the list a handle names as it reads it
+LogicalResult verifyReadAsCellsOrListHandles(Operation* op, TypeRange chunkTypes);
+
+// Rejects a chunk of list handles, or of lists of them, among the chunks an op reads values of
+LogicalResult verifyReadsNoListHandle(Operation* op, TypeRange chunkTypes);
 
 LogicalResult verifyCellWrites(Operation* op, Type writtenChunkType, TypeRange chunkTypes);
 

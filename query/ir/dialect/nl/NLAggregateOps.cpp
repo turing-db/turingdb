@@ -5,6 +5,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "NLChunkTypes.h"
 #include "StorageEnums.h"
 
 using namespace mlir;
@@ -218,7 +219,7 @@ LogicalResult GroupAggregateUpdate::verify() {
         return emitOpError("requires at least one column to collect");
     }
 
-    return success();
+    return verifyReadsNoListHandle(getOperation(), getColumns().getTypes());
 }
 
 // The columns split into the buffer's grouping keys, the collected values and one input
@@ -248,6 +249,10 @@ LogicalResult CollectUpdate::verify() {
                                        << aggregateCount
                                        << " aggregate columns, but has "
                                        << columnCount;
+    }
+
+    if (failed(verifyReadsNoListHandle(getOperation(), columns.take_front(keyCount).getTypes()))) {
+        return failure();
     }
 
     const size_t valueCount = columnCount - keyCount - aggregateCount;

@@ -308,11 +308,24 @@ LogicalResult SortBuffer::verify() {
 // An nl.sort_collect must append at least one column - an empty append could not
 // size the accumulated row set and there would be nothing to sort.
 LogicalResult SortCollect::verify() {
-    if (getColumns().empty()) {
+    const OperandRange columns = getColumns();
+    if (columns.empty()) {
         return emitOpError("requires at least one column to collect");
     }
 
-    return success();
+    SortBuffer buffer = getState().getDefiningOp<SortBuffer>();
+    if (!buffer) {
+        return success();
+    }
+
+    llvm::SmallVector<Type, 4> keyTypes;
+    for (const int64_t keyColumn : buffer.getKeyColumns()) {
+        if (keyColumn >= 0 && static_cast<size_t>(keyColumn) < columns.size()) {
+            keyTypes.push_back(columns[keyColumn].getType());
+        }
+    }
+
+    return verifyReadsNoListHandle(getOperation(), keyTypes);
 }
 
 // An nl.row_collect must append at least one column: the buffers' row count is read
@@ -346,7 +359,7 @@ LogicalResult DistinctFilter::verify() {
         return emitOpError("requires at least one column to filter");
     }
 
-    return success();
+    return verifyReadsNoListHandle(getOperation(), getColumns().getTypes());
 }
 
 void For::build(OpBuilder& builder, OperationState& state, Value iterator) {
@@ -589,5 +602,5 @@ LogicalResult Output::verify() {
                << columnNames.size() << " names for " << getColumns().size() << " columns";
     }
 
-    return success();
+    return verifyReadsNoListHandle(getOperation(), getColumns().getTypes());
 }

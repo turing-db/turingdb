@@ -128,7 +128,7 @@ LogicalResult HashJoinCollect::verify() {
         return emitOpError("requires at least one column to collect");
     }
 
-    return success();
+    return verifyReadsNoListHandle(getOperation(), getColumns().getTypes());
 }
 
 // An nl.hash_join_probe reads at least one probe column - one of them is the key -
@@ -155,7 +155,7 @@ LogicalResult HashJoinProbe::verify() {
         }
     }
 
-    return success();
+    return verifyReadsNoListHandle(getOperation(), columns.getTypes());
 }
 
 LogicalResult DependentEnter::inferReturnTypes(MLIRContext* context,
