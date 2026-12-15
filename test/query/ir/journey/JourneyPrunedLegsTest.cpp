@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "IRListSettings.h"
+#include "IRRecordSettings.h"
 #include "ParameterMap.h"
 #include "ParameterValue.h"
 
@@ -228,6 +230,40 @@ TEST_F(JourneyPrunedLegsTest, sharesOneTablePerFactorAcrossTheLegs) {
 
     EXPECT_EQ(countOf(dbPlan, "db.dependent_join("), 7u) << dbPlan;
     EXPECT_EQ(countOf(nlPlan, "nl.dependent_buffer"), 4u) << nlPlan;
+}
+
+// The path of a leg after the first is the path of the leg before joined to the nodes of the
+// ride, which its dependent factor keeps by handle: each '+' copies no element, the WHEN and
+// the collect move handles, and the record a collect keeps holds the handle
+TEST_F(JourneyPrunedLegsTest, namesThePathOfEachLegByHandle) {
+    ParameterMap parameters;
+    setParameters(470, 500, parameters);
+
+    std::string query = "EXPLAIN (nl) ";
+    writePrunedLegs(query, 4);
+
+    const bool joinsEveryList = IRListSettings::joinsEveryList();
+    IRListSettings::setJoinsEveryList(false);
+
+    Rows rows;
+    run(query, &parameters, rows);
+    IRListSettings::setJoinsEveryList(joinsEveryList);
+    ASSERT_EQ(rows.size(), 1u);
+
+    const std::string& plan = rows.front().back();
+    const auto countOf = [&plan](std::string_view text) {
+        size_t count = 0;
+        for (size_t position = plan.find(text); position != std::string::npos; position = plan.find(text, position + 1)) {
+            count++;
+        }
+        return count;
+    };
+
+    EXPECT_EQ(countOf("nl.join_lists"), 3u) << plan;
+
+    if (IRRecordSettings::keepsCollectedRecords()) {
+        EXPECT_GE(countOf("path: !storage.nullable<!storage.list_ref<"), 1u) << plan;
+    }
 }
 
 // The boarding window of a leg after the first reads the row's departAfter and departBefore

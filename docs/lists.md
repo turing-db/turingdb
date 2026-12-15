@@ -91,6 +91,48 @@ A view cannot leave the buffers that built it, so a list that has to outlive the
 payloads included. It is the owning form the write buffer stages a `CREATE` / `SET` value in until the commit
 builds its datapart, and the same encoding the dumper writes to disk and the loader reads back.
 
+## A list named by handle
+
+A `+` that builds a path one leg at a time copies the path once per leg, and a path of n legs
+is copied n times. A handle names a list without copying it, so the join of two lists copies
+no element.
+
+**The type.** `!storage.list_ref<!storage.list<!storage.node_id>>` names the list type a handle
+stands for. A chunk of handles is a column of 8-byte `ListRef` values, its own `NLChunkKind`, and
+null is 0. A handle is the address of a slot (`storage/list/ListTable.h`). A slot is a flat list,
+its elements where they are, or the join of two handles. Its size is stored with it.
+
+**Where handles come from.** `nl.list_refs` names each list of a chunk where it is, in a slot of
+the op's step buffers, and copies nothing. `nl.join_lists` writes a join slot. A `+` or `||` of
+two lists lowers to a join where one side is named by handle, or where `IRListSettings` joins
+every list (`TURING_TEST_JOIN_EVERY_LIST=1` in the tests). A dependent factor names the lists it
+yields, so a join reading its buffer joins them by handle. Where a list handle and a plain list
+of the same type meet in a merge (the branches of a WHEN, the two paths of a dependent join),
+the plain one is named by `nl.list_refs`.
+
+**Lifetime.** A step slot lives as long as the op's step buffers: until the op runs again. A
+buffer that keeps rows past the step (a sort, a row buffer, a dependent buffer, a record table)
+owns each handle it stores in the program's list table, as it owns a view in its `NLValueStore`.
+`ListTable::own` copies a step slot into the table, its parts first, and a flat one's cells and
+bytes as `ListContainer::copy` copies them. A table handle is owned as it is, and a step slot
+owned twice in one step is copied once. The table is emptied when a run starts, so what a buffer
+emptied every step owned stays until the run ends. Under ASan a step buffer frees its slots when
+it is emptied, so a handle read past its step is reported.
+
+**Where handles are read.** An op that moves rows takes a handle as it is: a filter, a hop, a
+sort's payload, a LIMIT, a WHEN, the columns of a dependent join, a map a record is kept from.
+Every other op reads the list: `nl.lay_out_lists` hands back a flat slot's own view, and lays a
+join's elements out into the op's step buffers. A map holds the list laid out, and a record kept
+by handle holds the handle. No layout is kept, and the table never grows when one is read. The
+verifiers of the ops that read a value (`nl.output`, the comparisons, the keys of a sort, a group,
+a dedup or a hash join) reject a chunk of handles, and a runtime switch over the chunk kind throws
+on one.
+
+**Not named by handle yet.** A list collected, unwound, walked by a comprehension or sliced is
+laid out first. So is a list in an OPTIONAL MATCH, a CALL body, a hash join or a cross product,
+and a handle meeting a plain list of another element type in a merge. `l + x` is a join: codegen
+spells it `l + [x]`, null where `x` is.
+
 ## Paths
 
 A list element or a map value may be a path, tagged `CellTag::Path`. Its value is a `PathView`
