@@ -753,7 +753,7 @@ void NLExecutor::runRange(NLExecutionContext*, NLFunctionData* data) {
 
 NLListItemReadFunction NLExecutor::selectValueListItemRead(NLChunkKind kind) {
     NLListItemReadFunction selected = nullptr;
-    dispatchOptChunkKind(kind, [&]<typename Element>() { selected = &valueItem<ListBuffer<>::ListItemVariant, Element>; });
+    dispatchOptValueKind(kind, [&]<typename Element>() { selected = &valueItem<ListBuffer<>::ListItemVariant, Element>; });
 
     return selected;
 }
@@ -858,7 +858,7 @@ NLListItemReadFunction NLExecutor::selectTaggedListItemRead() {
 
 NLMapValueReadFunction NLExecutor::selectValueMapValueRead(NLChunkKind kind) {
     NLMapValueReadFunction selected = nullptr;
-    dispatchOptChunkKind(kind, [&]<typename Element>() { selected = &valueItem<MapBuffer<>::MapItemVariant, Element>; });
+    dispatchOptValueKind(kind, [&]<typename Element>() { selected = &valueItem<MapBuffer<>::MapItemVariant, Element>; });
 
     return selected;
 }

@@ -6,6 +6,7 @@
 #include "columns/ColumnConst.h"
 #include "columns/ColumnOptVector.h"
 #include "columns/ColumnVector.h"
+#include "list/ListTable.h"
 #include "map/MapContainer.h"
 
 #include "Overloaded.h"
@@ -61,6 +62,10 @@ CellView NLValueStore::own(CellView element) {
     _valueCount++;
 
     return getLists().copy(element);
+}
+
+ListRef NLValueStore::own(ListRef handle) {
+    return ListRef(ListTable::ownHandle(handle.getValue()));
 }
 
 ListView NLValueStore::decode(const EncodedList& list) {

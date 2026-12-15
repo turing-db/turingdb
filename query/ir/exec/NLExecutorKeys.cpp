@@ -813,6 +813,10 @@ NLKeyAppendFunction NLExecutor::selectKeyAppendFunction(NLChunkKind kind) {
         case NLChunkKind::PathRef:
             throw IRException("A path column cannot be a DISTINCT or grouping key: expand it into its list first");
         break;
+
+        case NLChunkKind::ListRef:
+            throw IRException("A list handle is laid out into the list it names before it is read");
+        break;
     }
 
     bioassert(false, "Unknown NLChunkKind");
@@ -886,6 +890,10 @@ NLKeyAppendFunction NLExecutor::selectOptKeyAppendFunction(NLChunkKind kind) {
         case NLChunkKind::Path:
         case NLChunkKind::PathRef:
             throw IRException("A node, an edge or a path column holds its own null, so no nullable chunk wraps one");
+        break;
+
+        case NLChunkKind::ListRef:
+            throw IRException("A list handle is laid out into the list it names before it is read");
         break;
 
         case NLChunkKind::LabelSetID:
@@ -963,6 +971,10 @@ NLKeyPacking NLExecutor::selectKeyPacking(NLChunkKind kind) {
         case NLChunkKind::PathRef:
             return NLKeyPacking {};
         break;
+
+        case NLChunkKind::ListRef:
+            return NLKeyPacking {};
+        break;
     }
 
     bioassert(false, "Unknown NLChunkKind");
@@ -1029,6 +1041,10 @@ NLKeyPacking NLExecutor::selectOptKeyPacking(NLChunkKind kind) {
             throw IRException("A node, an edge or a path column holds its own null, so no nullable chunk wraps one");
         break;
 
+        case NLChunkKind::ListRef:
+            throw IRException("A list handle is laid out into the list it names before it is read");
+        break;
+
         case NLChunkKind::LabelSetID:
             throw IRException("A label set column is read as rows, so no nullable chunk wraps one");
         break;
@@ -1080,6 +1096,10 @@ NLKeyAppendFunction NLExecutor::selectPlainMergeKeyAppendFunction(NLChunkKind ki
         case NLChunkKind::Path:
         case NLChunkKind::PathRef:
             throw IRException("a MERGE pattern cannot constrain a property to this value");
+        break;
+
+        case NLChunkKind::ListRef:
+            throw IRException("A list handle is laid out into the list it names before it is read");
         break;
 
         case NLChunkKind::List:
@@ -1240,6 +1260,10 @@ NLKeyAppendFunction NLExecutor::selectOptMergeKeyAppendFunction(NLChunkKind kind
         case NLChunkKind::Path:
         case NLChunkKind::PathRef:
             throw IRException("a MERGE pattern cannot constrain a property to this value");
+        break;
+
+        case NLChunkKind::ListRef:
+            throw IRException("A list handle is laid out into the list it names before it is read");
         break;
     }
 

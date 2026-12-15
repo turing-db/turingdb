@@ -17,6 +17,7 @@
 #include "list/ListContainer.h"
 #include "CellOrder.h"
 #include "CellView.h"
+#include "ID.h"
 #include "list/ListView.h"
 #include "map/EncodedMap.h"
 #include "map/MapView.h"
@@ -36,7 +37,8 @@ concept NLViewElement = std::same_as<T, types::String::Primitive>
                      || std::same_as<T, ListView>
                      || std::same_as<T, MapView>
                      || std::same_as<T, PathView>
-                     || std::same_as<T, CellView>;
+                     || std::same_as<T, CellView>
+                     || std::same_as<T, ListRef>;
 
 // Whether two views hold one value, tag for tag and byte for byte, so that one copy serves
 // both. It answers false for two paths, which are copied each time.
@@ -130,6 +132,9 @@ public:
     MapView own(MapView map);
     PathView own(PathView path);
     CellView own(CellView element);
+
+    // The handle of the list table's slot standing for a list handle
+    ListRef own(ListRef handle);
 
     // A list or map a change holds encoded, decoded into this store
     ListView decode(const EncodedList& list);

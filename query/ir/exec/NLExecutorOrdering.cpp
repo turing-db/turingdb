@@ -250,6 +250,10 @@ NLCompareFunction NLExecutor::selectCompareFunction(NLChunkKind kind) {
         case NLChunkKind::PathRef:
             throw IRException("A path column cannot be a sort key: expand it into its list first");
         break;
+
+        case NLChunkKind::ListRef:
+            throw IRException("A list handle is laid out into the list it names before it is read");
+        break;
     }
 
     bioassert(false, "Unknown NLChunkKind");
@@ -326,6 +330,10 @@ NLCompareFunction NLExecutor::selectOptCompareFunction(NLChunkKind kind) {
         case NLChunkKind::Path:
         case NLChunkKind::PathRef:
             throw IRException("A node, an edge or a path column holds its own null, so no nullable chunk wraps one");
+        break;
+
+        case NLChunkKind::ListRef:
+            throw IRException("A list handle is laid out into the list it names before it is read");
         break;
 
         case NLChunkKind::LabelSetID:

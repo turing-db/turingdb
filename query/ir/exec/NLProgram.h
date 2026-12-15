@@ -16,6 +16,7 @@
 #include "columns/ColumnIDs.h"
 #include "columns/ColumnVector.h"
 #include "iterators/ChunkConfig.h"
+#include "list/ListTable.h"
 #include "list/ListView.h"
 #include "map/MapView.h"
 #include "metadata/LabelSet.h"
@@ -37,6 +38,7 @@
 #include "NLProgramJoins.h"
 #include "NLProgramAggregates.h"
 #include "NLProgramRecords.h"
+#include "NLProgramListHandles.h"
 #include "NLProgramSubqueries.h"
 #include "NLProgramWrites.h"
 
@@ -80,6 +82,7 @@ enum class NLChunkKind {
     Duration,
     Point,
     PathRef,
+    ListRef,
 };
 
 // The column a chunk read as a truth value is held in, as its element type names it:
@@ -181,6 +184,10 @@ void dispatchChunkKind(NLChunkKind kind, Handler&& handler) {
         case NLChunkKind::PathRef:
             return handler.template operator()<PathRef>();
         break;
+
+        case NLChunkKind::ListRef:
+            return handler.template operator()<ListRef>();
+        break;
     }
 
     bioassert(false, "Unknown NLChunkKind");
@@ -252,6 +259,10 @@ void dispatchOptChunkKind(NLChunkKind kind, Handler&& handler) {
             return handler.template operator()<types::Point::Primitive>();
         break;
 
+        case NLChunkKind::ListRef:
+            return handler.template operator()<ListRef>();
+        break;
+
         case NLChunkKind::NodeID:
         case NLChunkKind::EdgeID:
         case NLChunkKind::Path:
@@ -265,6 +276,19 @@ void dispatchOptChunkKind(NLChunkKind kind, Handler&& handler) {
     }
 
     bioassert(false, "Unknown NLChunkKind");
+}
+
+// dispatchOptChunkKind for a family that reads the value a row holds. A list handle is laid
+// out into the list it names before it is read, so no such family takes one.
+template <typename Handler>
+void dispatchOptValueKind(NLChunkKind kind, Handler&& handler) {
+    dispatchOptChunkKind(kind, [&handler]<typename Element>() {
+        if constexpr (std::same_as<Element, ListRef>) {
+            throw IRException("A list handle is laid out into the list it names before it is read");
+        } else {
+            handler.template operator()<Element>();
+        }
+    });
 }
 
 // The kind of the column a property of @param valueType is laid out in
@@ -289,8 +313,13 @@ public:
     // Allocate the buffers one op builds a run's values in, owned by the program
     NLStepBuffers* allocStepBuffers() {
         _stepBuffers.push_back(std::make_unique<NLStepBuffers>());
+        _stepBuffers.back()->setListTable(&_listTable);
         return _stepBuffers.back().get();
     }
+
+    // The table a buffer keeping a list handle past its step owns it in, emptied when a run
+    // starts
+    ListTable* getListTable() { return &_listTable; }
 
     // Allocate the table the records of one type are kept in for a whole run, owned by the
     // program and emptied when a run starts
@@ -535,6 +564,7 @@ private:
     std::vector<std::unique_ptr<NLFunctionData>> _functionData;
     std::vector<std::unique_ptr<NLStepBuffers>> _stepBuffers;
     std::vector<std::unique_ptr<NLRecordTable>> _recordTables;
+    ListTable _listTable;
     std::vector<std::unique_ptr<NLLimitState>> _limitStates;
     std::vector<std::unique_ptr<NLSkipState>> _skipStates;
     std::vector<std::unique_ptr<NLSortState>> _sortStates;

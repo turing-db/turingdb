@@ -495,6 +495,7 @@ void dispatchCollectedChunkKind(NLChunkKind kind, Handler&& handler) {
         case NLChunkKind::LabelSetID:
         case NLChunkKind::Path:
         case NLChunkKind::PathRef:
+        case NLChunkKind::ListRef:
             throw IRException("collect does not support this value type");
         break;
     }
