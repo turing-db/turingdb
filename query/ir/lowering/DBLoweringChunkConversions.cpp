@@ -3,6 +3,7 @@
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Types.h"
 
+#include "NLChunkTypes.h"
 #include "NLOps.h"
 #include "DBLoweringChunkTypes.h"
 
@@ -35,8 +36,9 @@ bool isScalarValueElement(mlir::Type valueElement) {
 }
 
 mlir::Value DBLowering::listItemChunk(mlir::Value chunk) {
-    const mlir::Type element = mlir::cast<nl::ChunkType>(chunk.getType()).getElementType();
-    if (mlir::isReadAsCells(element)) {
+    const mlir::Type chunkType = chunk.getType();
+    const mlir::Type element = mlir::cast<nl::ChunkType>(chunkType).getElementType();
+    if (mlir::isReadAsCells(element) || nl::holdsListHandles(chunkType)) {
         return chunk;
     }
 
@@ -56,7 +58,8 @@ mlir::Value DBLowering::collectedValueChunk(mlir::Value chunk) {
 }
 
 mlir::Value DBLowering::toAnyChunk(mlir::Value chunk, mlir::Type chunkType) {
-    const mlir::Value itemChunk = listItemChunk(chunk);
+    const mlir::Value value = nl::holdsListHandles(chunk.getType()) ? listViewsChunk(chunk) : chunk;
+    const mlir::Value itemChunk = listItemChunk(value);
 
     mlir::OpBuilder::InsertionGuard guard(_builder);
     _builder.setInsertionPointAfterValue(itemChunk);

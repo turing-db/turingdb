@@ -130,7 +130,7 @@ void DBLowering::lowerUnwind(mlir::db::Unwind unwind) {
     // it is laid out over the rows it expands - the carried ones, or the single row a
     // scope of constants alone is.
     const mlir::Value cardinality = cardinalityDriver(carriedChunks);
-    const mlir::Value sourceChunk = rowAlignedChunk(carriedValue(unwind.getSource()), cardinality);
+    const mlir::Value sourceChunk = rowAlignedChunk(walkedValue(unwind.getSource()), cardinality);
 
     // Inserted into the deepest block, where every operand is bound - as lowerFilter's is.
     // The unwind opens a loop, so like a scan it sits no higher than the root block: a
@@ -267,7 +267,7 @@ void DBLowering::lowerUnwindComputed(mlir::db::UnwindComputed unwind) {
     for (mlir::Operation& operation : dbSource) {
         mlir::db::UnwindYield yield = mlir::dyn_cast<mlir::db::UnwindYield>(operation);
         if (yield) {
-            sourceChunk = rowAlignedChunk(carriedValue(yield.getSource()), runCardinality);
+            sourceChunk = rowAlignedChunk(walkedValue(yield.getSource()), runCardinality);
         } else {
             lowerOperation(operation);
         }

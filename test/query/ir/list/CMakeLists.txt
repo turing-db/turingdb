@@ -201,8 +201,14 @@ add_ir_tests(test_query_ir_in_list_id_beside_equal_double InListIDBesideEqualDou
 add_ir_tests(test_query_ir_in_list_id_beside_equal_double_and_null InListIDBesideEqualDoubleAndNullTest.cpp)
 add_allocation_counting_test(test_query_ir_in_list_table InListTableTest.cpp)
 
+# Every reader of a list, over a list a '+' built.
+add_call_v3_test(test_query_ir_concatenated_list_readers ConcatenatedListReadersTest.cpp)
+
 # Every reader of a list, over a list of records kept by handle and over the list of their maps.
 add_call_v3_test(test_query_ir_record_list RecordListTest.cpp)
 
 add_ir_tests(test_query_ir_list_ref_type ListRefTypeTest.cpp)
 add_ir_tests(test_query_ir_list_handle_ops ListHandleOpsTest.cpp)
+
+# A list joined by handle, through every op that moves rows and every op that reads it.
+add_call_v3_test(test_query_ir_list_handle_carriers ListHandleCarriersTest.cpp)

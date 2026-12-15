@@ -14,6 +14,8 @@
 #include "NLOps.h"
 #include "DBLoweringChunkTypes.h"
 
+#include "IRConstantColumn.h"
+#include "IRListSettings.h"
 #include "IRValueTypes.h"
 
 #include "IRException.h"
@@ -112,7 +114,7 @@ void DBLowering::lowerElementOperands(mlir::Operation* op,
     // A constant source holds one cell standing for every row rather than one per row, so
     // it is laid out over the rows it is read against - as lowerUnwind lays its own out
     const mlir::Value cardinality = cardinalityDriver(operands._carriedChunks);
-    operands._sourceChunk = rowAlignedChunk(carriedValue(source), cardinality);
+    operands._sourceChunk = rowAlignedChunk(walkedValue(source), cardinality);
 
     const mlir::Type sourceElement = mlir::cast<nl::ChunkType>(operands._sourceChunk.getType()).getElementType();
 
@@ -177,7 +179,7 @@ mlir::Operation* DBLowering::lowerElementBody(mlir::Block& dbBody,
         }
 
         rowTagChunk = mapValue(yield.getRowTags());
-        valueChunk = carriedValue(yield.getValue());
+        valueChunk = walkedValue(yield.getValue());
     }
 
     _innermostLoopBody = previousInnermostLoopBody;
@@ -593,6 +595,10 @@ void DBLowering::containerCellChunks(mlir::ValueRange columns, llvm::SmallVector
         chunks.push_back(mapValue(column));
     }
 
+    alignContainerCells(chunks);
+}
+
+void DBLowering::alignContainerCells(llvm::MutableArrayRef<mlir::Value> chunks) {
     // An element holding one value for every row rather than one per row is laid out over
     // the rows the others carry, so every cell of a container is read at the same row index.
     const mlir::Value cardinality = cardinalityDriver(chunks);
@@ -600,6 +606,47 @@ void DBLowering::containerCellChunks(mlir::ValueRange columns, llvm::SmallVector
     for (mlir::Value& chunk : chunks) {
         chunk = listItemChunk(rowAlignedChunk(chunk, cardinality));
     }
+}
+
+bool DBLowering::lowerListJoin(mlir::Operation& operation) {
+    mlir::Value lhsChunk = movedValue(operation.getOperand(0));
+    mlir::Value rhsChunk = movedValue(operation.getOperand(1));
+
+    const mlir::Type lhsType = lhsChunk.getType();
+    const mlir::Type rhsType = rhsChunk.getType();
+    const bool lhsNamesAHandle = nl::holdsListHandles(lhsType);
+    const bool rhsNamesAHandle = nl::holdsListHandles(rhsType);
+
+    const bool joinsTwoLists = (lhsNamesAHandle || isListChunk(lhsType)) && (rhsNamesAHandle || isListChunk(rhsType));
+    const bool joinsByHandle = lhsNamesAHandle || rhsNamesAHandle || IRListSettings::joinsEveryList();
+    const bool lhsCarriesRows = !yieldsConstantColumn(lhsChunk, _constantColumns);
+    const bool rhsCarriesRows = !yieldsConstantColumn(rhsChunk, _constantColumns);
+
+    const bool carriesRows = lhsCarriesRows || rhsCarriesRows;
+
+    if (!joinsTwoLists || !joinsByHandle || !carriesRows) {
+        return false;
+    }
+
+    // A constant list is laid out over the rows of the other side, to be named row by row
+    const mlir::Value rows = lhsCarriesRows ? lhsChunk : rhsChunk;
+    lhsChunk = rowAlignedChunk(lhsChunk, rows);
+    rhsChunk = rowAlignedChunk(rhsChunk, rows);
+
+    if (!lhsNamesAHandle) {
+        lhsChunk = listRefsChunk(lhsChunk);
+    }
+    if (!rhsNamesAHandle) {
+        rhsChunk = listRefsChunk(rhsChunk);
+    }
+
+    setInsertionForBinaryOp(lhsChunk, rhsChunk);
+
+    nl::JoinLists join = _builder.create<nl::JoinLists>(_builder.getUnknownLoc(), lhsChunk, rhsChunk);
+    _valueMap[operation.getResult(0)] = join.getResult();
+    _namesListsByHandle = true;
+
+    return true;
 }
 
 void DBLowering::lowerMakeList(mlir::db::MakeList makeList) {
@@ -645,7 +692,7 @@ void DBLowering::lowerListSlice(mlir::db::ListSlice slice) {
     // A list or a bound holding one value for every row rather than one per row is laid
     // out over the rows the others carry, as lowerRange lays its bounds out
     std::array<mlir::Value, 3> chunks {
-        carriedValue(slice.getList()),
+        walkedValue(slice.getList()),
         from ? mapValue(from) : mlir::Value {},
         to ? mapValue(to) : mlir::Value {},
     };
@@ -761,8 +808,14 @@ void DBLowering::lowerMakeMap(mlir::db::MakeMap makeMap) {
         throw IRException("db.make_map requires at least one value column");
     }
 
+    // A list named by handle is laid out as the map is built, and kept as a handle where the
+    // record is kept by handle
     llvm::SmallVector<mlir::Value, 4> chunks;
-    containerCellChunks(makeMap.getValues(), chunks);
+    for (const mlir::Value column : makeMap.getValues()) {
+        chunks.push_back(movedValue(column));
+    }
+
+    alignContainerCells(chunks);
 
     setInsertionForNaryOp(chunks);
 

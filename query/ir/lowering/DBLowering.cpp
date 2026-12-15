@@ -182,6 +182,8 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
     _dependentStream = nullptr;
     _buildsRecordMaps = false;
     _keepsRecords = false;
+    _laysOutLists = false;
+    _namesListsByHandle = false;
     _streamBuffers.clear();
 
     for (const auto [dbArgument, nlArgument] : llvm::zip_equal(dbFunction.getArguments(), nlFunction.getArguments())) {
@@ -224,8 +226,8 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
 
     eraseUnreadLayouts(nlFunction);
 
-    if (_buildsRecordMaps) {
-        eraseUnreadRecordMaps(nlFunction);
+    if (_buildsRecordMaps || _laysOutLists) {
+        eraseUnreadValueBuilds(nlFunction);
         eraseUnreadLayouts(nlFunction);
     }
 
@@ -550,9 +552,13 @@ void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
     } else if (mlir::db::CheckedCast checkedCast = mlir::dyn_cast<mlir::db::CheckedCast>(operation)) {
         lowerCheckedCast(checkedCast);
     } else if (mlir::isa<mlir::db::AddOp>(operation)) {
-        lowerBinaryOp<nl::Add>(operation, BinaryResultKind::Numeric);
+        if (!lowerListJoin(operation)) {
+            lowerBinaryOp<nl::Add>(operation, BinaryResultKind::Numeric);
+        }
     } else if (mlir::isa<mlir::db::ConcatOp>(operation)) {
-        lowerBinaryOp<nl::Concat>(operation, BinaryResultKind::Concat);
+        if (!lowerListJoin(operation)) {
+            lowerBinaryOp<nl::Concat>(operation, BinaryResultKind::Concat);
+        }
     } else if (mlir::isa<mlir::db::ListIndex>(operation)) {
         lowerBinaryOp<nl::ListIndex>(operation, BinaryResultKind::Index);
     } else if (mlir::isa<mlir::db::SubOp>(operation)) {
@@ -1045,6 +1051,20 @@ void DBLowering::lowerNullTest(mlir::Value operand, mlir::Value result) {
 }
 
 mlir::Value DBLowering::mapValue(mlir::Value dbValue) {
+    const mlir::Value chunk = walkedValue(dbValue);
+    const bool namesRecordsByHandle = _keepsRecords && nl::namesRecordsByHandle(chunk.getType());
+
+    return namesRecordsByHandle ? recordMapsChunk(chunk) : chunk;
+}
+
+mlir::Value DBLowering::walkedValue(mlir::Value dbValue) {
+    const mlir::Value chunk = carriedValue(dbValue);
+    const bool holdsListHandles = _namesListsByHandle && nl::holdsListHandles(chunk.getType());
+
+    return holdsListHandles ? listViewsChunk(chunk) : chunk;
+}
+
+mlir::Value DBLowering::movedValue(mlir::Value dbValue) {
     const mlir::Value chunk = carriedValue(dbValue);
     const bool namesRecordsByHandle = _keepsRecords && nl::namesRecordsByHandle(chunk.getType());
 
@@ -1082,11 +1102,37 @@ mlir::Value DBLowering::recordMapsChunk(mlir::Value handles) {
     return rows == handles ? maps : rowAsConstant(maps);
 }
 
-void DBLowering::eraseUnreadRecordMaps(mlir::func::FuncOp nlFunction) {
+mlir::Value DBLowering::listViewsChunk(mlir::Value handles) {
+    for (mlir::Operation* const user : handles.getUsers()) {
+        if (nl::LayOutLists laidOut = mlir::dyn_cast<nl::LayOutLists>(user)) {
+            return laidOut.getResult();
+        }
+    }
+
+    mlir::OpBuilder::InsertionGuard guard(_builder);
+    _builder.setInsertionPointAfterValue(handles);
+
+    nl::LayOutLists laidOut = _builder.create<nl::LayOutLists>(_builder.getUnknownLoc(), handles);
+    _laysOutLists = true;
+
+    return laidOut.getResult();
+}
+
+mlir::Value DBLowering::listRefsChunk(mlir::Value lists) {
+    mlir::OpBuilder::InsertionGuard guard(_builder);
+    _builder.setInsertionPointAfterValue(lists);
+
+    nl::ListRefs handles = _builder.create<nl::ListRefs>(_builder.getUnknownLoc(), lists);
+    _namesListsByHandle = true;
+
+    return handles.getResult();
+}
+
+void DBLowering::eraseUnreadValueBuilds(mlir::func::FuncOp nlFunction) {
     llvm::SetVector<mlir::Operation*> unread;
     nlFunction.walk([&unread](mlir::Operation* operation) {
-        const bool buildsMaps = mlir::isa<nl::MakeMap, nl::RecordToMap>(operation);
-        if (buildsMaps && operation->use_empty()) {
+        const bool buildsValues = mlir::isa<nl::MakeMap, nl::RecordToMap, nl::LayOutLists>(operation);
+        if (buildsValues && operation->use_empty()) {
             unread.insert(operation);
         }
     });

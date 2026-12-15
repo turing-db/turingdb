@@ -5,6 +5,7 @@ set(ir_common_sources
     IRConstantColumn.cpp
     IRContext.cpp
     IRRaiseEffect.cpp
+    IRListSettings.cpp
     IRRange.cpp
     IRRecordSettings.cpp
     IRRowAlignment.cpp
