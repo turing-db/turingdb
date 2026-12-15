@@ -28,6 +28,7 @@ set(storage_sources
         list/ListBuffer.cpp
         list/ListContainer.cpp
         list/ListHash.cpp
+        list/ListTable.cpp
         list/CellViewBuffer.cpp
         list/ListWriteCursor.cpp
         list/PathTrie.cpp

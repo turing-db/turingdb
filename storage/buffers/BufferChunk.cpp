@@ -6,6 +6,7 @@
 #include <new>
 
 #include "CellView.h"
+#include "list/ListTable.h"
 #include "map/MapEntryView.h"
 
 using namespace db;
@@ -50,4 +51,5 @@ template class BufferChunk<uint64_t>;
 template class BufferChunk<std::byte>;
 template class BufferChunk<CellView>;
 template class BufferChunk<MapEntryView>;
+template class BufferChunk<ListSlot>;
 }
