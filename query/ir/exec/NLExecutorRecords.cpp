@@ -321,7 +321,7 @@ NLHandleRowsFunction NLExecutor::selectHandleRows(bool handlesAreNullable) {
 
 NLMapFieldFunction NLExecutor::selectMapFieldValueRead(bool mapsAreNullable, NLChunkKind kind) {
     NLMapFieldFunction selected = nullptr;
-    dispatchOptChunkKind(kind, [&]<typename Element>() {
+    dispatchOptValueKind(kind, [&]<typename Element>() {
         selected = mapsAreNullable ? &mapFieldValueRead<ColumnOptVector<MapView>, Element>
                                    : &mapFieldValueRead<ColumnVector<MapView>, Element>;
     });

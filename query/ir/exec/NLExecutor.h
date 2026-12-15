@@ -518,6 +518,15 @@ public:
     static NLMapFieldFunction selectMapFieldPathRead(bool mapsAreNullable);
     static NLMapFieldFunction selectMapFieldCellRead(bool mapsAreNullable);
     static NLRecordToMapFunction selectRecordToMap(bool namesRecordsInLists, bool isNullable);
+
+    static void runListTableReset(NLExecutionContext* context, NLFunctionData* data);
+    static void runListHandles(NLExecutionContext* context, NLFunctionData* data);
+    static void runLayOutLists(NLExecutionContext* context, NLFunctionData* data);
+
+    static NLListHandlesFunction selectListRefs(bool listsAreNullable);
+    static NLListHandlesFunction selectJoinLists(bool lhsIsNullable, bool rhsIsNullable);
+    static NLLayOutListsFunction selectLayOutLists(bool handlesAreNullable);
+    static NLMapValueReadFunction selectListRefMapValueRead(bool handlesAreNullable);
     static void runDynamicMapKey(NLExecutionContext* context, NLFunctionData* data);
 
     template <typename Element>

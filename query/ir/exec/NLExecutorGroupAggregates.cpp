@@ -1055,6 +1055,10 @@ NLGroupAggregateFoldFunction NLExecutor::selectGroupCountDistinctOptFold(NLChunk
             throw IRException("A node, an edge or a path column holds its own null, so no nullable chunk wraps one");
         break;
 
+        case NLChunkKind::ListRef:
+            throw IRException("A list handle is laid out into the list it names before it is read");
+        break;
+
         case NLChunkKind::LabelSetID:
             throw IRException("A label set column is read as rows, so no nullable chunk wraps one");
         break;

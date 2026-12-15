@@ -72,6 +72,9 @@ void NLTranslator::translate(const mlir::func::FuncOp& function) {
     NLRecordTablesResetData* recordTablesReset = _program->allocFunctionData<NLRecordTablesResetData>(_program->getRecordTables());
     _program->getStmts()->emplaceStmt(&NLExecutor::runRecordTablesReset, recordTablesReset);
 
+    NLListTableResetData* listTableReset = _program->allocFunctionData<NLListTableResetData>(_program->getListTable());
+    _program->getStmts()->emplaceStmt(&NLExecutor::runListTableReset, listTableReset);
+
     translateBlock(bodyRegion.front(), _program->getStmts());
 }
 
@@ -432,6 +435,12 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             translateRecordField(recordField, body);
         } else if (nl::RecordToMap recordToMap = mlir::dyn_cast<nl::RecordToMap>(operation)) {
             translateRecordToMap(recordToMap, body);
+        } else if (nl::ListRefs listRefs = mlir::dyn_cast<nl::ListRefs>(operation)) {
+            translateListRefs(listRefs, body);
+        } else if (nl::JoinLists joinLists = mlir::dyn_cast<nl::JoinLists>(operation)) {
+            translateJoinLists(joinLists, body);
+        } else if (nl::LayOutLists layOutLists = mlir::dyn_cast<nl::LayOutLists>(operation)) {
+            translateLayOutLists(layOutLists, body);
         } else if (nl::DynamicMapKey dynamicMapKey = mlir::dyn_cast<nl::DynamicMapKey>(operation)) {
             translateDynamicMapKey(dynamicMapKey, body);
         } else if (nl::ContainerIndex containerIndex = mlir::dyn_cast<nl::ContainerIndex>(operation)) {
