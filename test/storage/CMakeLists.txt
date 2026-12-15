@@ -159,6 +159,7 @@ add_turing_test(test_storage_list_copy list/ListCopyTest.cpp)
 add_turing_test(test_storage_list_copy_null_byte list/ListCopyNullByteTest.cpp)
 add_turing_test(test_storage_cell_copy list/CellCopyTest.cpp)
 add_turing_test(test_storage_scattered_list list/ScatteredListTest.cpp)
+add_turing_test(test_storage_list_table_handles list/ListTableHandlesTest.cpp)
 
 add_turing_test(test_storage_map_copy MapCopyTest.cpp)
 

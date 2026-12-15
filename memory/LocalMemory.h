@@ -49,6 +49,7 @@ public:
         MakeMemoryPool<ColumnVector<NodeID>>::type,
         MakeMemoryPool<ColumnVector<EdgeID>>::type,
         MakeMemoryPool<ColumnVector<PathRef>>::type,
+        MakeMemoryPool<ColumnVector<ListRef>>::type,
         MakeMemoryPool<ColumnVector<GraphPath>>::type,
         MakeMemoryPool<ColumnVector<LabelID>>::type,
         MakeMemoryPool<ColumnVector<LabelSetID>>::type,
@@ -64,6 +65,7 @@ public:
         MakeMemoryPool<ColumnConst<EdgeID>>::type,
         MakeMemoryPool<ColumnConst<GraphPath>>::type,
         MakeMemoryPool<ColumnConst<PathRef>>::type,
+        MakeMemoryPool<ColumnConst<ListRef>>::type,
         MakeMemoryPool<ColumnConst<LabelSetID>>::type,
         MakeMemoryPool<ColumnConst<EdgeTypeID>>::type,
         MakeMemoryPool<ColumnConst<LabelID>>::type,
@@ -98,6 +100,7 @@ public:
         MakeMemoryPool<ColumnConst<std::optional<LabelID>>>::type,
         MakeMemoryPool<ColumnConst<std::optional<PropertyTypeID>>>::type,
         MakeMemoryPool<ColumnConst<std::optional<ValueType>>>::type,
+        MakeMemoryPool<ColumnConst<std::optional<ListRef>>>::type,
 
         MakeMemoryPool<ColumnConst<PropertyNull>>::type,
 
@@ -129,6 +132,7 @@ public:
         MakeMemoryPool<ColumnOptVector<LabelID>>::type,
         MakeMemoryPool<ColumnOptVector<PropertyTypeID>>::type,
         MakeMemoryPool<ColumnOptVector<ValueType>>::type,
+        MakeMemoryPool<ColumnOptVector<ListRef>>::type,
         MakeMemoryPool<ColumnSet<NodeID>>::type,
         MakeMemoryPool<ColumnSet<EdgeID>>::type,
         MakeMemoryPool<ColumnStringTable>::type,
