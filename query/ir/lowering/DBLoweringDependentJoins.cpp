@@ -14,6 +14,7 @@
 #include "llvm/Support/Casting.h"
 
 #include "DBCarriedColumns.h"
+#include "DBLoweringChunkTypes.h"
 #include "DBLoweringRowFlow.h"
 #include "DBProbeCondition.h"
 #include "DBPassUtils.h"
@@ -698,6 +699,15 @@ void DBLowering::lowerDependentFactorBody(mlir::db::DependentFactor factor,
     rowAlignFactorChunks(yieldedChunks);
 
     const size_t keyCount = newKeys.size();
+
+    // The buffer keeps a list the factor yields by handle, so a join of it after the join copies
+    // no element
+    for (mlir::Value& chunk : llvm::MutableArrayRef<mlir::Value>(yieldedChunks).drop_front(keyCount)) {
+        if (isListChunk(chunk.getType())) {
+            chunk = listRefsChunk(chunk);
+        }
+    }
+
     const mlir::ArrayRef<mlir::Value> yielded = yieldedChunks;
     setInsertionInto(deepestOwnerBlock(yieldedChunks, rootBlock));
     _builder.create<nl::DependentCollect>(_builder.getUnknownLoc(),
