@@ -21,7 +21,8 @@ set(ir_lowering_sources
     DBLoweringScans.cpp
     DBLoweringSources.cpp
     DBLoweringSubqueries.cpp
-    DBLoweringWrites.cpp)
+    DBLoweringWrites.cpp
+    DBProbeCondition.cpp)
 
 add_library(turing_db_ir_lowering_s STATIC ${ir_lowering_sources})
 

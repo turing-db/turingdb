@@ -5,6 +5,7 @@ set(exec_sources
     NLGroupHashTable.cpp
     NLSerializedKey.cpp
     NLDependentBuffer.cpp
+    NLDependentCondition.cpp
     NLDependentProbeWriter.cpp
     NLHashJoinIndex.cpp
     NLMembershipTable.cpp

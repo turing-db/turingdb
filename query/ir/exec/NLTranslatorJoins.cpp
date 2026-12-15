@@ -2,6 +2,7 @@
 
 #include <span>
 
+#include "NLChunkTypes.h"
 #include "NLOps.h"
 
 #include "mlir/IR/Block.h"
@@ -331,9 +332,151 @@ void NLTranslator::translateDependentProbeLoop(const IteratorConfig& config,
         data->addTableColumn(NLCarriedColumn(table->getColumnBuffers()[columnIndex], output, selectGatherForChunkType(tableType)));
     }
 
+    nl::DependentProbe probe = mlir::cast<nl::DependentProbe>(config._dependentProbe);
+    if (!probe.getCondition().empty()) {
+        translateProbeCondition(probe, table, data->makeCondition());
+    }
+
     body->emplaceStmt(&NLExecutor::runDependentProbeLoop, data);
 
     translateBlock(loopBody, data->getStmts());
+}
+
+void NLTranslator::translateProbeCondition(nl::DependentProbe probe, NLDependentBuffer* table, NLDependentCondition* condition) {
+    using Operand = NLDependentCondition::Operand;
+    using Step = NLDependentCondition::Step;
+    using StepKind = NLDependentCondition::StepKind;
+    using Comparison = NLDependentCondition::Comparison;
+
+    mlir::Block& conditionBody = probe.getCondition().front();
+    const mlir::OperandRange conditionColumns = probe.getConditionColumns();
+    const size_t tableCount = conditionBody.getNumArguments() - conditionColumns.size();
+
+    llvm::DenseMap<mlir::Value, Operand> operands;
+    llvm::DenseMap<mlir::Value, size_t> answers;
+
+    const auto operandOf = [&](mlir::Value value) {
+        const auto found = operands.find(value);
+        if (found != operands.end()) {
+            return found->second;
+        }
+
+        const mlir::BlockArgument argument = mlir::cast<mlir::BlockArgument>(value);
+        const size_t number = argument.getArgNumber();
+        const mlir::Type chunkType = value.getType();
+        const bool nullable = mlir::isa<storage::NullableType>(mlir::cast<nl::ChunkType>(chunkType).getElementType());
+        const bool booleans = nl::holdsBooleans(chunkType);
+
+        Operand operand;
+        if (number < tableCount) {
+            const NLDependentBuffer::ConditionColumnFill fill = booleans ? NLDependentBuffer::selectBooleanFill(nullable)
+                                                                         : NLDependentBuffer::selectIntegerFill(nullable);
+            operand._ofTheTable = true;
+            operand._index = table->addConditionColumn(number, fill);
+        } else {
+            NLConditionRowReader reader = NLDependentCondition::selectIntegerReader(nullable);
+            if (nl::holdsCells(chunkType)) {
+                reader = NLDependentCondition::selectCellReader();
+            } else if (booleans) {
+                reader = NLDependentCondition::selectBooleanReader(nullable);
+            }
+
+            operand._index = condition->addRowValue(getColumn(conditionColumns[number - tableCount]), reader);
+        }
+
+        operands[value] = operand;
+
+        return operand;
+    };
+
+    // The answer a step reads: that of an earlier step, or a boolean among the arguments
+    const auto answerOf = [&](mlir::Value value) {
+        const auto found = answers.find(value);
+        if (found != answers.end()) {
+            return found->second;
+        }
+
+        Step truth;
+        truth._kind = StepKind::Truth;
+        truth._lhs = operandOf(value);
+
+        const size_t answer = condition->addStep(truth);
+        answers[value] = answer;
+
+        return answer;
+    };
+
+    const auto addComparison = [&](mlir::Operation& operation, Comparison comparison) {
+        Step step;
+        step._kind = StepKind::Compare;
+        step._comparison = comparison;
+        step._lhs = operandOf(operation.getOperand(0));
+        step._rhs = operandOf(operation.getOperand(1));
+
+        const size_t answer = condition->addStep(step);
+        answers[operation.getResult(0)] = answer;
+    };
+
+    const auto addConnective = [&](mlir::Operation& operation, StepKind kind) {
+        Step step;
+        step._kind = kind;
+        step._first = answerOf(operation.getOperand(0));
+        if (kind != StepKind::Not) {
+            step._second = answerOf(operation.getOperand(1));
+        }
+
+        const size_t answer = condition->addStep(step);
+        answers[operation.getResult(0)] = answer;
+    };
+
+    for (mlir::Operation& operation : conditionBody.without_terminator()) {
+        if (mlir::isa<nl::Eq>(operation)) {
+            addComparison(operation, Comparison::Equal);
+        } else if (mlir::isa<nl::Neq>(operation)) {
+            addComparison(operation, Comparison::NotEqual);
+        } else if (mlir::isa<nl::Gt>(operation)) {
+            addComparison(operation, Comparison::Greater);
+        } else if (mlir::isa<nl::Lt>(operation)) {
+            addComparison(operation, Comparison::Less);
+        } else if (mlir::isa<nl::Gte>(operation)) {
+            addComparison(operation, Comparison::GreaterOrEqual);
+        } else if (mlir::isa<nl::Lte>(operation)) {
+            addComparison(operation, Comparison::LessOrEqual);
+        } else if (mlir::isa<nl::And>(operation)) {
+            addConnective(operation, StepKind::And);
+        } else if (mlir::isa<nl::Or>(operation)) {
+            addConnective(operation, StepKind::Or);
+        } else if (mlir::isa<nl::Not>(operation)) {
+            addConnective(operation, StepKind::Not);
+        } else if (nl::Case caseOp = mlir::dyn_cast<nl::Case>(operation)) {
+            const mlir::OperandRange tests = caseOp.getConditions();
+            const mlir::OperandRange values = caseOp.getValues();
+
+            size_t otherwise = 0;
+            if (const mlir::Value defaultValue = caseOp.getDefaultValue()) {
+                otherwise = answerOf(defaultValue);
+            } else {
+                otherwise = condition->addStep(Step());
+            }
+
+            for (size_t branch = tests.size(); branch-- > 0;) {
+                Step select;
+                select._kind = StepKind::Select;
+                select._first = answerOf(tests[branch]);
+                select._second = answerOf(values[branch]);
+                select._third = otherwise;
+
+                otherwise = condition->addStep(select);
+            }
+
+            answers[caseOp.getResult()] = otherwise;
+        } else {
+            throw IRException("the condition of an nl.dependent_probe holds comparisons, nl.and, nl.or, nl.not and nl.case alone");
+        }
+    }
+
+    nl::Yield yield = mlir::cast<nl::Yield>(conditionBody.getTerminator());
+    condition->setResult(answerOf(yield.getColumns().front()));
 }
 
 NLDependentBuffer* NLTranslator::dependentBufferFor(mlir::Value handle) const {

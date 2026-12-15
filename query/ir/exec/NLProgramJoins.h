@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "NLDependentBuffer.h"
+#include "NLDependentCondition.h"
 #include "NLDependentProbeWriter.h"
 #include "NLHashJoinIndex.h"
 #include "NLValueStore.h"
@@ -349,6 +350,10 @@ public:
 
     NLDependentProbeWriter* getWriter() { return &_writer; }
 
+    // The condition the probe tests each pair with before it writes it, made empty here for the
+    // translator to fill
+    NLDependentCondition* makeCondition();
+
     NLStmtContainer* getStmts() { return &_stmts; }
     const NLStmtContainer* getStmts() const { return &_stmts; }
 
@@ -361,6 +366,7 @@ private:
     ColumnVector<size_t> _probeIndices;
     ColumnVector<size_t> _tableIndices;
     NLDependentProbeWriter _writer;
+    std::unique_ptr<NLDependentCondition> _condition;
     NLStmtContainer _stmts;
 };
 

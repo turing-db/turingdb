@@ -12,6 +12,7 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include "Graph.h"
 #include "IRContext.h"
@@ -45,18 +46,30 @@ constexpr std::string_view NODE = "!db.column<!storage.node_id>";
 constexpr std::string_view INT = "!db.column<!storage.nullable<i64>>";
 constexpr std::string_view FLAG = "!db.column<!storage.nullable<i1>>";
 constexpr std::string_view BOOL = "!db.column<!storage.bool>";
+constexpr std::string_view CELL = "!db.column<!storage.any>";
+constexpr std::string_view EXACT = "!db.column<!storage.nullable<f64>>";
+constexpr std::string_view TEXT = "!db.column<!storage.nullable<!storage.string>>";
+constexpr std::string_view MAP = "!db.column<!storage.map>";
 
 // MATCH (p:Passenger)-[:AT]->(s:Station)-[:DEPARTS]->(d) WHERE <test> RETURN p, s, d, d.minute.
 // The test reads the passenger's window, %after and %before, and the departure's %minute, %start,
-// %end and %fixed, and names its answer %ok.
+// %end and %fixed, and names its answer %ok. %afterCell, %exactCell and %textCell hold the
+// passenger's after as an integer, as a number and a half past it, and as text, each read back
+// from a map as a tagged cell.
 constexpr std::string_view CHAIN = R"mlir(
 func.func @main() {
   %five = db.constant(5 : i64)
   %p = db.scan_nodes_by_label(["Passenger"]) : NODE
   %afterOfP = db.get_node_properties(%p, "after") : (NODE) -> INT
   %beforeOfP = db.get_node_properties(%p, "before") : (NODE) -> INT
-  %p1, %e1, %t1, %s, %after1, %before1 = db.get_out_edges_by_type(%p, ["AT"], {%afterOfP, %beforeOfP}) : (NODE, INT, INT) -> (NODE, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, NODE, INT, INT)
-  %s2, %e2, %t2, %d, %p2, %after, %before = db.get_out_edges_by_type(%s, ["DEPARTS"], {%p1, %after1, %before1}) : (NODE, NODE, INT, INT) -> (NODE, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, NODE, NODE, INT, INT)
+  %exactOfP = db.get_node_properties(%p, "exact") : (NODE) -> EXACT
+  %textOfP = db.get_node_properties(%p, "text") : (NODE) -> TEXT
+  %held = db.make_map(%afterOfP, %exactOfP, %textOfP) keys ["after", "exact", "text"] : INT, EXACT, TEXT
+  %afterCellOfP = db.static_map_key %held key "after" : (MAP) -> CELL
+  %exactCellOfP = db.static_map_key %held key "exact" : (MAP) -> CELL
+  %textCellOfP = db.static_map_key %held key "text" : (MAP) -> CELL
+  %p1, %e1, %t1, %s, %after1, %before1, %afterCell1, %exactCell1, %textCell1 = db.get_out_edges_by_type(%p, ["AT"], {%afterOfP, %beforeOfP, %afterCellOfP, %exactCellOfP, %textCellOfP}) : (NODE, INT, INT, CELL, CELL, CELL) -> (NODE, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, NODE, INT, INT, CELL, CELL, CELL)
+  %s2, %e2, %t2, %d, %p2, %after, %before, %afterCell, %exactCell, %textCell = db.get_out_edges_by_type(%s, ["DEPARTS"], {%p1, %after1, %before1, %afterCell1, %exactCell1, %textCell1}) : (NODE, NODE, INT, INT, CELL, CELL, CELL) -> (NODE, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, NODE, NODE, INT, INT, CELL, CELL, CELL)
   %minute = db.get_node_properties(%d, "minute") : (NODE) -> INT
   %start = db.get_node_properties(%d, "start") : (NODE) -> INT
   %end = db.get_node_properties(%d, "end") : (NODE) -> INT
@@ -85,12 +98,18 @@ func.func @main() {
   %p = db.scan_nodes_by_label(["Passenger"]) : NODE
   %afterOfP = db.get_node_properties(%p, "after") : (NODE) -> INT
   %beforeOfP = db.get_node_properties(%p, "before") : (NODE) -> INT
-  %p1, %e1, %t1, %s, %after1, %before1 = db.get_out_edges_by_type(%p, ["AT"], {%afterOfP, %beforeOfP}) : (NODE, INT, INT) -> (NODE, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, NODE, INT, INT)
-  %s2, %dOut, %minuteOut, %startOut, %endOut, %fixedOut, %p2 = db.dependent_join(%f, %s, {%p1}) where({%after1, %before1}) {
-  ^bb0(%d: NODE, %minute: INT, %start: INT, %end: INT, %fixed: FLAG, %after: INT, %before: INT):
+  %exactOfP = db.get_node_properties(%p, "exact") : (NODE) -> EXACT
+  %textOfP = db.get_node_properties(%p, "text") : (NODE) -> TEXT
+  %held = db.make_map(%afterOfP, %exactOfP, %textOfP) keys ["after", "exact", "text"] : INT, EXACT, TEXT
+  %afterCellOfP = db.static_map_key %held key "after" : (MAP) -> CELL
+  %exactCellOfP = db.static_map_key %held key "exact" : (MAP) -> CELL
+  %textCellOfP = db.static_map_key %held key "text" : (MAP) -> CELL
+  %p1, %e1, %t1, %s, %after1, %before1, %afterCell1, %exactCell1, %textCell1 = db.get_out_edges_by_type(%p, ["AT"], {%afterOfP, %beforeOfP, %afterCellOfP, %exactCellOfP, %textCellOfP}) : (NODE, INT, INT, CELL, CELL, CELL) -> (NODE, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, NODE, INT, INT, CELL, CELL, CELL)
+  %s2, %dOut, %minuteOut, %startOut, %endOut, %fixedOut, %p2 = db.dependent_join(%f, %s, {%p1}) where({%after1, %before1, %afterCell1, %exactCell1, %textCell1}) {
+  ^bb0(%d: NODE, %minute: INT, %start: INT, %end: INT, %fixed: FLAG, %after: INT, %before: INT, %afterCell: CELL, %exactCell: CELL, %textCell: CELL):
 TEST
     db.yield %ok : MASK
-  } : (!db.dependent_factor, NODE, NODE, INT, INT) -> (NODE, NODE, INT, INT, INT, FLAG, NODE)
+  } : (!db.dependent_factor, NODE, NODE, INT, INT, CELL, CELL, CELL) -> (NODE, NODE, INT, INT, INT, FLAG, NODE)
   db.output(%p2, %s2, %dOut, %minuteOut) names ["p", "s", "d", "minute"] : NODE, NODE, NODE, INT
   return
 }
@@ -173,6 +192,9 @@ protected:
                 writer.addNodeProperty<types::Int64>(passengerID, "before", after + 60);
             }
 
+            writer.addNodeProperty<types::Double>(passengerID, "exact", static_cast<double>(after) + 0.5);
+            writer.addNodeProperty<types::String>(passengerID, "text", std::to_string(after));
+
             writer.addEdge("AT", passengerID, stations[passenger % STATION_COUNT]);
         }
 
@@ -187,9 +209,17 @@ protected:
         replaceAll(program, "INT", INT);
         replaceAll(program, "FLAG", FLAG);
         replaceAll(program, "BOOL", BOOL);
+        replaceAll(program, "CELL", CELL);
+        replaceAll(program, "EXACT", EXACT);
+        replaceAll(program, "TEXT", TEXT);
+        replaceAll(program, "MAP", MAP);
     }
 
     void run(std::string_view programText, size_t chunkSize, const NLDependentJoinSettings& settings, NLOutputSink& sink) {
+        lower(programText, nullptr, &sink, chunkSize, settings);
+    }
+
+    void lower(std::string_view programText, std::string* printed, NLOutputSink* sink, size_t chunkSize, const NLDependentJoinSettings& settings) {
         const FrozenCommitTx transaction = _graph->openTransaction();
         const GraphReader reader = transaction.readGraph();
         const GraphView view = reader.getView();
@@ -211,10 +241,31 @@ protected:
         DBLowering lowering(&context, &view);
         lowering.lower(dbFunction, *nlModule);
 
-        LocalMemory memory;
-        NLInterpreter interpreter(*nlModule, &view, &sink, &memory, chunkSize);
-        interpreter.setDependentJoinSettings(settings);
-        interpreter.run();
+        if (printed) {
+            llvm::raw_string_ostream stream(*printed);
+            nlModule->print(stream);
+        }
+
+        if (sink) {
+            LocalMemory memory;
+            NLInterpreter interpreter(*nlModule, &view, sink, &memory, chunkSize);
+            interpreter.setDependentJoinSettings(settings);
+            interpreter.run();
+        }
+    }
+
+    // Whether the probe of the join tests @param test itself, before it writes a pair
+    bool testsInTheProbe(std::string_view test, std::string_view mask) {
+        std::string join;
+        writeProgram(JOIN, test, mask, join);
+
+        std::string plan;
+        lower(join, &plan, nullptr, 0, NLDependentJoinSettings());
+
+        const size_t probe = plan.find("nl.dependent_probe");
+        const size_t endOfLine = plan.find('\n', probe);
+
+        return probe != std::string::npos && plan.substr(probe, endOfLine - probe).find(" where(") != std::string::npos;
     }
 
     static NLDependentJoinSettings keepingEveryRow() {
@@ -274,6 +325,60 @@ TEST_F(DependentJoinConditionTest, comparesAColumnOfTheFactorWithOneOfTheRow) {
 
         expectRowsOfTheChain(test, BOOL);
     }
+}
+
+TEST_F(DependentJoinConditionTest, comparesACellOfTheRowHoldingAnInteger) {
+    for (const std::string_view comparison : {"gt", "gte", "lt", "lte", "eq", "neq"}) {
+        std::string test = "  %ok = db.";
+        test += comparison;
+        test += " %minute, %afterCell : (INT, CELL) -> BOOL\n";
+
+        expectRowsOfTheChain(test, BOOL);
+        EXPECT_TRUE(testsInTheProbe(test, BOOL)) << test;
+    }
+}
+
+// No minute equals a number and a half, so the equality is left out: it keeps no pair
+TEST_F(DependentJoinConditionTest, comparesACellOfTheRowHoldingADouble) {
+    for (const std::string_view comparison : {"gt", "gte", "lt", "lte", "neq"}) {
+        std::string test = "  %ok = db.";
+        test += comparison;
+        test += " %exactCell, %minute : (CELL, INT) -> BOOL\n";
+
+        expectRowsOfTheChain(test, BOOL);
+        EXPECT_TRUE(testsInTheProbe(test, BOOL)) << test;
+    }
+}
+
+// A number and a text have no order, so no pair holds; they are unequal, so every pair with a
+// minute holds
+TEST_F(DependentJoinConditionTest, comparesACellOfTheRowHoldingText) {
+    const std::string_view unequal = "  %ok = db.neq %minute, %textCell : (INT, CELL) -> BOOL\n";
+    expectRowsOfTheChain(unequal, BOOL);
+    EXPECT_TRUE(testsInTheProbe(unequal, BOOL));
+
+    const std::string_view test =
+        "  %later = db.gt %minute, %textCell : (INT, CELL) -> BOOL\n"
+        "  %early = db.lt %minute, %after : (INT, INT) -> BOOL\n"
+        "  %ok = db.or %later, %early : (BOOL, BOOL) -> BOOL\n";
+    expectRowsOfTheChain(test, BOOL);
+    EXPECT_TRUE(testsInTheProbe(test, BOOL));
+}
+
+TEST_F(DependentJoinConditionTest, testsInTheProbeWhatReadsTheTable) {
+    EXPECT_TRUE(testsInTheProbe("  %ok = db.gte %minute, %after : (INT, INT) -> BOOL\n", BOOL));
+    EXPECT_TRUE(testsInTheProbe("  %ok = db.lt %minute, %end : (INT, INT) -> BOOL\n", BOOL));
+    EXPECT_TRUE(testsInTheProbe("  %ok = db.not %fixed : (FLAG) -> BOOL\n", BOOL));
+    EXPECT_TRUE(testsInTheProbe(WINDOW, FLAG));
+}
+
+TEST_F(DependentJoinConditionTest, testsAfterTheProbeWhatItsProgramCannotRun) {
+    EXPECT_FALSE(testsInTheProbe("  %ok = db.lt %after, %before : (INT, INT) -> BOOL\n", BOOL));
+
+    const std::string_view computed =
+        "  %later = db.add %minute, %five : (INT, !db.column<i64>) -> INT\n"
+        "  %ok = db.gt %later, %before : (INT, INT) -> BOOL\n";
+    EXPECT_FALSE(testsInTheProbe(computed, BOOL));
 }
 
 TEST_F(DependentJoinConditionTest, comparesTwoColumnsOfTheFactor) {

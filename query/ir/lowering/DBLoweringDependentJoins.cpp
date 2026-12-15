@@ -15,6 +15,7 @@
 
 #include "DBCarriedColumns.h"
 #include "DBLoweringRowFlow.h"
+#include "DBProbeCondition.h"
 #include "DBPassUtils.h"
 #include "IRConstantColumn.h"
 #include "NLOps.h"
@@ -98,6 +99,8 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
         _runningChains.pop_back();
     }
 
+    _joinsTestedByTheirProbe.erase(join.getOperation());
+
     if (startsAStream) {
         _dependentStream = outerStream;
         closeDependentStream(stream);
@@ -118,31 +121,72 @@ nl::Call DBLowering::lowerKeptPath(mlir::db::DependentJoin join,
 
     setInsertionInto(path);
 
+    const size_t keyCount = join.getKeys().size();
+    const size_t carriedCount = join.getColumnsToCarry().size();
+    const llvm::ArrayRef<mlir::Value> probeKeys = probeChunks.take_front(keyCount);
+    const llvm::ArrayRef<mlir::Type> tableTypes = resultTypes.drop_front(probeChunks.size());
+
+    llvm::SmallVector<mlir::Value, 4> conditionChunks;
+    collectConditionChunks(join, probeKeys, probeChunks.drop_front(keyCount), conditionChunks);
+
+    llvm::SmallVector<mlir::Type, 4> conditionTypes;
+    for (const mlir::Value chunk : conditionChunks) {
+        conditionTypes.push_back(chunk.getType());
+    }
+
+    // A condition the probe can run is tested before a pair is written: the probe then pairs
+    // the key and the carry set alone, and reads the other condition columns once per row
+    DBProbeCondition program;
+    const bool testsInTheProbe = program.match(join, tableTypes, conditionTypes);
+    const llvm::ArrayRef<mlir::Value> probedChunks = testsInTheProbe ? probeChunks.take_front(keyCount + carriedCount) : probeChunks;
+    const size_t pairedCount = probedChunks.size() - keyCount;
+
+    llvm::SmallVector<mlir::Type, 16> chunkTypes;
+    for (const mlir::Value chunk : probedChunks) {
+        chunkTypes.push_back(chunk.getType());
+    }
+    chunkTypes.append(tableTypes.begin(), tableTypes.end());
+
     // The probe lays out the columns it pairs, the key then the carry set, then the
     // factor's, where the join's results put the factor's between the two
-    const nl::IteratorType iteratorType = nl::IteratorType::get(_builder.getContext(), resultTypes);
-    nl::DependentProbe probe = _builder.create<nl::DependentProbe>(_builder.getUnknownLoc(), iteratorType, state, slots, probeChunks);
-    buildLoopForSource(probe.getResult(), join.getOperation());
+    const mlir::Location loc = _builder.getUnknownLoc();
+    const nl::IteratorType iteratorType = nl::IteratorType::get(_builder.getContext(), chunkTypes);
+    const llvm::ArrayRef<mlir::Value> testedChunks = testsInTheProbe ? llvm::ArrayRef<mlir::Value>(conditionChunks) : llvm::ArrayRef<mlir::Value>();
+    nl::DependentProbe probe = _builder.create<nl::DependentProbe>(loc, iteratorType, state, slots, probedChunks, testedChunks);
 
-    const size_t keyCount = join.getKeys().size();
-    const size_t pairedCount = probeChunks.size() - keyCount;
+    if (testsInTheProbe) {
+        const mlir::OpBuilder::InsertionGuard guard(_builder);
+
+        llvm::SmallVector<mlir::Type, 8> argumentTypes(tableTypes.begin(), tableTypes.end());
+        argumentTypes.append(conditionTypes.begin(), conditionTypes.end());
+        const llvm::SmallVector<mlir::Location, 8> locations(argumentTypes.size(), loc);
+
+        mlir::Block* const condition = _builder.createBlock(&probe.getCondition(), {}, argumentTypes, locations);
+        program.emit(_builder, condition);
+
+        _joinsTestedByTheirProbe.insert(join.getOperation());
+    }
+
+    buildLoopForSource(probe.getResult(), join.getOperation());
 
     mlir::Block* const pairs = _innermostLoopBody;
     const llvm::SmallVector<mlir::Value, 16> pairChunks(pairs->args_begin(), pairs->args_end());
     const llvm::ArrayRef<mlir::Value> keyChunks = llvm::ArrayRef<mlir::Value>(pairChunks).take_front(keyCount);
-    const llvm::ArrayRef<mlir::Value> pairedChunks = llvm::ArrayRef<mlir::Value>(pairChunks).slice(keyCount, pairedCount);
+    const llvm::ArrayRef<mlir::Value> pairedPairChunks = llvm::ArrayRef<mlir::Value>(pairChunks).slice(keyCount, pairedCount);
 
     for (const auto [index, result] : llvm::enumerate(join.getKeyResults())) {
         _valueMap[result] = keyChunks[index];
     }
     for (const auto [index, result] : llvm::enumerate(join.getCarriedResults())) {
-        _valueMap[result] = pairedChunks[index];
+        _valueMap[result] = pairedPairChunks[index];
     }
     for (const auto [index, result] : llvm::enumerate(join.getFactorResults())) {
         _valueMap[result] = pairChunks[keyCount + pairedCount + index];
     }
 
-    bindConditionArguments(join, keyChunks, pairedChunks);
+    if (!testsInTheProbe) {
+        bindConditionArguments(join, keyChunks, pairedPairChunks);
+    }
 
     nl::Call call = callTail(join, tail);
 
@@ -180,6 +224,11 @@ nl::Call DBLowering::lowerChainPath(mlir::db::DependentJoin join,
         call = callDependentChain(join, path, probeChunks, tail);
     } else {
         lowerChain(join, probeChunks);
+
+        if (_joinsTestedByTheirProbe.contains(join.getOperation())) {
+            lowerJoinCondition(join);
+        }
+
         call = callTail(join, tail);
     }
 
@@ -293,6 +342,10 @@ nl::Call DBLowering::lowerChainRows(mlir::db::DependentJoin join,
 
     const llvm::SmallVector<mlir::Value, 4> keyRowChunks(rowsBlock->args_begin(), rowsBlock->args_begin() + keyCount);
     bindConditionArguments(join, keyRowChunks, pairedChunks);
+
+    if (_joinsTestedByTheirProbe.contains(join.getOperation())) {
+        lowerJoinCondition(join);
+    }
 
     nl::Call call = callTail(join, tail);
 
@@ -416,6 +469,25 @@ void DBLowering::collectPairedColumns(mlir::db::DependentJoin join, llvm::SmallV
     }
 }
 
+void DBLowering::collectConditionChunks(mlir::db::DependentJoin join,
+                                        llvm::ArrayRef<mlir::Value> keyChunks,
+                                        llvm::ArrayRef<mlir::Value> pairedChunks,
+                                        llvm::SmallVectorImpl<mlir::Value>& chunks) {
+    llvm::SmallVector<mlir::Value, 8> pairedColumns;
+    collectPairedColumns(join, pairedColumns);
+
+    const mlir::OperandRange keys = join.getKeys();
+    for (const mlir::Value column : join.getConditionColumns()) {
+        const size_t keyIndex = static_cast<size_t>(llvm::find(keys, column) - keys.begin());
+
+        if (keyIndex < keys.size()) {
+            chunks.push_back(keyChunks[keyIndex]);
+        } else {
+            chunks.push_back(pairedChunks[llvm::find(pairedColumns, column) - pairedColumns.begin()]);
+        }
+    }
+}
+
 void DBLowering::bindConditionArguments(mlir::db::DependentJoin join,
                                         llvm::ArrayRef<mlir::Value> keyChunks,
                                         llvm::ArrayRef<mlir::Value> pairedChunks) {
@@ -424,11 +496,10 @@ void DBLowering::bindConditionArguments(mlir::db::DependentJoin join,
         return;
     }
 
-    llvm::SmallVector<mlir::Value, 8> pairedColumns;
-    collectPairedColumns(join, pairedColumns);
+    llvm::SmallVector<mlir::Value, 4> conditionChunks;
+    collectConditionChunks(join, keyChunks, pairedChunks, conditionChunks);
 
     mlir::Block& body = condition.front();
-    const mlir::OperandRange keys = join.getKeys();
     const mlir::ResultRange factorResults = join.getFactorResults();
     const size_t factorCount = factorResults.size();
 
@@ -436,15 +507,8 @@ void DBLowering::bindConditionArguments(mlir::db::DependentJoin join,
         _valueMap[body.getArgument(static_cast<unsigned>(index))] = mapValue(result);
     }
 
-    for (const auto [index, column] : llvm::enumerate(join.getConditionColumns())) {
-        const mlir::BlockArgument argument = body.getArgument(static_cast<unsigned>(factorCount + index));
-        const size_t keyIndex = static_cast<size_t>(llvm::find(keys, column) - keys.begin());
-
-        if (keyIndex < keys.size()) {
-            _valueMap[argument] = keyChunks[keyIndex];
-        } else {
-            _valueMap[argument] = pairedChunks[llvm::find(pairedColumns, column) - pairedColumns.begin()];
-        }
+    for (const auto [index, chunk] : llvm::enumerate(conditionChunks)) {
+        _valueMap[body.getArgument(static_cast<unsigned>(factorCount + index))] = chunk;
     }
 }
 
@@ -488,9 +552,9 @@ void DBLowering::collectReadResults(mlir::db::DependentJoin join, llvm::SmallVec
 void DBLowering::collectTailColumns(mlir::db::DependentJoin join, llvm::SmallVectorImpl<mlir::Value>& columns) {
     collectReadResults(join, columns);
 
-    // The tail tests the condition, on the columns its arguments read
+    // The tail tests the condition its paths did not, on the columns its arguments read
     mlir::Region& condition = join.getCondition();
-    if (condition.empty()) {
+    if (condition.empty() || _joinsTestedByTheirProbe.contains(join.getOperation())) {
         return;
     }
 
@@ -538,7 +602,11 @@ void DBLowering::lowerTail(mlir::db::DependentJoin join, nl::Subroutine tail, nl
     _innermostCardinality = body->getArgument(0);
 
     setInsertionInto(body);
-    lowerJoinCondition(join);
+
+    if (!_joinsTestedByTheirProbe.contains(join.getOperation())) {
+        lowerJoinCondition(join);
+    }
+
     lowerStreamFrom(join->getNextNode());
 
     _rootBlock = previousRoot;
