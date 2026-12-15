@@ -496,11 +496,7 @@ void NLExecutor::runDependentKept(NLExecutionContext* context, NLFunctionData* d
 
 void NLExecutor::runDependentProbeLoop(NLExecutionContext* context, NLFunctionData* data) {
     NLDependentProbeLoopData* probe = static_cast<NLDependentProbeLoopData*>(data);
-    NLDependentBuffer* buffer = probe->getBuffer();
-    buffer->seal();
-
-    const std::vector<uint64_t>& slots = probe->getSlots()->getRaw();
-    const size_t rowCount = slots.size();
+    probe->getBuffer()->seal();
 
     const size_t chunkSize = context->getChunkSize();
     const NLLimitState* limit = probe->getLimit();
@@ -511,35 +507,14 @@ void NLExecutor::runDependentProbeLoop(NLExecutionContext* context, NLFunctionDa
     probeRaw.resize(chunkSize);
     tableRaw.resize(chunkSize);
 
-    // A step may start and end partway through the run of one row, so the cursor holds the
-    // row reached and how far into its run the pairs have gone. A join of the same factor
-    // nested in the body grows the table, so its runs and order are read again each step.
-    size_t row = 0;
-    size_t runPosition = 0;
+    NLDependentProbeWriter* writer = probe->getWriter();
+    writer->setSlots(probe->getSlots()->getRaw());
 
     NLStepBudget budget(limit, chunkSize, /*sizesSteps=*/limit != nullptr);
 
-    while (row < rowCount && !budget.isSpent()) {
+    while (writer->isValid() && !budget.isSpent()) {
         const size_t stepBudget = budget.nextStepRows();
-        const std::vector<size_t>& order = buffer->getRowOrder();
-        size_t pairCount = 0;
-
-        while (row < rowCount && pairCount < stepBudget) {
-            const NLDependentBuffer::Run run = buffer->getRun(slots[row]);
-            const size_t taken = std::min(run._size - runPosition, stepBudget - pairCount);
-            const auto runRows = order.begin() + static_cast<std::ptrdiff_t>(run._begin + runPosition);
-
-            std::fill_n(probeRaw.begin() + static_cast<std::ptrdiff_t>(pairCount), taken, row);
-            std::copy_n(runRows, taken, tableRaw.begin() + static_cast<std::ptrdiff_t>(pairCount));
-            pairCount += taken;
-            runPosition += taken;
-
-            if (runPosition == run._size) {
-                row++;
-                runPosition = 0;
-            }
-        }
-
+        const size_t pairCount = writer->fill(std::span {probeRaw}.first(stepBudget), std::span {tableRaw}.first(stepBudget));
         if (pairCount == 0) {
             return;
         }

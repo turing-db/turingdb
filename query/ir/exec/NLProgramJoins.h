@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "NLDependentBuffer.h"
+#include "NLDependentProbeWriter.h"
 #include "NLHashJoinIndex.h"
 #include "NLValueStore.h"
 #include "columns/ColumnVector.h"
@@ -346,6 +347,8 @@ public:
     ColumnVector<size_t>* getProbeIndices() { return &_probeIndices; }
     ColumnVector<size_t>* getTableIndices() { return &_tableIndices; }
 
+    NLDependentProbeWriter* getWriter() { return &_writer; }
+
     NLStmtContainer* getStmts() { return &_stmts; }
     const NLStmtContainer* getStmts() const { return &_stmts; }
 
@@ -357,6 +360,7 @@ private:
     NLLimitState* _limit {nullptr};
     ColumnVector<size_t> _probeIndices;
     ColumnVector<size_t> _tableIndices;
+    NLDependentProbeWriter _writer;
     NLStmtContainer _stmts;
 };
 
