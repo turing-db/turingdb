@@ -12,6 +12,7 @@ set(ast_sources
 
     decl/DeclContext.cpp
     decl/ListShape.cpp
+    decl/MapShape.cpp
     decl/ParameterDecl.cpp
     decl/PatternData.cpp
     decl/SchemaNameRef.cpp

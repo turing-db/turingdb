@@ -150,7 +150,7 @@ ValueType db::elementTypeToValueType(mlir::Type elementType) {
         return ValueType::Duration;
     } else if (mlir::isa<mlir::storage::PointType>(elementType)) {
         return ValueType::Point;
-    } else if (mlir::isa<mlir::storage::MapType>(elementType)) {
+    } else if (mlir::storage::namesAMap(elementType)) {
         return ValueType::Map;
     } else if (mlir::isa<mlir::storage::BoolType>(elementType)) {
         return ValueType::Bool;
@@ -239,7 +239,8 @@ mlir::Type db::unwoundElementType(mlir::MLIRContext* context, mlir::Type sourceE
     // scalars.
     const mlir::Type listElement = listType.getElementType();
     const bool drainsToANullableChunk = elementTypeToValueType(listElement) != ValueType::Invalid
-                                     || mlir::storage::namesASchemaID(listElement);
+                                     || mlir::storage::namesASchemaID(listElement)
+                                     || mlir::isa<mlir::storage::RecordRefType>(listElement);
     if (mlir::holdsItsOwnNull(listElement)) {
         return listElement;
     } else if (!drainsToANullableChunk) {

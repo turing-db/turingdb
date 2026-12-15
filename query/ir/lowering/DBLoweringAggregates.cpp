@@ -8,9 +8,11 @@
 #include "mlir/IR/Types.h"
 
 #include "NLOps.h"
+#include "DBLoweringChunkTypes.h"
 
 #include "NullLiteralType.h"
 
+#include "IRRecordSettings.h"
 #include "IRException.h"
 #include "llvm/Support/Casting.h"
 
@@ -84,7 +86,7 @@ mlir::Type aggregateResultElementType(mlir::OpBuilder& builder,
             // strings, bools, instants, points, lists, maps, and cells of different types -
             // but an embedding has no order.
             const bool isList = mlir::isa<storage::ListType>(inputElement);
-            const bool isMap = mlir::isa<storage::MapType>(inputElement);
+            const bool isMap = storage::namesAMap(inputElement);
             const bool isOrderable = isNumeric || isString || isBool || isDateTime || isDuration
                                   || isPoint || isList || isMap || isTaggedCell;
             if (!isOrderable) {
@@ -585,19 +587,25 @@ nl::CollectUpdate DBLowering::lowerCollectUpdate(mlir::db::Collect collect, mlir
     // The nl chunks the columns lowered to: the grouping keys first, then the collected
     // value columns, then the aggregate inputs. nl.collect_update appends these to the
     // per-group lists.
-    llvm::SmallVector<mlir::Value, 4> chunks;
-    for (const mlir::Value column : columns) {
-        chunks.push_back(mapValue(column));
-    }
-
     // Collect::verify guarantees at least one value column after the keys, so an empty
     // column set here means unverified IR - a defensive backstop, as in
     // lowerGroupAggregate.
-    if (chunks.empty()) {
+    if (columns.empty()) {
         throw IRException("db.collect requires at least one column");
     }
 
-    const size_t valueCount = chunks.size() - keyCount - kinds.size();
+    const size_t valueCount = columns.size() - keyCount - kinds.size();
+    const llvm::ArrayRef<int64_t> distinctValues = collect.getDistinctValues().value_or(llvm::ArrayRef<int64_t> {});
+
+    // A value the collect only gathers is taken as it is, so a record handle is gathered as
+    // the handle. A key, an aggregate input and a value deduplicated are read.
+    llvm::SmallVector<mlir::Value, 4> chunks;
+    for (const auto [columnIndex, column] : llvm::enumerate(columns)) {
+        const bool isAValue = columnIndex >= keyCount && columnIndex < keyCount + valueCount;
+        const bool isOnlyGathered = isAValue && !llvm::is_contained(distinctValues, static_cast<int64_t>(columnIndex - keyCount));
+
+        chunks.push_back(isOnlyGathered ? carriedValue(column) : mapValue(column));
+    }
 
     // The grouping keys are laid out first, as lowerGroupAggregate lays its own: the group
     // assignment reads a row of every key per row of the step, which a constant key has none of.
@@ -608,13 +616,30 @@ nl::CollectUpdate DBLowering::lowerCollectUpdate(mlir::db::Collect collect, mlir
     // read from - the driving relation when the collect has no keys. The aggregate
     // inputs beside it are laid out the same way, as lowerGroupAggregate lays its own.
     const mlir::Value cardinality = keyCount > 0 ? chunks.front() : rowsInFlight();
+
+    // The chunks as the columns lowered to them, where a record is still the build it came
+    // from: the layout below hides that build behind the rows it lays a constant one over
+    const llvm::SmallVector<mlir::Value, 4> columnChunks(chunks.begin(), chunks.end());
+
     for (size_t inputIndex = keyCount; inputIndex < chunks.size(); inputIndex++) {
         chunks[inputIndex] = rowAlignedChunk(chunks[inputIndex], cardinality);
     }
 
+    // The update folds each step's chunk of every column into the per-group lists. It
+    // sits in the innermost producing loop body, where all columns are bound together
+    // (the same block db.output would emit from), so the group assignment and the
+    // per-group appends stay row-aligned.
+    mlir::Block* const updateBlock = accumulatorUpdateBlock(ownerBlock(chunks.front()));
+
     for (size_t valueIndex = 0; valueIndex < valueCount; valueIndex++) {
         const size_t chunkIndex = keyCount + valueIndex;
-        chunks[chunkIndex] = collectedValueChunk(chunks[chunkIndex]);
+        const bool distinct = llvm::is_contained(distinctValues, static_cast<int64_t>(valueIndex));
+
+        if (keepsRecordsInTheirTable(columnChunks[chunkIndex], distinct, state)) {
+            chunks[chunkIndex] = keptRecordsChunk(columnChunks[chunkIndex], cardinality, updateBlock);
+        } else {
+            chunks[chunkIndex] = collectedValueChunk(chunks[chunkIndex]);
+        }
     }
 
     // A reduction beside the lists reads its input as it does under a grouped
@@ -628,13 +653,37 @@ nl::CollectUpdate DBLowering::lowerCollectUpdate(mlir::db::Collect collect, mlir
         }
     }
 
-    // The update folds each step's chunk of every column into the per-group lists. It
-    // sits in the innermost producing loop body, where all columns are bound together
-    // (the same block db.output would emit from), so the group assignment and the
-    // per-group appends stay row-aligned.
-    const mlir::Value representative = chunks.front();
-    setInsertionInto(accumulatorUpdateBlock(ownerBlock(representative)));
+    setInsertionInto(updateBlock);
     return _builder.create<nl::CollectUpdate>(_builder.getUnknownLoc(), state, chunks);
+}
+
+bool DBLowering::keepsRecordsInTheirTable(mlir::Value valueChunk, bool distinctValues, mlir::Value state) const {
+    const bool buildsTheRecordHere = valueChunk.getDefiningOp<nl::MakeMap>();
+    const bool gathersOncePerRun = ownerBlock(state) == _entryBlock;
+
+    return IRRecordSettings::keepsCollectedRecords() && buildsTheRecordHere && gathersOncePerRun && !distinctValues;
+}
+
+mlir::Value DBLowering::keptRecordsChunk(mlir::Value recordChunk, mlir::Value cardinality, mlir::Block* block) {
+    nl::MakeMap build = recordChunk.getDefiningOp<nl::MakeMap>();
+
+    mlir::MLIRContext* const context = _builder.getContext();
+    const nl::ChunkType nullIntegers = nl::ChunkType::get(context, storage::NullableType::get(context, _builder.getIntegerType(64)));
+
+    // A table column holds null in the row a missing record reads, so each field is kept in
+    // the chunk that can hold one, and the null literal in a column of null integers
+    llvm::SmallVector<mlir::Value, 8> fieldChunks;
+    for (const mlir::Value fieldChunk : build.getValues()) {
+        const mlir::Value rows = rowAlignedChunk(fieldChunk, cardinality);
+        const bool isTheNullLiteral = isUntypedNullChunk(rows.getType());
+
+        fieldChunks.push_back(isTheNullLiteral ? typedNullChunk(rows, nullIntegers) : paddedColumnChunk(rows));
+    }
+
+    setInsertionInto(block);
+    _keepsRecords = true;
+
+    return _builder.create<nl::KeepRecords>(_builder.getUnknownLoc(), fieldChunks, build.getKeys()).getResult();
 }
 
 void DBLowering::lowerCollectDrain(mlir::db::Collect collect, mlir::Value state, nl::CollectUpdate update) {
@@ -745,7 +794,7 @@ mlir::Value DBLowering::reducedValueChunk(mlir::Value chunk) {
 
     if (mlir::isa<storage::AnyType>(element)) {
         return chunk;
-    } else if (mlir::isa<storage::ListType, storage::MapType>(element)) {
+    } else if (mlir::isa<storage::ListType, storage::MapType, storage::RecordType>(element)) {
         return toNullableChunk(chunk, element);
     } else {
         return nullableValueChunk(chunk);

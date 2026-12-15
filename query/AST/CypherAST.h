@@ -90,6 +90,7 @@ class YieldClause;
 class YieldItems;
 class DeclContext;
 class VarDecl;
+class MapShape;
 class ParameterDecl;
 class NodePatternData;
 class EdgePatternData;
@@ -202,6 +203,7 @@ public:
     friend ChangeQuery;
     friend DeclContext;
     friend VarDecl;
+    friend MapShape;
     friend ParameterDecl;
     friend NodePatternData;
     friend EdgePatternData;
@@ -347,6 +349,7 @@ private:
     QueryCommands _subQueries;
     std::vector<DeclContext*> _declContexts;
     std::vector<VarDecl*> _varDecls;
+    std::vector<MapShape*> _mapShapes;
     std::vector<ParameterDecl*> _parameterDecls;
     std::unordered_map<std::string_view, ParameterDecl*> _parameterDeclMap;
     std::vector<NodePatternData*> _nodePatternDatas;
@@ -381,6 +384,7 @@ private:
 
     void addDeclContext(DeclContext* ctxt);
     void addVarDecl(VarDecl* decl);
+    void addMapShape(MapShape* shape);
     void addParameterDecl(ParameterDecl* decl);
     void addNodePatternData(NodePatternData* data);
     void addEdgePatternData(EdgePatternData* data);

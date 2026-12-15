@@ -87,6 +87,47 @@ RETURN {k: 1}[b]`. A base holding 1 raises `Index operator [] can only be applie
 map, a node or a relationship, not 'Integer'`. An integer, a string or a null index keeps the op it
 emitted before.
 
+# A map the query spells is a record
+
+`{arrival: t, path: p}` holds the same two keys on every row, and the values under one key
+share a type. The plan knows both, where a map read from a property, a parameter or a
+projection holds whatever keys its row gave it. Such a map is a record.
+
+**The type.** `!storage.record<arrival: !storage.nullable<i64>, path: !storage.list<!storage.node_id>>`
+names the keys, sorted, and the type of the values under each. `db.make_map` infers it from
+its keys and its operands. A record is a map to every op that reads one: it is returned,
+compared, ordered, grouped on, written to a property and read by `keys()` as the map it is. A
+map whose values are all literals stays a `db.constant` of type `!storage.map`, whose key reads
+`fold_constant_map_keys` answers when the plan is built.
+
+**The analyzer.** A map literal carries a `MapShape` in its `ExprType`: each key with the type
+of its value. The shape follows the map into a variable, through `collect`, a list
+comprehension, a slice and an `UNWIND`, as the leaf of the list's shape. `m.arrival` is then
+typed as the field is: an integer, where a key read of any other map is a value typed row by
+row. What merges maps drops the shape, and reads behind it are typed row by row as before: a
+CASE, a `coalesce`, the branches of a UNION or a WHEN, a list literal, an index (`rows[0]`),
+`head` and `last`, and the accumulator of a `reduce`.
+
+**A record of the row.** `db.make_map` lowers to `nl.make_map`, whose result is a chunk of
+records. A key read of it is the chunk the value came from, so it copies nothing and compares
+no key name. Lowering erases the `nl.make_map` where nothing read the map itself. Where an op
+carries the record first (a sort, a filter, a join), the map is built and the read is an
+`nl.record_field`, which reads the key out of the row's map under the field's type.
+
+**A record a collect gathers.** `collect({arrival: t, path: p})` lowers to an
+`nl.keep_records` feeding the collect. It appends each row's fields, as one row, to the table
+the program keeps the records of that type in, a column per field, and hands the collect the
+8-byte handle of the row (`!storage.record_ref<...>`). The collected list is a list of
+handles. A list comprehension, a slice and an `UNWIND` over it move handles, and a key read
+is an `nl.record_field` that gathers the field's column at the handles' rows. Where the
+record, or a list of them, is read as a value (returned, compared, keyed on, put in a list or
+a map) `nl.record_to_map` builds the map of each row there. A null under a key is kept as the
+field holding null. Row 0 of a table holds null in every field: it is the row a missing
+handle reads.
+
+A table lives until the run ends, so only a collect that runs once per run keeps its records
+in one. A collect in a body run per row, and a `collect(DISTINCT ...)`, gather the maps.
+
 # Reading through a nested value
 
 `m.a.b` reads `b` out of the value `m.a` holds, as `n.attrs.b` reads it out of a stored map. The

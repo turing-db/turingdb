@@ -41,6 +41,7 @@ bool mlir::isReadAsCells(Type elementType) {
                storage::PathType,
                storage::ListType,
                storage::MapType,
+               storage::RecordType,
                storage::AnyType,
                storage::NullableType>(elementType);
 }

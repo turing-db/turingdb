@@ -87,7 +87,7 @@ TEST_F(NestedMapKeyTest, raisesOnAKeyOfAValueThatHoldsNone) {
     expectError("WITH {d: 1} AS m RETURN m.d.e", "Type mismatch: a value of type 'Integer' has no property 'e'");
     expectError("WITH {d: [1]} AS m RETURN m.d.e", "Type mismatch: a value of type 'List' has no property 'e'");
     expectError("WITH {a: {b: 'x'}} AS m RETURN m.a.b.c", "Type mismatch: a value of type 'String' has no property 'c'");
-    expectError("WITH {d: datetime('2020-03-04T00:00:00Z')} AS m RETURN m.d.year.x",
+    expectError("WITH [{d: datetime('2020-03-04T00:00:00Z')}][0] AS m RETURN m.d.year.x",
                 "Type mismatch: a value of type 'Integer' has no property 'x'");
 }
 

@@ -860,6 +860,7 @@ void ReadStmtAnalyzer::analyze(UnwindStmt* unwind) {
     // Unwinding a list of lists leaves a list, so the variable carries the shape it has
     // left: what a second UNWIND of it reads to know its own elements.
     itemDecl->setListShape(arg->getListShape().unwound());
+    itemDecl->setMapShape(arg->getType() == EvaluatedType::List ? arg->getMapShape() : nullptr);
 }
 
 void ReadStmtAnalyzer::throwIfPropertiesParameter(const EntityPattern* entity) const {

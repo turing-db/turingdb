@@ -136,9 +136,9 @@ TEST_F(LiteralMapKeyTest, raisesOnAKeyOfAValueThatHoldsNone) {
 }
 
 TEST_F(LiteralMapKeyTest, raisesOnAKeyOfADatetimeACellHolds) {
-    expectError("WITH {d: datetime('2020-03-04T00:00:00Z')} AS m RETURN m['d']['year']",
+    expectError("WITH [{d: datetime('2020-03-04T00:00:00Z')}][0] AS m RETURN m['d']['year']",
                 "Index operator [] can only be applied to a list, a map, a node or a relationship, not 'DateTime'");
-    expectRows("WITH {d: datetime('2020-03-04T00:00:00Z')} AS m RETURN m['d'].year", {{"2020"}});
+    expectRows("WITH [{d: datetime('2020-03-04T00:00:00Z')}][0] AS m RETURN m['d'].year", {{"2020"}});
 }
 
 TEST_F(LiteralMapKeyTest, rejectsAKeyOfAValueWithoutKeys) {

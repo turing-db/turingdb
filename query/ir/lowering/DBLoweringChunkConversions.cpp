@@ -192,7 +192,7 @@ mlir::Value DBLowering::paddedColumnChunk(mlir::Value chunk) {
 
     const mlir::Type element = chunkType.getElementType();
 
-    if (mlir::isa<storage::ListType, storage::MapType>(element)) {
+    if (mlir::isa<storage::ListType, storage::MapType, storage::RecordType>(element)) {
         return nullableContainerChunk(chunk);
     } else if (mlir::isa<storage::BoolType>(element)) {
         return nullableValueChunk(chunk);

@@ -1,6 +1,7 @@
 set(exec_sources
     NLProgram.cpp
     NLProgramRows.cpp
+    NLProgramRecords.cpp
     NLColumnFunctions.cpp
     NLGroupHashTable.cpp
     NLSerializedKey.cpp
@@ -35,6 +36,7 @@ set(exec_sources
     NLExecutorOrdering.cpp
     NLExecutorPaths.cpp
     NLExecutorProperties.cpp
+    NLExecutorRecords.cpp
     NLExecutorRows.cpp
     NLExecutorScans.cpp
     NLExecutorSources.cpp
@@ -62,6 +64,7 @@ set(exec_sources
     NLTranslatorLists.cpp
     NLTranslatorParameters.cpp
     NLTranslatorPaths.cpp
+    NLTranslatorRecords.cpp
     NLTranslatorProperties.cpp
     NLTranslatorRows.cpp
     NLTranslatorScans.cpp

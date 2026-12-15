@@ -7,6 +7,8 @@
 
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
+#include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/TypeSwitch.h"
 
 using namespace mlir::storage;
@@ -91,6 +93,42 @@ mlir::Type mlir::storage::joinedElementType(Type lhs, Type rhs) {
 
 bool mlir::storage::namesASchemaID(Type type) {
     return isa<LabelIDType, EdgeTypeIDType, PropertyTypeIDType, ValueTypeType>(type);
+}
+
+bool mlir::storage::namesAMap(Type type) {
+    return isa<MapType, RecordType>(type);
+}
+
+RecordType mlir::storage::recordTypeOf(Type elementType) {
+    const NullableType nullable = llvm::dyn_cast_or_null<NullableType>(elementType);
+    const Type value = nullable ? nullable.getValueType() : elementType;
+
+    if (const RecordRefType handle = llvm::dyn_cast_or_null<RecordRefType>(value)) {
+        return handle.getRecordType();
+    }
+
+    return llvm::dyn_cast_or_null<RecordType>(value);
+}
+
+void mlir::storage::collectRecordFields(ArrayAttr keys,
+                                        TypeRange valueTypes,
+                                        llvm::SmallVectorImpl<std::pair<StringAttr, Type>>& fields,
+                                        llvm::function_ref<Type(Type)> elementOf) {
+    if (!keys) {
+        return;
+    }
+
+    llvm::SmallDenseSet<llvm::StringRef, 8> seenNames;
+
+    for (const auto [key, valueType] : llvm::zip(keys, valueTypes)) {
+        const StringAttr name = llvm::dyn_cast<StringAttr>(key);
+        if (!name || !seenNames.insert(name.getValue()).second) {
+            continue;
+        }
+
+        const Type element = elementOf(valueType);
+        fields.emplace_back(name, element ? element : Type(NoneType::get(valueType.getContext())));
+    }
 }
 
 void RecordType::splitSortedFields(llvm::MutableArrayRef<std::pair<mlir::StringAttr, mlir::Type>> fields,

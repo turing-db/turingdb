@@ -96,7 +96,7 @@ mlir::Type sizeElement(mlir::MLIRContext* context, mlir::Type inputElement) {
 
 mlir::Type isEmptyElement(mlir::MLIRContext* context, mlir::Type inputElement) {
     const bool readsAValue = readsAList(inputElement)
-                          || mlir::isa<storage::StringType, storage::MapType>(inputElement);
+                          || mlir::isa<storage::StringType, storage::MapType, storage::RecordType>(inputElement);
 
     if (!readsAValue) {
         return mlir::Type {};

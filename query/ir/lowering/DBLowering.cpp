@@ -9,6 +9,7 @@
 #include "mlir/IR/Verifier.h"
 #include "llvm/ADT/SetVector.h"
 
+#include "NLChunkTypes.h"
 #include "NLOps.h"
 #include "DBLoweringChunkTypes.h"
 #include "DBLoweringFunctionEmitters.h"
@@ -179,6 +180,8 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
     _dependentBuffers.clear();
     _blockLowering = nullptr;
     _dependentStream = nullptr;
+    _buildsRecordMaps = false;
+    _keepsRecords = false;
     _streamBuffers.clear();
 
     for (const auto [dbArgument, nlArgument] : llvm::zip_equal(dbFunction.getArguments(), nlFunction.getArguments())) {
@@ -220,6 +223,11 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
     foldBroadcastsIntoOutputs(nlFunction);
 
     eraseUnreadLayouts(nlFunction);
+
+    if (_buildsRecordMaps) {
+        eraseUnreadRecordMaps(nlFunction);
+        eraseUnreadLayouts(nlFunction);
+    }
 
     // Run MLIR verifier on the nlFunction
     if (mlir::failed(mlir::verify(nlFunction))) {
@@ -1036,11 +1044,52 @@ void DBLowering::lowerNullTest(mlir::Value operand, mlir::Value result) {
     _valueMap[result] = test.getResult();
 }
 
-mlir::Value DBLowering::mapValue(mlir::Value dbValue) const {
+mlir::Value DBLowering::mapValue(mlir::Value dbValue) {
+    const mlir::Value chunk = carriedValue(dbValue);
+    const bool namesRecordsByHandle = _keepsRecords && nl::namesRecordsByHandle(chunk.getType());
+
+    return namesRecordsByHandle ? recordMapsChunk(chunk) : chunk;
+}
+
+mlir::Value DBLowering::carriedValue(mlir::Value dbValue) const {
     const auto slotIt = _valueMap.find(dbValue);
     if (slotIt == _valueMap.end()) {
         throw IRException("db column used before the operation that produces it");
     }
 
     return slotIt->second;
+}
+
+mlir::Value DBLowering::recordMapsChunk(mlir::Value handles) {
+    for (mlir::Operation* const user : handles.getUsers()) {
+        if (nl::RecordToMap built = mlir::dyn_cast<nl::RecordToMap>(user)) {
+            return built.getResult();
+        }
+    }
+
+    mlir::OpBuilder::InsertionGuard guard(_builder);
+
+    // The maps are built row by row, so handles holding one value for every row are read
+    // over the one row they stand for, and the maps of that row are that constant's
+    const mlir::Value rows = rowsOfConstant(handles);
+
+    _builder.setInsertionPointAfterValue(rows);
+
+    const mlir::Type mapsType = nl::RecordToMap::mapChunkType(rows.getType());
+    const mlir::Value maps = _builder.create<nl::RecordToMap>(_builder.getUnknownLoc(), mapsType, rows).getResult();
+    _buildsRecordMaps = true;
+
+    return rows == handles ? maps : rowAsConstant(maps);
+}
+
+void DBLowering::eraseUnreadRecordMaps(mlir::func::FuncOp nlFunction) {
+    llvm::SetVector<mlir::Operation*> unread;
+    nlFunction.walk([&unread](mlir::Operation* operation) {
+        const bool buildsMaps = mlir::isa<nl::MakeMap, nl::RecordToMap>(operation);
+        if (buildsMaps && operation->use_empty()) {
+            unread.insert(operation);
+        }
+    });
+
+    eraseOps(unread);
 }

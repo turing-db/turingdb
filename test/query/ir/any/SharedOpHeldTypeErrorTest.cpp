@@ -34,7 +34,7 @@ TEST_F(SharedOpHeldTypeErrorTest, projectsEveryPropertyOfAList) {
 }
 
 TEST_F(SharedOpHeldTypeErrorTest, projectsEveryPropertyOfADateTimeReadOffAMap) {
-    expectMessage("WITH {d: datetime('2020-03-04T00:00:00Z')} AS m WITH m.d AS d RETURN d {.*}", EVERY_PROPERTY_OF_A_DATETIME);
+    expectMessage("WITH [{d: datetime('2020-03-04T00:00:00Z')}][0] AS m WITH m.d AS d RETURN d {.*}", EVERY_PROPERTY_OF_A_DATETIME);
 }
 
 TEST_F(SharedOpHeldTypeErrorTest, projectsEveryPropertyOfADateTime) {

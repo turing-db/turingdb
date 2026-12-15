@@ -7,6 +7,7 @@
 #include "stmt/LoadCSVStmt.h"
 #include "decl/DeclContext.h"
 #include "decl/EvaluatedType.h"
+#include "decl/MapShape.h"
 #include "decl/VarDecl.h"
 
 #include "metadata/DateTime.h"
@@ -81,6 +82,17 @@ std::string_view componentNotAProperty(const ValueComponent& component) {
     return POINT_COMPONENT_NOT_A_PROPERTY;
 }
 
+}
+
+ExprType ExprAnalyzer::mapKeyReadType(const ExprType& mapType, std::string_view key) {
+    const bool namesItsKeys = mapType._type == EvaluatedType::Map && mapType._mapShape;
+    const MapShape::Field* const field = namesItsKeys ? mapType._mapShape->findField(key) : nullptr;
+
+    if (!field) {
+        return ExprType {EvaluatedType::Any};
+    }
+
+    return field->_type;
 }
 
 ValueType ExprAnalyzer::resolvePropertyType(std::string_view name) const {
@@ -193,10 +205,10 @@ ValueType ExprAnalyzer::analyzePropertyExpr(PropertyExpr* expr, bool allowCreate
 
         expr->setEntityVarDecl(varDecl);
         expr->setMapKey(propName->getName());
-        expr->setType(EvaluatedType::Any);
+        expr->setExprType(mapKeyReadType(varDecl->getExprType(), propName->getName()));
         expr->setDynamic();
 
-        expr->setExprVarDecl(_ctxt->createUnnamedVariable(_ast, EvaluatedType::Any));
+        expr->setExprVarDecl(_ctxt->createUnnamedVariable(_ast, expr->getType()));
 
         return ValueType::Invalid;
     }
@@ -368,7 +380,8 @@ void ExprAnalyzer::analyzePropertyLookupExpr(PropertyLookupExpr* expr) {
         }
     } else if (readsAMapKey) {
         expr->setReadsAMapKey();
-        type = EvaluatedType::Any;
+        expr->setExprType(mapKeyReadType(base->getExprType(), propName));
+        type = expr->getType();
     } else if (baseType != EvaluatedType::Null) {
         throwError(fmt::format("A value of type '{}' has no property '{}'",
                                EvaluatedTypeName::value(baseType), propName),

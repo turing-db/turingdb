@@ -32,6 +32,7 @@
 #include "QueryCommand.h"
 #include "decl/DeclContext.h"
 #include "decl/VarDecl.h"
+#include "decl/MapShape.h"
 #include "decl/ParameterDecl.h"
 #include "decl/PatternData.h"
 
@@ -151,6 +152,10 @@ CypherAST::~CypherAST() {
 
     for (VarDecl* decl : _varDecls) {
         delete decl;
+    }
+
+    for (MapShape* shape : _mapShapes) {
+        delete shape;
     }
 
     for (ParameterDecl* decl : _parameterDecls) {
@@ -367,6 +372,10 @@ void CypherAST::addDeclContext(DeclContext* ctxt) {
 
 void CypherAST::addVarDecl(VarDecl* decl) {
     _varDecls.push_back(decl);
+}
+
+void CypherAST::addMapShape(MapShape* shape) {
+    _mapShapes.push_back(shape);
 }
 
 void CypherAST::addParameterDecl(ParameterDecl* decl) {

@@ -1,6 +1,7 @@
 #ifndef TURINGDB_NL_LIST_OPS
 #define TURINGDB_NL_LIST_OPS
 
+include "mlir/Interfaces/InferTypeOpInterface.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
 
 include "NLDialect.td"
@@ -38,7 +39,7 @@ def MakeList : NLOp<"make_list", [Pure, RowAlignedThroughOperands]> {
 /**
 * MakeMap
 */
-def MakeMap : NLOp<"make_map", [Pure, RowAlignedThroughOperands]> {
+def MakeMap : NLOp<"make_map", [Pure, RowAlignedThroughOperands, InferTypeOpAdaptor]> {
   let summary = "Row-wise build of one map per row out of every value chunk";
   let description = [{
     Imperative counterpart of db.make_map. Row r of the result is the map whose key i
@@ -47,14 +48,108 @@ def MakeMap : NLOp<"make_map", [Pure, RowAlignedThroughOperands]> {
       %m = nl.make_map(%age, %name) keys ["age", "name"]
              : !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.nullable<!storage.string>>
 
-    Every operand carries rows - lowering lays a constant one out over them first.
+    Every operand carries rows - lowering lays a constant one out over them first. The
+    result is a chunk of the record of the keys, each under the element type of its chunk:
+    !nl.chunk<!storage.record<age: !storage.nullable<i64>, name: !storage.nullable<!storage.string>>>
+    here. Lowering erases the op where every reader took a value chunk in place of the
+    map: a key read, and a collect that keeps the records in their table.
   }];
 
   let arguments = (ins Variadic<NLChunk>:$values, StrArrayAttr:$keys);
-  let results   = (outs NLMapChunk:$result);
+  let results   = (outs NLChunk:$result);
   let hasVerifier = 1;
 
   let assemblyFormat = "`(` $values `)` `keys` $keys attr-dict `:` type($values)";
+}
+
+/**
+* KeepRecords
+*/
+def KeepRecords : NLOp<"keep_records", [RowAlignedThroughOperands, InferTypeOpAdaptor]> {
+  let summary = "Append each row's record to the table of its type and name the row it wrote";
+  let description = [{
+    What a record that outlives its step is kept as. Row r of every operand is appended,
+    as one row, to the table the program keeps the records of this type in, a column per
+    field, and row r of the result is the handle of that row:
+
+      %r = nl.keep_records(%arrival, %path) keys ["arrival", "path"]
+             : !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.list<!storage.node_id>>
+
+    The result is a chunk of !storage.record_ref of the record the keys and the chunks
+    name. A handle is 8 bytes, so what carries it moves it as it moves an integer. A null
+    under a key is kept as the field holding null. The table lives until the run ends.
+    Every operand carries rows.
+  }];
+
+  let arguments = (ins Variadic<NLChunk>:$values, StrArrayAttr:$keys);
+  let results   = (outs NLChunk:$result);
+  let hasVerifier = 1;
+
+  let assemblyFormat = "`(` $values `)` `keys` $keys attr-dict `:` type($values)";
+}
+
+/**
+* RecordField
+*/
+def RecordField : NLOp<"record_field", [Pure, RowAlignedThroughOperands]> {
+  let summary = "Row-wise read of one field of a record chunk, under the field's type";
+  let description = [{
+    What db.static_map_key lowers to over a record. Row r of the result is the value row
+    r's record holds under the key, in a chunk of the type the record gives the field:
+
+      %a = nl.record_field %r key "arrival"
+             : (!nl.chunk<!storage.nullable<!storage.record_ref<!storage.record<arrival: !storage.nullable<i64>>>>>)
+             -> !nl.chunk<!storage.nullable<i64>>
+
+    Over handles the value is read in the field's column of the record table, at the
+    handle's row. Over records built as maps it is read out of the row's map. A row
+    holding no record reads null, so a field whose type names no null of its own is read
+    into a nullable of it. The operand carries rows.
+  }];
+
+  let arguments = (ins NLChunk:$record, StrAttr:$key);
+  let results   = (outs NLChunk:$result);
+  let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    // The chunk a field named @param key of a chunk of @param recordChunkType is read into;
+    // no type where the chunk holds no record or its record lacks the key
+    static ::mlir::Type fieldChunkType(::mlir::Type recordChunkType, ::llvm::StringRef key);
+  }];
+
+  let assemblyFormat = "$record `key` $key attr-dict `:` functional-type(operands, results)";
+}
+
+/**
+* RecordToMap
+*/
+def RecordToMap : NLOp<"record_to_map", [Pure, RowAlignedThroughOperands]> {
+  let summary = "Row-wise build of the map of each record a chunk names by its handle";
+  let description = [{
+    What a handle becomes where its record is read as a map: returned, compared, ordered,
+    grouped on, put in a list or a map. Row r of the result is the map of the table row
+    that row r's handle names, written into the step's map buffer:
+
+      %m = nl.record_to_map %r
+             : (!nl.chunk<!storage.record_ref<!storage.record<arrival: !storage.nullable<i64>>>>)
+             -> !nl.chunk<!storage.record<arrival: !storage.nullable<i64>>>
+
+    A chunk of lists of handles gives lists of those maps, at any depth, and a nullable
+    chunk a nullable one. The result keeps the record type, so a field is still read
+    under its own type. The operand carries rows.
+  }];
+
+  let arguments = (ins NLChunk:$records);
+  let results   = (outs NLChunk:$result);
+  let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    // The chunk of maps a chunk of @param handleChunkType is built into; no type where it
+    // holds no handle
+    static ::mlir::Type mapChunkType(::mlir::Type handleChunkType);
+  }];
+
+  let assemblyFormat = "$records attr-dict `:` functional-type(operands, results)";
 }
 
 /**

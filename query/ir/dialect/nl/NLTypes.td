@@ -397,13 +397,6 @@ def NLEdgeTypeIDChunk : Type<
     BuildableType<"::mlir::nl::ChunkType::get($_builder.getContext(), "
                   "::mlir::storage::EdgeTypeIDType::get($_builder.getContext()))">;
 
-def NLMapChunk : Type<
-        CPred<"::llvm::isa<::mlir::nl::ChunkType>($_self) && "
-              "::llvm::isa<::mlir::storage::MapType>(::llvm::cast<::mlir::nl::ChunkType>($_self).getElementType())">,
-        "chunk of maps", "::mlir::nl::ChunkType">,
-    BuildableType<"::mlir::nl::ChunkType::get($_builder.getContext(), "
-                  "::mlir::storage::MapType::get($_builder.getContext()))">;
-
 def NLCellChunk : Type<
         CPred<"::llvm::isa<::mlir::nl::ChunkType>($_self) && "
               "::llvm::isa<::mlir::storage::AnyType>(::llvm::cast<::mlir::nl::ChunkType>($_self).getElementType())">,

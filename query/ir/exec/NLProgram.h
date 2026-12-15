@@ -36,6 +36,7 @@
 #include "NLProgramRows.h"
 #include "NLProgramJoins.h"
 #include "NLProgramAggregates.h"
+#include "NLProgramRecords.h"
 #include "NLProgramSubqueries.h"
 #include "NLProgramWrites.h"
 
@@ -291,6 +292,15 @@ public:
         return _stepBuffers.back().get();
     }
 
+    // Allocate the table the records of one type are kept in for a whole run, owned by the
+    // program and emptied when a run starts
+    NLRecordTable* allocRecordTable() {
+        _recordTables.push_back(std::make_unique<NLRecordTable>());
+        return _recordTables.back().get();
+    }
+
+    const std::vector<std::unique_ptr<NLRecordTable>>* getRecordTables() const { return &_recordTables; }
+
     // Allocate one LIMIT's runtime counter, owned by the program; the
     // statements that reset, charge and read it hold a borrowed pointer.
     NLLimitState* allocLimitState() {
@@ -524,6 +534,7 @@ private:
     NLOutputData* _outputData {nullptr};
     std::vector<std::unique_ptr<NLFunctionData>> _functionData;
     std::vector<std::unique_ptr<NLStepBuffers>> _stepBuffers;
+    std::vector<std::unique_ptr<NLRecordTable>> _recordTables;
     std::vector<std::unique_ptr<NLLimitState>> _limitStates;
     std::vector<std::unique_ptr<NLSkipState>> _skipStates;
     std::vector<std::unique_ptr<NLSortState>> _sortStates;

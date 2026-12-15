@@ -29,6 +29,9 @@ public:
 
     void setExprType(const ExprType& type) { _exprType = type; }
 
+    void setMapShape(const MapShape* shape) { _exprType._mapShape = shape; }
+    const MapShape* getMapShape() const { return _exprType._mapShape; }
+
     // The variable of the enclosing query an EXISTS or COUNT body imported this one from;
     // null for a variable the body declares itself, even under the name of an outer one
     void setImportSource(const VarDecl* source) { _importSource = source; }

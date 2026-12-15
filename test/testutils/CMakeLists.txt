@@ -4,7 +4,8 @@ target_link_libraries(turing_testmain_obj
     PRIVATE GTest::gtest
             turing_common_s
             turing_db_jobs_s
-            spdlog)
+            spdlog
+            $<COMPILE_ONLY:turing_db_ir_common_s>)
 
 add_library(turing_testutils_s STATIC
     ExitWithTestOutcome.cpp

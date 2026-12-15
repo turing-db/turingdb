@@ -123,14 +123,14 @@ mlir::Value DBLowering::searchedValueChunk(mlir::Value bound) {
 void DBLowering::lowerUnwind(mlir::db::Unwind unwind) {
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : unwind.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     // A constant source holds one cell standing for every row rather than one per row, so
     // it is laid out over the rows it expands - the carried ones, or the single row a
     // scope of constants alone is.
     const mlir::Value cardinality = cardinalityDriver(carriedChunks);
-    const mlir::Value sourceChunk = rowAlignedChunk(mapValue(unwind.getSource()), cardinality);
+    const mlir::Value sourceChunk = rowAlignedChunk(carriedValue(unwind.getSource()), cardinality);
 
     // Inserted into the deepest block, where every operand is bound - as lowerFilter's is.
     // The unwind opens a loop, so like a scan it sits no higher than the root block: a
@@ -162,7 +162,7 @@ void DBLowering::lowerUnwind(mlir::db::Unwind unwind) {
 void DBLowering::lowerUnwindRange(mlir::db::UnwindRange unwindRange) {
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : unwindRange.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     const mlir::Value from = unwindRange.getFrom();
@@ -228,7 +228,7 @@ void DBLowering::lowerUnwindComputed(mlir::db::UnwindComputed unwind) {
     llvm::SmallVector<mlir::Type, 4> carriedTypes;
     llvm::SmallVector<mlir::Location, 4> carriedLocations;
     for (const mlir::Value carriedColumn : unwind.getColumnsToFilter()) {
-        const mlir::Value carriedChunk = mapValue(carriedColumn);
+        const mlir::Value carriedChunk = carriedValue(carriedColumn);
         carriedChunks.push_back(carriedChunk);
         carriedTypes.push_back(carriedChunk.getType());
         carriedLocations.push_back(loc);
@@ -267,7 +267,7 @@ void DBLowering::lowerUnwindComputed(mlir::db::UnwindComputed unwind) {
     for (mlir::Operation& operation : dbSource) {
         mlir::db::UnwindYield yield = mlir::dyn_cast<mlir::db::UnwindYield>(operation);
         if (yield) {
-            sourceChunk = rowAlignedChunk(mapValue(yield.getSource()), runCardinality);
+            sourceChunk = rowAlignedChunk(carriedValue(yield.getSource()), runCardinality);
         } else {
             lowerOperation(operation);
         }

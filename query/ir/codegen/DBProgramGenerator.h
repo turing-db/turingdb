@@ -1529,7 +1529,7 @@ private:
     // a loaded row, a property of an entity, or the column a value variable was bound to
     mlir::Value translatePropertyRead(const PropertyExpr* propExpr);
     mlir::Value translatePropertyLookupExpr(const PropertyLookupExpr* lookupExpr);
-    mlir::Value emitStaticMapKey(mlir::Value map, std::string_view key);
+    mlir::Value emitStaticMapKey(mlir::Value map, std::string_view key, EvaluatedType readType);
     mlir::Value emitDynamicMapKey(mlir::Value map, mlir::Value key);
     mlir::Value emitComponent(const ValueComponent& component, mlir::Value value);
     mlir::Value emitComponent(DateTimePart part, mlir::Value instant);

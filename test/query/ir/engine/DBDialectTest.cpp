@@ -1506,7 +1506,7 @@ const char* const makeMapProgram = R"mlir(
 func.func @main() {
   %srcs, %eids, %etypes, %tgts = db.scan_edges() : !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>
   %m = db.make_map(%srcs, %tgts) keys ["dst", "src"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>
-  db.output(%m) : !db.column<!storage.map>
+  db.output(%m) : !db.column<!storage.record<dst: !storage.node_id, src: !storage.node_id>>
   return
 }
 )mlir";
@@ -2029,8 +2029,14 @@ TEST_F(DBDialectTest, parsesMakeMap) {
     EXPECT_EQ(mlir::cast<mlir::StringAttr>(makeMap.getKeys()[0]).getValue(), "dst");
     EXPECT_EQ(mlir::cast<mlir::StringAttr>(makeMap.getKeys()[1]).getValue(), "src");
 
-    const mlir::Type mapColumnType = mlir::db::ColumnType::get(&_context, mlir::storage::MapType::get(&_context));
-    EXPECT_EQ(makeMap.getResult().getType(), mapColumnType);
+    const mlir::Type nodeType = mlir::storage::NodeIDType::get(&_context);
+    llvm::SmallVector<std::pair<mlir::StringAttr, mlir::Type>, 2> fields {
+        {mlir::StringAttr::get(&_context, "dst"), nodeType},
+        {mlir::StringAttr::get(&_context, "src"), nodeType},
+    };
+
+    const mlir::Type recordType = mlir::storage::RecordType::get(&_context, llvm::MutableArrayRef<std::pair<mlir::StringAttr, mlir::Type>> {fields});
+    EXPECT_EQ(makeMap.getResult().getType(), mlir::db::ColumnType::get(&_context, recordType));
 }
 
 TEST_F(DBDialectTest, verifierRejectsMakeMapWithKeyCountMismatch) {

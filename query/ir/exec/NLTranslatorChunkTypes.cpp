@@ -38,6 +38,8 @@ ValueType db::valueTypeFromElementType(mlir::Type elementType) {
     // absent value it is - the count that skips it, the key that groups on it
     if (mlir::isa<mlir::NoneType>(elementType)) {
         return ValueType::Int64;
+    } else if (mlir::isa<storage::RecordRefType>(elementType)) {
+        return ValueType::UInt64;
     }
 
     const ValueType valueType = elementTypeToValueType(elementType);
@@ -85,7 +87,7 @@ bool db::isNullableList(mlir::Type elementType) {
 bool db::isNullableMap(mlir::Type elementType) {
     const auto nullableType = mlir::dyn_cast<storage::NullableType>(elementType);
 
-    return nullableType && mlir::isa<storage::MapType>(nullableType.getValueType());
+    return nullableType && storage::namesAMap(nullableType.getValueType());
 }
 
 ValueType db::valueTypeFromChunkType(mlir::Type chunkType) {

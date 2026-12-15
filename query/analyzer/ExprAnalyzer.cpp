@@ -491,6 +491,7 @@ void ExprAnalyzer::analyzeLiteralExpr(LiteralExpr* expr) {
 
             const MapLiteral* map = static_cast<const MapLiteral*>(literal);
             analyzeMapEntries(expr, map);
+            expr->setMapShape(mapShapeOf(map));
         } break;
         case Literal::Kind::EMBEDDING: {
             const auto* embLit = static_cast<const EmbeddingLiteral*>(literal);

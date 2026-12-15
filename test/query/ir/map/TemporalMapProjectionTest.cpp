@@ -188,14 +188,14 @@ TEST_F(TemporalMapProjectionTest, rejectsAValueWithNoComponents) {
 }
 
 TEST_F(TemporalMapProjectionTest, raisesOnEveryPropertyOfATemporalCell) {
-    expectRaised("WITH {d: datetime('2020-03-04T00:00:00Z')} AS m WITH m.d AS d RETURN d {.*}",
+    expectRaised("WITH [{d: datetime('2020-03-04T00:00:00Z')}][0] AS m WITH m.d AS d RETURN d {.*}",
                  "a node, a relationship or a map");
     expectRaised("UNWIND [duration({hours: 1}), {hours: 2}] AS d RETURN d {.*}",
                  "a node, a relationship or a map");
 }
 
 TEST_F(TemporalMapProjectionTest, raisesOnANameNoComponentOfATemporalCellHas) {
-    expectRaised("WITH {d: datetime('2020-03-04T00:00:00Z')} AS m WITH m.d AS d RETURN d {.nosuch}",
+    expectRaised("WITH [{d: datetime('2020-03-04T00:00:00Z')}][0] AS m WITH m.d AS d RETURN d {.nosuch}",
                  "'nosuch' is not a component of a datetime");
     expectRaised("UNWIND [duration({hours: 1}), {year: 2}] AS d RETURN d {.year}",
                  "'year' is not a component of a duration");

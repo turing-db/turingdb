@@ -339,6 +339,12 @@ private:
     // The stream whose paths are being lowered, and the seen-set of each dedup the paths
     // share
     DependentStream* _dependentStream {nullptr};
+
+    // Whether the function being lowered built a map of a record, and whether a collect of
+    // it keeps records by handle: a function that did neither pays for neither the sweep of
+    // the unread maps nor the test for a handle
+    bool _buildsRecordMaps {false};
+    bool _keepsRecords {false};
     llvm::DenseMap<mlir::Operation*, mlir::Value> _streamBuffers;
 
     void lowerOperation(mlir::Operation& operation);
@@ -1390,8 +1396,40 @@ private:
     // db columns
     static mlir::Type listedElementType(mlir::MLIRContext* context, llvm::ArrayRef<mlir::Value> chunks);
 
-    // The nl chunk a db value lowered to, and the block that holds a chunk
-    mlir::Value mapValue(mlir::Value dbValue) const;
+    // The nl chunk a db value lowered to, as an op reading its rows' values takes it: record
+    // handles, and lists of them, are built into the maps of their records first
+    mlir::Value mapValue(mlir::Value dbValue);
+
+    // The nl chunk a db value lowered to, as it is: what an op that carries the column, or
+    // reads a record's fields by its handle, takes
+    mlir::Value carriedValue(mlir::Value dbValue) const;
+
+    // The chunk of maps of the records @param handles names, built once, right after it
+    mlir::Value recordMapsChunk(mlir::Value handles);
+
+    // The one row @param chunk stands for where it holds one value for every row: the row its
+    // nl.row_constant read, or the chunk laid out over a single row. The chunk itself where
+    // it carries rows.
+    mlir::Value rowsOfConstant(mlir::Value chunk);
+
+    // The chunk holding the field of @param recordChunk under @param key, read under the
+    // field's own type: the chunk the record was built over where that build is at hand, and
+    // an nl.record_field otherwise. No value where the chunk holds no record with the key.
+    mlir::Value recordFieldChunk(mlir::Value recordChunk, llvm::StringRef key);
+
+    // Whether a collect of @param valueChunk into @param state keeps its records in their
+    // table and gathers their handles: the record is built right there, and the accumulator
+    // is emptied once per run, so the table holds no more than the collect would
+    bool keepsRecordsInTheirTable(mlir::Value valueChunk, bool distinctValues, mlir::Value state) const;
+
+    // The handles of the records @param recordChunk builds, kept in their table by an
+    // nl.keep_records placed at the end of @param block over the build's own chunks
+    mlir::Value keptRecordsChunk(mlir::Value recordChunk, mlir::Value cardinality, mlir::Block* block);
+
+    // Erases the nl.make_map and nl.record_to_map ops nothing reads: a record every reader
+    // took the fields of, and the maps of handles a carrying op asked for and did not read
+    void eraseUnreadRecordMaps(mlir::func::FuncOp nlFunction);
+
     static mlir::Block* ownerBlock(mlir::Value chunkValue);
 
     // Whether @param inner is @param outer or lies in a region nested in it
