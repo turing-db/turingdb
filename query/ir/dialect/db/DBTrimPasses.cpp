@@ -415,7 +415,8 @@ bool trimsItsRegionCarrySet(Operation* op) {
                                                      ExistsSubquery,
                                                      CountSubquery,
                                                      CollectSubquery,
-                                                     Conditional>(op);
+                                                     Conditional,
+                                                     DependentJoin>(op);
 
     RegionCarrySet carrySet;
     return readsCarriedColumnsInItsRegions && matchRegionCarrySet(op->getRegion(0), carrySet);

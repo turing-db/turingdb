@@ -229,3 +229,32 @@ TEST_F(JourneyPrunedLegsTest, sharesOneTablePerFactorAcrossTheLegs) {
     EXPECT_EQ(countOf(dbPlan, "db.dependent_join("), 7u) << dbPlan;
     EXPECT_EQ(countOf(nlPlan, "nl.dependent_buffer"), 4u) << nlPlan;
 }
+
+// The boarding window of a leg after the first reads the row's departAfter and departBefore
+// beside the departure's own times, so it is the condition of the join with the departures of
+// the row's station: no filter is left behind any of the three.
+TEST_F(JourneyPrunedLegsTest, holdsTheBoardingWindowOfALegAsTheConditionOfItsJoin) {
+    ParameterMap parameters;
+    setParameters(470, 500, parameters);
+
+    std::string query = "EXPLAIN (db) ";
+    writePrunedLegs(query, 4);
+
+    Rows rows;
+    run(query, &parameters, rows);
+
+    std::string plan;
+    for (const std::vector<std::string>& row : rows) {
+        for (const std::string& cell : row) {
+            plan += cell;
+            plan += "\n";
+        }
+    }
+
+    size_t conditionCount = 0;
+    for (size_t position = plan.find(") where({"); position != std::string::npos; position = plan.find(") where({", position + 1)) {
+        conditionCount++;
+    }
+
+    EXPECT_EQ(conditionCount, 3u) << plan;
+}

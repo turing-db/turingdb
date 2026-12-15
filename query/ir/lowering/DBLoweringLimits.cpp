@@ -623,6 +623,9 @@ void DBLowering::visitProducer(mlir::Value column,
         for (const mlir::Value carried : dependentJoin.getColumnsToCarry()) {
             frame._operands.push_back(carried);
         }
+        for (const mlir::Value read : dependentJoin.getConditionColumns()) {
+            frame._operands.push_back(read);
+        }
     } else if (isHashJoin) {
         // A hash join's built side has to be read whole - a build loop stopped short of
         // its rows would leave the probe unable to match them - so the budget reaches only

@@ -262,6 +262,11 @@ def ShareDependentFactors : Pass<"share_dependent_factors"> {
     let dependentDialects = ["mlir::db::DB"];
 }
 
+def FuseDependentJoinCondition : Pass<"fuse_dependent_join_condition"> {
+    let summary = "Move a filter over the pairs of a db.dependent_join into the join's condition, where its test computes from a pair alone and raises on none, so that the join tests a pair before it writes it";
+    let dependentDialects = ["mlir::db::DB"];
+}
+
 def FoldConstantMapKeys : Pass<"fold_constant_map_keys"> {
     let summary = "Fold a dynamic_map_key whose key column holds one string on every row into the static_map_key of that string, where every row of its map holds a map, a node, an edge or null";
     let dependentDialects = ["mlir::db::DB"];
