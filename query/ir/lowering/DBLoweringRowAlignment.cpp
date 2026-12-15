@@ -565,7 +565,7 @@ mlir::Value DBLowering::rowAlignedChunk(mlir::Value chunk, mlir::Value cardinali
     // A node, an edge, their label sets or types, a path, a walk or a mask rides the plain
     // chunk every op takes it in, and an edge type a CASE left null keeps its null.
     mlir::MLIRContext* const context = _builder.getContext();
-    const bool isContainer = llvm::isa<storage::ListType, storage::MapType>(valueElement);
+    const bool isContainer = llvm::isa<storage::ListType, storage::MapType, storage::RecordType>(valueElement);
     const bool staysPlain = !nullable && (isContainer || isReadAsRows(valueElement));
     const mlir::Type resultElement = staysPlain ? valueElement : nullableElementType(valueElement);
     const nl::ChunkType resultType = nl::ChunkType::get(context, resultElement);

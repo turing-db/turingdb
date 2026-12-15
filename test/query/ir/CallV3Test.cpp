@@ -47,6 +47,10 @@ void CallV3Test::initialize() {
     _interpreter = std::make_unique<QueryInterpreterV3>(&_env->getSystemManager(), &_env->getMem(), &_env->getCompilerContext());
 }
 
+void CallV3Test::setChunkSize(size_t chunkSize) {
+    _interpreter->setChunkSize(chunkSize);
+}
+
 void CallV3Test::runQuery(std::string_view query, NLOutputSink& sink) {
     QueryStatus status;
     _interpreter->execute(status, query, _graphName, CommitHash::head(), ChangeID::head(), &sink);

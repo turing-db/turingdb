@@ -8,6 +8,7 @@
 #include "DBRegionColumns.h"
 #include "DBSpeculation.h"
 #include "IRRange.h"
+#include "NullLiteralType.h"
 
 using namespace mlir;
 using namespace mlir::db;
@@ -142,6 +143,53 @@ LogicalResult MakeList::verify() {
     return success();
 }
 
+LogicalResult MakeMap::inferReturnTypes(MLIRContext* context,
+                                        std::optional<Location> location,
+                                        MakeMap::Adaptor adaptor,
+                                        SmallVectorImpl<Type>& inferredReturnTypes) {
+    llvm::SmallVector<std::pair<StringAttr, Type>, 8> fields;
+    storage::collectRecordFields(adaptor.getKeys(), adaptor.getValues().getTypes(), fields, [](Type valueType) {
+        const ColumnType column = llvm::dyn_cast<ColumnType>(valueType);
+        return column ? column.getType() : Type();
+    });
+
+    const Type record = storage::RecordType::get(context, llvm::MutableArrayRef<std::pair<StringAttr, Type>> {fields});
+
+    inferredReturnTypes.push_back(ColumnType::get(context, record));
+    return success();
+}
+
+Type StaticMapKey::fieldReadType(Type fieldType) {
+    const bool namesItsOwnNull = llvm::isa<NoneType, storage::NullableType>(fieldType) || holdsItsOwnNull(fieldType);
+
+    return namesItsOwnNull ? fieldType : storage::NullableType::get(fieldType.getContext(), fieldType);
+}
+
+LogicalResult StaticMapKey::verify() {
+    const Type read = llvm::cast<ColumnType>(getResult().getType()).getType();
+    if (llvm::isa<storage::AnyType>(read)) {
+        return success();
+    }
+
+    const storage::RecordType record = storage::recordTypeOf(llvm::cast<ColumnType>(getMap().getType()).getType());
+    if (!record) {
+        if (llvm::isa<NoneType>(read)) {
+            return success();
+        }
+
+        return emitOpError("reads a tagged cell, or a value lowering types, out of a column that is not one of records");
+    }
+
+    const Type field = record.lookup(getKey());
+    if (!field) {
+        return emitOpError("reads a tagged cell under a key its record lacks");
+    } else if (!llvm::isa<NoneType>(read) && read != fieldReadType(field)) {
+        return emitOpError("reads a field of a record under the type of the field, ") << fieldReadType(field);
+    }
+
+    return success();
+}
+
 LogicalResult MakeMap::verify() {
     const size_t valueCount = getValues().size();
     if (valueCount == 0) {
@@ -171,7 +219,7 @@ LogicalResult MergeMaps::verify() {
     }
 
     const auto readsMaps = [](Value column) {
-        return isa<storage::MapType, storage::AnyType, NoneType>(columnElement(column));
+        return isa<storage::MapType, storage::RecordType, storage::AnyType, NoneType>(columnElement(column));
     };
 
     if (!llvm::all_of(maps, readsMaps)) {

@@ -318,8 +318,10 @@ NLChunkKind NLTranslator::chunkKindFromElementType(mlir::Type elementType) {
         return NLChunkKind::Embedding;
     } else if (mlir::isa<storage::ListType>(elementType)) {
         return NLChunkKind::List;
-    } else if (mlir::isa<storage::MapType>(elementType)) {
+    } else if (storage::namesAMap(elementType)) {
         return NLChunkKind::Map;
+    } else if (mlir::isa<storage::RecordRefType>(elementType)) {
+        return NLChunkKind::UInt64;
     } else if (mlir::isa<storage::PathType>(elementType)) {
         return NLChunkKind::Path;
     } else if (mlir::isa<storage::DateTimeType>(elementType)) {

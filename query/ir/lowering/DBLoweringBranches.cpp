@@ -79,7 +79,7 @@ void describeColumnType(mlir::Type chunkType, std::string& out) {
 
 // Whether a value of @param element can be held as a tagged cell
 bool holdsAsTaggedCell(mlir::Type element) {
-    const bool isContainer = mlir::isa<storage::ListType, storage::MapType>(element);
+    const bool isContainer = mlir::isa<storage::ListType, storage::MapType, storage::RecordType>(element);
     const bool isEntityOrCell = mlir::isa<storage::NodeIDType, storage::EdgeIDType, storage::AnyType>(element);
 
     return isContainer
@@ -700,7 +700,7 @@ mlir::Type DBLowering::unionResultType(llvm::ArrayRef<mlir::MutableOperandRange>
         return sharedType;
     }
 
-    const bool isContainer = mlir::isa<storage::ListType, storage::MapType>(element);
+    const bool isContainer = mlir::isa<storage::ListType, storage::MapType, storage::RecordType>(element);
     if (isContainer && !holdsANull) {
         return nl::ChunkType::get(_builder.getContext(), element);
     }

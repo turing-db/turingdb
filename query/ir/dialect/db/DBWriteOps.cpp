@@ -17,7 +17,7 @@ namespace {
 bool writesAMapPerRow(Value column) {
     const Type declared = cast<ColumnType>(column.getType()).getType();
 
-    return mayHoldAnyType(column) || isa<storage::MapType>(columnElement(column)) || isNullLiteralType(declared);
+    return mayHoldAnyType(column) || storage::namesAMap(columnElement(column)) || isNullLiteralType(declared);
 }
 
 template <typename IDType>

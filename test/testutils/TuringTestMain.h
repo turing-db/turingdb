@@ -1,11 +1,14 @@
 #pragma once
 
+#include <stdlib.h>
+
 #include <iomanip>
 #include <sstream>
 
 #include <gtest/gtest.h>
 #include <spdlog/fmt/bundled/core.h>
 
+#include "IRRecordSettings.h"
 #include "JobSystem.h"
 #include "TuringTime.h"
 
@@ -64,6 +67,11 @@ inline int turingTestMain(int argc, char** argv, TuringMainConfig config = nullp
     testing::GTEST_FLAG(shuffle) = true;
 
     db::JobSystem::setDefaultThreadCount(1);
+
+    // A run of the suite with this set to 0 makes every collect of records gather their maps
+    if (const char* const keepsRecords = getenv("TURING_TEST_KEEP_COLLECTED_RECORDS")) {
+        db::IRRecordSettings::setKeepsCollectedRecords(strtoull(keepsRecords, nullptr, 10) != 0);
+    }
 
     if (config) {
         config();

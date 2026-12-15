@@ -155,7 +155,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
             value._buffer = allocListColumn();
             value._fold = fold;
             value._listEmit = listEmit;
-        } else if (mlir::isa<storage::MapType>(element)) {
+        } else if (storage::namesAMap(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
             NLExecutor::selectCollectContainerHandlers<MapView>(isDistinct, fold, listEmit);

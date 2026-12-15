@@ -143,7 +143,7 @@ bool isMapChunk(mlir::Type chunkType) {
     const auto nullable = mlir::dyn_cast<storage::NullableType>(element);
     const mlir::Type mapped = nullable ? nullable.getValueType() : element;
 
-    return mlir::isa<storage::MapType>(mapped);
+    return storage::namesAMap(mapped);
 }
 
 bool isIndexableChunk(mlir::Type chunkType) {

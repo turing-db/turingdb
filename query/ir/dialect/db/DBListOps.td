@@ -1,6 +1,7 @@
 #ifndef TURINGDB_LIST_OPS
 #define TURINGDB_LIST_OPS
 
+include "mlir/Interfaces/InferTypeOpInterface.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
 
 include "DBDialect.td"
@@ -57,7 +58,7 @@ def MakeList : TuringOp<"make_list", [Pure, ConstantThroughOperands, DeclareOpIn
 /**
 * MakeMap
 */
-def MakeMap : TuringOp<"make_map", [Pure, ConstantThroughOperands, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
+def MakeMap : TuringOp<"make_map", [Pure, ConstantThroughOperands, InferTypeOpAdaptor, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
   let summary = "Build one map per row out of the row's cell in each value column";
 
   let description = [{
@@ -69,10 +70,14 @@ def MakeMap : TuringOp<"make_map", [Pure, ConstantThroughOperands, DeclareOpInte
     Row r of the result is the map of row r of each operand. A null cell is an entry
     holding null, not a missing key. An operand holding one value for every row is laid
     out over the rows during lowering.
+
+    The query spells the keys, so the result is a column of the record of those keys, each
+    under the element type of its operand: !db.column<!storage.record<age: none, name: none>>
+    here. A record is a map to every op that reads one.
   }];
 
   let arguments = (ins Variadic<Column>:$values, StrArrayAttr:$keys);
-  let results   = (outs ColumnMaps:$result);
+  let results   = (outs Column:$result);
   let hasVerifier = 1;
 
   let assemblyFormat = [{
@@ -129,10 +134,26 @@ def StaticMapKey : TuringOp<"static_map_key", [MayRaise, ConstantThroughOperands
     with no such component, raises. A column of nodes or edges reads each entity's
     property under the key, which is how a property whose type the program decides as it
     runs - one only a write of tagged cells creates - is read.
+
+    A column of records knows the type of the values under each key, so a field is read
+    under that type rather than as a tagged cell, and the read cannot raise:
+
+      %a = db.static_map_key %r key "arrival"
+             : (!db.column<!storage.record<arrival: !storage.nullable<i64>>>) -> !db.column<!storage.nullable<i64>>
+
+    A record reached through an element whose type lowering resolves - one of a collected
+    list - reads into a column lowering resolves too.
   }];
 
   let arguments = (ins Column:$map, StrAttr:$key);
-  let results   = (outs ColumnCells:$result);
+  let results   = (outs Column:$result);
+  let hasVerifier = 1;
+
+  let extraClassDeclaration = [{
+    // The element type a field of @param fieldType is read under: the type itself where it
+    // names its own null or none at all, a nullable of it otherwise
+    static ::mlir::Type fieldReadType(::mlir::Type fieldType);
+  }];
 
   let assemblyFormat = "$map `key` $key attr-dict `:` functional-type(operands, results)";
 }

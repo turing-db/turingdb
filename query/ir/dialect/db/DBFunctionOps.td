@@ -74,8 +74,8 @@ class ListFunctionOp<string mnemonic> : TypedUnaryFunctionOp<mnemonic, "::mlir::
 
 def Labels : TypedUnaryFunctionOp<"labels", "::mlir::storage::NodeIDType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
 def EdgeType : TypedUnaryFunctionOp<"edge_type", "::mlir::storage::EdgeIDType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
-def Keys : TypedUnaryFunctionOp<"keys", "::mlir::storage::NodeIDType, ::mlir::storage::EdgeIDType, ::mlir::storage::MapType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
-def PropertyMap : TypedUnaryFunctionOp<"properties", "::mlir::storage::NodeIDType, ::mlir::storage::EdgeIDType, ::mlir::storage::MapType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
+def Keys : TypedUnaryFunctionOp<"keys", "::mlir::storage::NodeIDType, ::mlir::storage::EdgeIDType, ::mlir::storage::MapType, ::mlir::storage::RecordType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
+def PropertyMap : TypedUnaryFunctionOp<"properties", "::mlir::storage::NodeIDType, ::mlir::storage::EdgeIDType, ::mlir::storage::MapType, ::mlir::storage::RecordType", [ReadsGraph, DeclareOpInterfaceMethods<RowCostOpInterface>]>;
 
 // The two ends of each edge of a column, as node columns of their own. The edge is read as
 // the graph stores it, so a hop that walked it backwards or undirected reports the same
@@ -213,7 +213,7 @@ def EntityIDOf : TuringOp<"entity_id_of", [Pure, ConstantThroughOperands]> {
 }
 
 def Size : TypedUnaryFunctionOp<"size", "::mlir::storage::StringType, ::mlir::storage::ListType">;
-def IsEmpty : TypedUnaryFunctionOp<"is_empty", "::mlir::storage::StringType, ::mlir::storage::ListType, ::mlir::storage::MapType">;
+def IsEmpty : TypedUnaryFunctionOp<"is_empty", "::mlir::storage::StringType, ::mlir::storage::ListType, ::mlir::storage::MapType, ::mlir::storage::RecordType">;
 def CharLength : TextFunctionOp<"char_length">;
 def Head : ListFunctionOp<"head">;
 def Last : ListFunctionOp<"last">;

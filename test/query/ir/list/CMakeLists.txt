@@ -200,3 +200,6 @@ add_turing_test(test_query_ir_in_repeated_list InRepeatedListTest.cpp)
 add_ir_tests(test_query_ir_in_list_id_beside_equal_double InListIDBesideEqualDoubleTest.cpp)
 add_ir_tests(test_query_ir_in_list_id_beside_equal_double_and_null InListIDBesideEqualDoubleAndNullTest.cpp)
 add_allocation_counting_test(test_query_ir_in_list_table InListTableTest.cpp)
+
+# Every reader of a list, over a list of records kept by handle and over the list of their maps.
+add_call_v3_test(test_query_ir_record_list RecordListTest.cpp)

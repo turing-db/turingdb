@@ -504,6 +504,20 @@ public:
     static void runMergeMaps(NLExecutionContext* context, NLFunctionData* data);
 
     static void runStaticMapKey(NLExecutionContext* context, NLFunctionData* data);
+
+    static void runRecordTablesReset(NLExecutionContext* context, NLFunctionData* data);
+    static void runKeepRecords(NLExecutionContext* context, NLFunctionData* data);
+    static void runRecordField(NLExecutionContext* context, NLFunctionData* data);
+    static void runRecordMapField(NLExecutionContext* context, NLFunctionData* data);
+    static void runRecordToMap(NLExecutionContext* context, NLFunctionData* data);
+
+    static NLHandleRowsFunction selectHandleRows(bool handlesAreNullable);
+    static NLMapFieldFunction selectMapFieldValueRead(bool mapsAreNullable, NLChunkKind kind);
+    static NLMapFieldFunction selectMapFieldNodeRead(bool mapsAreNullable);
+    static NLMapFieldFunction selectMapFieldEdgeRead(bool mapsAreNullable);
+    static NLMapFieldFunction selectMapFieldPathRead(bool mapsAreNullable);
+    static NLMapFieldFunction selectMapFieldCellRead(bool mapsAreNullable);
+    static NLRecordToMapFunction selectRecordToMap(bool namesRecordsInLists, bool isNullable);
     static void runDynamicMapKey(NLExecutionContext* context, NLFunctionData* data);
 
     template <typename Element>

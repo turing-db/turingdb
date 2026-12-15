@@ -348,6 +348,9 @@ private:
     // matched flags
     llvm::DenseMap<mlir::Value, NLOptionalState*> _optionalStates;
     llvm::DenseMap<mlir::Value, NLRowState*> _rowStates;
+
+    // One table per record type: a type is never erased, so its entry stays true
+    llvm::DenseMap<mlir::Type, NLRecordTable*> _recordTables;
     llvm::DenseMap<mlir::Value, NLExistsState*> _existsStates;
     llvm::DenseMap<mlir::Value, NLCountSubqueryState*> _countSubqueryStates;
 
@@ -1220,6 +1223,16 @@ private:
     void translateMakeMap(mlir::nl::MakeMap makeMap, NLStmtContainer* body);
     void translateMergeMaps(mlir::nl::MergeMaps merge, NLStmtContainer* body);
     void translateStaticMapKey(mlir::nl::StaticMapKey mapKey, NLStmtContainer* body);
+
+    void translateKeepRecords(mlir::nl::KeepRecords keep, NLStmtContainer* body);
+    void translateRecordField(mlir::nl::RecordField field, NLStmtContainer* body);
+    void translateRecordToMap(mlir::nl::RecordToMap toMap, NLStmtContainer* body);
+
+    // The table the program keeps the records of @param recordType in, allocated with a
+    // column per field the first time an op names the type
+    NLRecordTable* recordTableFor(mlir::storage::RecordType recordType);
+
+    static NLMapFieldFunction selectMapFieldRead(mlir::Type resultChunkType, bool mapsAreNullable);
     void translateDynamicMapKey(mlir::nl::DynamicMapKey mapKey, NLStmtContainer* body);
     void translateContainerIndex(mlir::nl::ContainerIndex index, NLStmtContainer* body);
 

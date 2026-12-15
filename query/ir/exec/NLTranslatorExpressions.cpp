@@ -292,7 +292,7 @@ void NLTranslator::translateBroadcastConstant(nl::BroadcastConstant broadcast, N
     const mlir::Type resultElement = mlir::cast<nl::ChunkType>(resultType).getElementType();
     const bool isUntypedNull = isUntypedNullChunkType(broadcast.getValue().getType());
     const bool isList = llvm::isa<storage::ListType>(resultElement);
-    const bool isMap = llvm::isa<storage::MapType>(resultElement);
+    const bool isMap = storage::namesAMap(resultElement);
 
     NLBroadcastConstantFunction fill = nullptr;
     if (isUntypedNull) {

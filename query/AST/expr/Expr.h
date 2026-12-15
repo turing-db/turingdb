@@ -61,6 +61,8 @@ public:
 
     const ExprType& getExprType() const { return _exprType; }
 
+    const MapShape* getMapShape() const { return _exprType._mapShape; }
+
     // The type every value converts to without loss, which a property written from them
     // takes: the type itself, or for Any the one a selection's branches share, Any if none
     EvaluatedType getCommonType() const { return getType() == EvaluatedType::Any ? _exprType._commonType : getType(); }
@@ -76,6 +78,8 @@ public:
     void setListShape(const ListShape& shape) { _exprType._shape = shape; }
 
     void setExprType(const ExprType& type) { _exprType = type; }
+
+    void setMapShape(const MapShape* shape) { _exprType._mapShape = shape; }
 
     void setCommonType(EvaluatedType type) { _exprType._commonType = type; }
 

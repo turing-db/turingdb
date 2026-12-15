@@ -60,7 +60,51 @@ bool mlir::nl::holdsAMapPerRow(Type chunkType) {
     const auto nullable = dyn_cast<storage::NullableType>(chunk.getElementType());
     const Type read = nullable ? nullable.getValueType() : chunk.getElementType();
 
-    return isa<storage::MapType, storage::AnyType>(read);
+    return isa<storage::MapType, storage::RecordType, storage::AnyType>(read);
+}
+
+bool mlir::nl::holdsRecords(Type chunkType) {
+    const auto chunk = dyn_cast<ChunkType>(chunkType);
+
+    return chunk && isa<storage::RecordType>(valueElementOf(chunkType));
+}
+
+bool mlir::nl::holdsRecordHandles(Type chunkType) {
+    const auto chunk = dyn_cast<ChunkType>(chunkType);
+
+    return chunk && isa<storage::RecordRefType>(valueElementOf(chunkType));
+}
+
+bool mlir::nl::namesRecordsByHandle(Type chunkType) {
+    const auto chunk = dyn_cast<ChunkType>(chunkType);
+    if (!chunk) {
+        return false;
+    }
+
+    Type element = chunk.getElementType();
+    while (true) {
+        const auto nullable = dyn_cast<storage::NullableType>(element);
+        const Type value = nullable ? nullable.getValueType() : element;
+        const auto list = dyn_cast<storage::ListType>(value);
+
+        if (!list) {
+            return isa<storage::RecordRefType>(value);
+        }
+
+        element = list.getElementType();
+    }
+}
+
+Type mlir::nl::recordChunkType(MLIRContext* context, ArrayAttr keys, ValueRange values, bool byHandle) {
+    llvm::SmallVector<std::pair<StringAttr, Type>, 8> fields;
+    storage::collectRecordFields(keys, values.getTypes(), fields, [](Type valueType) {
+        const auto chunk = dyn_cast<ChunkType>(valueType);
+        return chunk ? chunk.getElementType() : Type();
+    });
+
+    const Type record = storage::RecordType::get(context, llvm::MutableArrayRef<std::pair<StringAttr, Type>> {fields});
+
+    return ChunkType::get(context, byHandle ? Type(storage::RecordRefType::get(context, record)) : record);
 }
 
 Type mlir::nl::getEdgeIteratorType(MLIRContext* context, TypeRange carriedChunkTypes) {

@@ -54,6 +54,7 @@ class CountSubqueryExpr;
 class CollectSubqueryExpr;
 class ListSliceExpr;
 class MapLiteral;
+class MapShape;
 class PatternComprehensionExpr;
 class ReadStmtAnalyzer;
 
@@ -181,6 +182,15 @@ private:
 
     void analyzeListElements(Expr* expr, std::span<Expr* const> elements);
     void analyzeMapEntries(Expr* expr, const MapLiteral* map);
+
+    // What a read of @param key out of a value of @param mapType is typed as: the type of
+    // the field where the map names its keys and holds this one, a tagged cell otherwise
+    static ExprType mapKeyReadType(const ExprType& mapType, std::string_view key);
+
+    // The keys of @param map and the type of the value under each, for a map built per row.
+    // Null for a map of literals, which is a constant the plan reads the keys of itself, and
+    // for one holding a value of no type a column carries.
+    const MapShape* mapShapeOf(const MapLiteral* map);
 
     // The type a CASE has once @param branch is folded into the type its earlier branches
     // already share, reporting a pair no column type can hold

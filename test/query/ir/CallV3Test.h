@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stddef.h>
+
 #include <memory>
 #include <string>
 #include <string_view>
@@ -30,6 +32,8 @@ public:
     void initialize() override;
 
 protected:
+    void setChunkSize(size_t chunkSize);
+
     void runQuery(std::string_view query, db::NLOutputSink& sink);
     void runQuery(std::string_view query, const db::ParameterMap& parameters, db::NLOutputSink& sink);
     void runQueryExpectingError(std::string_view query, std::string_view reason);

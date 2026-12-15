@@ -298,7 +298,7 @@ void DBLowering::foldBroadcastsIntoOutputs(mlir::func::FuncOp nlFunction) {
 void DBLowering::lowerFilter(mlir::db::FilterOp filter) {
     llvm::SmallVector<mlir::Value, 4> columnChunks;
     for (const mlir::Value column : filter.getColumnsToFilter()) {
-        columnChunks.push_back(mapValue(column));
+        columnChunks.push_back(carriedValue(column));
     }
 
     const mlir::ResultRange keptChunks = cutRows(mapValue(filter.getMask()), columnChunks);

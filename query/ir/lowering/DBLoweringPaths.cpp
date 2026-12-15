@@ -104,7 +104,7 @@ void DBLowering::lowerExplorePaths(mlir::db::ExplorePaths explorePaths) {
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : explorePaths.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     mlir::Value endNodeSet;

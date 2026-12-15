@@ -52,7 +52,7 @@ CellTag integerTag(mlir::IntegerType integer) {
 
 // INVALID for an element no cell holds
 CellTag elementTag(mlir::Type element) {
-    if (mlir::isa<storage::MapType>(element)) {
+    if (storage::namesAMap(element)) {
         return CellTag::MapView;
     } else if (mlir::isa<storage::ListType>(element)) {
         return CellTag::ListView;
