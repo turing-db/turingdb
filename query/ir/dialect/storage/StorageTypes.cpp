@@ -238,6 +238,14 @@ mlir::LogicalResult RecordRefType::verify(llvm::function_ref<mlir::InFlightDiagn
     return mlir::success();
 }
 
+mlir::LogicalResult ListRefType::verify(llvm::function_ref<mlir::InFlightDiagnostic()> emitError, mlir::Type list) {
+    if (!llvm::isa_and_nonnull<ListType>(list)) {
+        return emitError() << "a list handle names the list type it lays out to";
+    }
+
+    return mlir::success();
+}
+
 #define GET_TYPEDEF_CLASSES
 #include "StorageTypes.cpp.inc"
 
