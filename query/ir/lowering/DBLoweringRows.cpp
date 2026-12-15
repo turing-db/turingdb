@@ -51,9 +51,13 @@ mlir::Value DBLowering::lowerSortBuffer(mlir::db::Sort sort) {
 nl::SortCollect DBLowering::lowerSortUpdate(mlir::db::Sort sort, mlir::Value state) {
     // The nl chunks the sorted columns lowered to; these are what sort_collect
     // appends to the buffers, and the emit loop yields back sorted.
+    // A key is read, and a column the sort only moves is taken as it is moved
+    const llvm::ArrayRef<int64_t> keyColumns = sort.getKeyColumns();
+
     llvm::SmallVector<mlir::Value, 4> chunks;
-    for (const mlir::Value column : sort.getColumns()) {
-        chunks.push_back(mapValue(column));
+    for (const auto [index, column] : llvm::enumerate(sort.getColumns())) {
+        const bool isAKey = llvm::is_contained(keyColumns, static_cast<int64_t>(index));
+        chunks.push_back(isAKey ? mapValue(column) : movedValue(column));
     }
 
     // Sort::verify rejects an empty db.sort, so reaching it here means unverified
@@ -112,7 +116,7 @@ void DBLowering::lowerMaterialize(mlir::db::Materialize materialize) {
 
     llvm::SmallVector<mlir::Value, 4> chunks;
     for (const mlir::Value column : materialize.getColumns()) {
-        chunks.push_back(mapValue(column));
+        chunks.push_back(movedValue(column));
     }
 
     rowAlignBufferedChunks(chunks);
@@ -131,7 +135,7 @@ void DBLowering::lowerAllRows(mlir::db::AllRows allRows) {
 
     llvm::SmallVector<mlir::Value, 4> chunks;
     for (const mlir::Value column : allRows.getColumns()) {
-        chunks.push_back(mapValue(column));
+        chunks.push_back(movedValue(column));
     }
 
     rowAlignBufferedChunks(chunks);
@@ -155,7 +159,7 @@ void DBLowering::lowerAllRows(mlir::db::AllRows allRows) {
 void DBLowering::lowerEachRow(mlir::db::EachRow eachRow) {
     llvm::SmallVector<mlir::Value, 4> chunks;
     for (const mlir::Value column : eachRow.getColumns()) {
-        chunks.push_back(mapValue(column));
+        chunks.push_back(movedValue(column));
     }
 
     rowAlignBufferedChunks(chunks);

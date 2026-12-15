@@ -50,7 +50,7 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
         probeChunks.push_back(mapValue(key));
     }
     for (const mlir::Value paired : pairedColumns) {
-        probeChunks.push_back(mapValue(paired));
+        probeChunks.push_back(movedValue(paired));
     }
     rowAlignBufferedChunks(probeChunks);
 
@@ -431,8 +431,8 @@ nl::Subroutine DBLowering::dependentChainOf(mlir::db::DependentFactor factor,
 
     llvm::SmallVector<mlir::Value, 16> yieldedChunks;
     llvm::SmallVector<mlir::Type, 16> yieldedTypes;
-    for (const mlir::Value column : tagged.getBodyYield().getColumns()) {
-        yieldedChunks.push_back(mapValue(column));
+    for (const auto [index, column] : llvm::enumerate(tagged.getBodyYield().getColumns())) {
+        yieldedChunks.push_back(index < keyChunks.size() ? mapValue(column) : movedValue(column));
     }
 
     rowAlignFactorChunks(yieldedChunks);
@@ -527,7 +527,7 @@ void DBLowering::lowerJoinCondition(mlir::db::DependentJoin join) {
 
     llvm::SmallVector<mlir::Value, 16> chunks;
     for (const mlir::Value column : columns) {
-        chunks.push_back(mapValue(column));
+        chunks.push_back(movedValue(column));
     }
 
     const mlir::ResultRange kept = cutRows(mapValue(yield.getColumns().front()), chunks);
@@ -571,7 +571,7 @@ nl::Call DBLowering::callTail(mlir::db::DependentJoin join, nl::Subroutine tail)
 
     llvm::SmallVector<mlir::Value, 16> chunks;
     for (const mlir::Value column : columns) {
-        chunks.push_back(mapValue(column));
+        chunks.push_back(movedValue(column));
     }
 
     rowAlignBufferedChunks(chunks);
@@ -640,14 +640,15 @@ void DBLowering::lowerChain(mlir::db::DependentJoin join, llvm::ArrayRef<mlir::V
         lowerOperation(operation);
     }
 
+    const size_t keyCount = join.getKeys().size();
+
     llvm::SmallVector<mlir::Value, 16> yieldedChunks;
-    for (const mlir::Value column : chain.getBodyYield().getColumns()) {
-        yieldedChunks.push_back(mapValue(column));
+    for (const auto [index, column] : llvm::enumerate(chain.getBodyYield().getColumns())) {
+        yieldedChunks.push_back(index < keyCount ? mapValue(column) : movedValue(column));
     }
 
     rowAlignFactorChunks(yieldedChunks);
 
-    const size_t keyCount = join.getKeys().size();
     const size_t factorCount = join.getFactorResults().size();
 
     for (const auto [index, result] : llvm::enumerate(join.getKeyResults())) {
@@ -686,8 +687,8 @@ void DBLowering::lowerDependentFactorBody(mlir::db::DependentFactor factor,
     llvm::SmallVector<mlir::Value, 8> yieldedChunks;
     for (mlir::Operation& operation : body) {
         if (mlir::db::Yield yield = mlir::dyn_cast<mlir::db::Yield>(operation)) {
-            for (const mlir::Value column : yield.getColumns()) {
-                yieldedChunks.push_back(mapValue(column));
+            for (const auto [index, column] : llvm::enumerate(yield.getColumns())) {
+                yieldedChunks.push_back(index < newKeys.size() ? mapValue(column) : movedValue(column));
             }
         } else {
             lowerOperation(operation);
@@ -946,7 +947,7 @@ void DBLowering::lowerStreamFrom(mlir::Operation* operation) {
 
     llvm::SmallVector<mlir::Value, 8> chunks;
     for (const mlir::Value column : stream._crossing) {
-        chunks.push_back(mapValue(column));
+        chunks.push_back(movedValue(column));
     }
 
     rowAlignBufferedChunks(chunks);
