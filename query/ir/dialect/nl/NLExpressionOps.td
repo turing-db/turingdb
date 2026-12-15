@@ -260,6 +260,8 @@ def Gt : NLOp<"gt", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> 
   let results   = (outs NLChunk:$result);
 
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+
+  let hasVerifier = 1;
 }
 
 def Lt : NLOp<"lt", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
@@ -272,6 +274,8 @@ def Lt : NLOp<"lt", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> 
   let results   = (outs NLChunk:$result);
 
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+
+  let hasVerifier = 1;
 }
 
 def Gte : NLOp<"gte", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
@@ -284,6 +288,8 @@ def Gte : NLOp<"gte", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let results   = (outs NLChunk:$result);
 
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+
+  let hasVerifier = 1;
 }
 
 def Lte : NLOp<"lte", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
@@ -296,6 +302,8 @@ def Lte : NLOp<"lte", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let results   = (outs NLChunk:$result);
 
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+
+  let hasVerifier = 1;
 }
 
 def StartsWith : NLOp<"starts_with", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
@@ -344,6 +352,8 @@ def In : NLOp<"in", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> 
   let results   = (outs NLChunk:$result);
 
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
+
+  let hasVerifier = 1;
 }
 
 def MembershipTable : NLOp<"membership_table", [Pure]> {

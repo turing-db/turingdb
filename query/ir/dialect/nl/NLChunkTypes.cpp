@@ -95,11 +95,54 @@ bool mlir::nl::namesRecordsByHandle(Type chunkType) {
     }
 }
 
+bool mlir::nl::holdsListHandles(Type chunkType) {
+    const auto chunk = dyn_cast<ChunkType>(chunkType);
+
+    return chunk && isa<storage::ListRefType>(valueElementOf(chunkType));
+}
+
+bool mlir::nl::namesListsByHandle(Type chunkType) {
+    const auto chunk = dyn_cast<ChunkType>(chunkType);
+    if (!chunk) {
+        return false;
+    }
+
+    Type element = chunk.getElementType();
+    while (true) {
+        const auto nullable = dyn_cast<storage::NullableType>(element);
+        const Type value = nullable ? nullable.getValueType() : element;
+        const auto list = dyn_cast<storage::ListType>(value);
+
+        if (!list) {
+            return isa<storage::ListRefType>(value);
+        }
+
+        element = list.getElementType();
+    }
+}
+
+Type mlir::nl::laidOutHandleElement(Type element) {
+    const auto nullable = dyn_cast<storage::NullableType>(element);
+    const Type value = nullable ? nullable.getValueType() : element;
+
+    const auto handle = dyn_cast<storage::ListRefType>(value);
+    if (!handle) {
+        return element;
+    }
+
+    const Type list = handle.getListType();
+    return nullable ? Type(storage::NullableType::get(element.getContext(), list)) : list;
+}
+
 Type mlir::nl::recordChunkType(MLIRContext* context, ArrayAttr keys, ValueRange values, bool byHandle) {
     llvm::SmallVector<std::pair<StringAttr, Type>, 8> fields;
-    storage::collectRecordFields(keys, values.getTypes(), fields, [](Type valueType) {
+    storage::collectRecordFields(keys, values.getTypes(), fields, [byHandle](Type valueType) {
         const auto chunk = dyn_cast<ChunkType>(valueType);
-        return chunk ? chunk.getElementType() : Type();
+        if (!chunk) {
+            return Type();
+        }
+
+        return byHandle ? chunk.getElementType() : laidOutHandleElement(chunk.getElementType());
     });
 
     const Type record = storage::RecordType::get(context, llvm::MutableArrayRef<std::pair<StringAttr, Type>> {fields});
@@ -125,6 +168,25 @@ LogicalResult mlir::nl::verifyReadAsCells(Operation* op, TypeRange chunkTypes) {
     if (!llvm::all_of(chunkTypes, isReadAsCellChunk)) {
         return op->emitOpError("reads a cell per row out of a chunk of entities, paths, lists, maps, tagged cells "
                                "or nullable values, never out of a plain value chunk");
+    }
+
+    return success();
+}
+
+LogicalResult mlir::nl::verifyReadAsCellsOrListHandles(Operation* op, TypeRange chunkTypes) {
+    llvm::SmallVector<Type, 8> readAsCells;
+    for (const Type chunkType : chunkTypes) {
+        if (!holdsListHandles(chunkType)) {
+            readAsCells.push_back(chunkType);
+        }
+    }
+
+    return verifyReadAsCells(op, readAsCells);
+}
+
+LogicalResult mlir::nl::verifyReadsNoListHandle(Operation* op, TypeRange chunkTypes) {
+    if (llvm::any_of(chunkTypes, namesListsByHandle)) {
+        return op->emitOpError("reads a value out of a chunk of list handles, which is laid out first by nl.lay_out_lists");
     }
 
     return success();
