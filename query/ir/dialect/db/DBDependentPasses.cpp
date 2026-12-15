@@ -755,7 +755,8 @@ private:
                                                              resultTypes,
                                                              factor.getResult(),
                                                              _match._keys,
-                                                             carried);
+                                                             carried,
+                                                             ValueRange());
 
         const auto joinResult = [&join](size_t index) { return join->getResult(static_cast<unsigned>(index)); };
 

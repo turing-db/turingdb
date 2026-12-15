@@ -4,6 +4,7 @@
 #include "llvm/ADT/SmallVector.h"
 
 #include "DBRegionColumns.h"
+#include "DBRowCone.h"
 
 using namespace mlir;
 using namespace mlir::db;
@@ -443,7 +444,86 @@ LogicalResult DependentJoin::verify() {
         }
     }
 
+    return verifyCondition();
+}
+
+Yield DependentJoin::getConditionYield() {
+    Region& condition = getCondition();
+    const bool endsInAnOp = !condition.empty() && !condition.front().empty();
+
+    return endsInAnOp ? dyn_cast<Yield>(condition.front().back()) : Yield();
+}
+
+LogicalResult DependentJoin::verifyCondition() {
+    Region& condition = getCondition();
+    const OperandRange conditionColumns = getConditionColumns();
+
+    if (condition.empty()) {
+        if (!conditionColumns.empty()) {
+            return emitOpError("takes condition columns only into a condition");
+        }
+
+        return success();
+    }
+
+    llvm::SmallVector<Type> argumentTypes;
+    for (const Value column : getFactorOp().getBodyYield().getColumns().drop_front(getKeys().size())) {
+        argumentTypes.push_back(column.getType());
+    }
+    for (const Value column : conditionColumns) {
+        argumentTypes.push_back(column.getType());
+    }
+
+    Block& body = condition.front();
+    if (body.getNumArguments() != argumentTypes.size()) {
+        return emitOpError("condition takes the columns its factor adds, then its condition columns, ")
+               << argumentTypes.size() << " arguments, but takes " << body.getNumArguments();
+    }
+
+    for (size_t argumentIndex = 0; argumentIndex < argumentTypes.size(); argumentIndex++) {
+        if (body.getArgument(static_cast<unsigned>(argumentIndex)).getType() != argumentTypes[argumentIndex]) {
+            return emitOpError("argument ") << argumentIndex << " of its condition must be " << argumentTypes[argumentIndex];
+        }
+    }
+
+    Yield yield = getConditionYield();
+    if (!yield || yield.getColumns().size() != 1) {
+        return emitOpError("condition ends in a db.yield of the one column it tests");
+    }
+
+    for (Operation& op : body.without_terminator()) {
+        if (!computesFromTheRow(&op) || raisesOnSomeRows(&op)) {
+            return emitOpError("condition computes each row's answer from the row, raising on none, which ")
+                   << op.getName() << " does not";
+        }
+    }
+
+    llvm::SmallVector<Value> reads;
+    ::db::collectValuesRead(getOperation(), reads);
+    for (const Value read : llvm::ArrayRef<Value>(reads).drop_front(getNumOperands())) {
+        if (!::db::isRunInvariant(read)) {
+            return emitOpError("condition reads its arguments, constants and parameters alone");
+        }
+    }
+
     return success();
+}
+
+bool DependentJoin::getRegionCarrySet(Region& region, RegionCarrySet& carrySet) {
+    if (region.empty()) {
+        return false;
+    }
+
+    const MutableOperandRange carried = getRegionCarrySetMutable();
+    carrySet = RegionCarrySet {._operandOffset = operandRunOffset(carried),
+                               ._argumentOffset = getFactorResults().size(),
+                               ._count = carried.size(),
+                               ._repeatsRows = true};
+    return true;
+}
+
+MutableOperandRange DependentJoin::getRegionCarrySetMutable() {
+    return getConditionColumnsMutable();
 }
 
 bool DependentJoin::getCarrySet(CarrySet& carrySet) {

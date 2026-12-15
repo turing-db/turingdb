@@ -202,18 +202,20 @@ protected:
             llvm::SmallVector<Walk> walks = collect<Walk>(program);
             ASSERT_EQ(walks.size(), 1u) << context << "\n" << query << "\n" << text;
 
-            // A walk taken into a dependent factor hands its rows on through the factor's join
+            // A walk taken into a dependent factor hands its rows on through the factor's join,
+            // and a filter over that join's pairs is the join's condition
             mlir::Operation* walk = walks.front().getOperation();
+            size_t filtersBelow = 0;
             if (mlir::db::DependentFactor factor = walk->getParentOfType<mlir::db::DependentFactor>()) {
-                program.walk([factor, &walk](mlir::db::DependentJoin join) {
+                program.walk([factor, &walk, &filtersBelow](mlir::db::DependentJoin join) {
                     if (join.getFactorOp() == factor) {
                         walk = join.getOperation();
+                        filtersBelow += join.getConditionYield() ? 1 : 0;
                     }
                 });
             }
             mlir::Block* const walkBlock = walk->getBlock();
 
-            size_t filtersBelow = 0;
             program.walk([walk, walkBlock, &filtersBelow](mlir::db::FilterOp filter) {
                 mlir::Operation* const ancestor = walkBlock->findAncestorOpInBlock(*filter);
                 if (ancestor && walk->isBeforeInBlock(ancestor)) {
