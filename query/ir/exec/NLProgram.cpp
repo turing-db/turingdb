@@ -632,7 +632,8 @@ NLDependentKeptData::~NLDependentKeptData() {
 
 NLDependentProbeLoopData::NLDependentProbeLoopData(NLDependentBuffer* buffer, const ColumnVector<uint64_t>* slots)
     : _buffer(buffer),
-    _slots(slots)
+    _slots(slots),
+    _writer(buffer)
 {
 }
 
