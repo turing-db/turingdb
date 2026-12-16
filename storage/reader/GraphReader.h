@@ -105,9 +105,7 @@ public:
                                                   PropertyTypeID propertyTypeID) const;
     [[nodiscard]] size_t getDatapartCount() const;
     [[nodiscard]] size_t getNodePropertyCount(PropertyTypeID ptID) const;
-    [[nodiscard]] size_t getNodePropertyCount(size_t datapartIndex, PropertyTypeID ptID) const;
     [[nodiscard]] size_t getEdgePropertyCount(PropertyTypeID ptID) const;
-    [[nodiscard]] size_t getEdgePropertyCount(size_t datapartIndex, PropertyTypeID ptID) const;
     [[nodiscard]] NodeView getNodeView(NodeID id) const;
     [[nodiscard]] EdgeView getEdgeView(EdgeID id) const;
     [[nodiscard]] EdgeTypeID getEdgeTypeID(EdgeID edgeID) const;

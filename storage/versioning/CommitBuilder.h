@@ -95,6 +95,8 @@ private:
     VersionController* _controller {nullptr};
     Change* _change {nullptr};
     GraphView _view;
+    const CommitData* _parentData {nullptr};
+    bool _areStalePropertiesCounted {true};
 
     NodeID _firstNodeID;
     EdgeID _firstEdgeID;

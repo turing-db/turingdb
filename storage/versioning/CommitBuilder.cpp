@@ -98,6 +98,10 @@ CommitResult<void> CommitBuilder::buildAllPending(JobSystem& jobsystem) {
 
     const GraphView view {_commitData.get()};
 
+    if (!_builders.empty()) {
+        _areStalePropertiesCounted = false;
+    }
+
     CommitHistoryBuilder historyBuilder(_commitData->_history);
     for (const auto& builder : _builders) {
         auto part = _controller->createDataPart(builder->_firstNodeID, builder->_firstEdgeID);
@@ -115,6 +119,11 @@ CommitResult<void> CommitBuilder::buildAllPending(JobSystem& jobsystem) {
     _builders.clear();
 
     updateCommitStats();
+
+    if (!_areStalePropertiesCounted) {
+        _commitData->countStaleProperties(_parentData);
+        _areStalePropertiesCounted = true;
+    }
 
     return {};
 }
@@ -142,6 +151,7 @@ void CommitBuilder::flushWriteBuffer([[maybe_unused]] JobSystem& jobsystem) {
 
     if (wb.containsDeletes()) {
         wb.applyDeletions(tombstones);
+        _areStalePropertiesCounted = false;
     }
 
     size_t numCreatedNodes = 0;
@@ -260,6 +270,9 @@ void CommitBuilder::initialize(const Commit* prevCommit) {
     _writeBuffer = std::make_unique<CommitWriteBuffer>(commitData().history().journal(), _view);
     // Copy tombstones from previous commit
     _commitData->_tombstones = _view.tombstones();
+    _parentData = &prevCommit->data();
+    _commitData->_staleNodeProperties = _parentData->staleNodeProperties();
+    _commitData->_staleEdgeProperties = _parentData->staleEdgeProperties();
 }
 
 void CommitBuilder::initializeMerge(const Commit* prevCommit) {

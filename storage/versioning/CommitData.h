@@ -6,6 +6,7 @@
 #include "versioning/CommitStatistics.h"
 #include "metadata/EdgeBranchingCache.h"
 #include "metadata/GraphMetadata.h"
+#include "versioning/PropertyCounts.h"
 #include "versioning/Tombstones.h"
 
 namespace db {
@@ -40,6 +41,8 @@ public:
     [[nodiscard]] CommitHistory& history() { return _history; }
     [[nodiscard]] CommitHash hash() const { return _hash; }
     [[nodiscard]] const Tombstones& tombstones() const { return _tombstones; }
+    [[nodiscard]] const PropertyCounts& staleNodeProperties() const { return _staleNodeProperties; }
+    [[nodiscard]] const PropertyCounts& staleEdgeProperties() const { return _staleEdgeProperties; }
     [[nodiscard]] EdgeBranchingCache& branchingCache() const { return _branchingCache; }
     [[nodiscard]] CommitStatistics& statistics() const { return _statistics; }
     std::span<const WeakArc<Index>> indexes() const { return _history.validIndexes(); }
@@ -58,10 +61,16 @@ private:
     GraphMetadata _metadata;
     Tombstones _tombstones;
 
+    // The property entries of the parts that no longer count: overwritten by a newer part,
+    // or held by a deleted node or edge
+    PropertyCounts _staleNodeProperties;
+    PropertyCounts _staleEdgeProperties;
+
     mutable EdgeBranchingCache _branchingCache;
     mutable CommitStatistics _statistics;
 
     void forgetStatistics();
+    void countStaleProperties(const CommitData* parent);
 };
 
 }

@@ -173,6 +173,8 @@ DumpResult<void> CommitLoader::loadData(const fs::Path& commitDir,
         }
     }
 
+    commit->_data->countStaleProperties(nullptr);
+
     return  {};
 }
 
