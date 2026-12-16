@@ -9,10 +9,10 @@
 
 #include "columns/ColumnOptVector.h"
 
-#include "NLKeyHash.h"
 #include "NLValueStore.h"
 
 #include "BioAssert.h"
+#include "Hash.h"
 #include "Overloaded.h"
 
 using namespace db;

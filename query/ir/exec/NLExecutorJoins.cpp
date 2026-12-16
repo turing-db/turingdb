@@ -22,7 +22,6 @@
 #include "map/MapHash.h"
 #include "metadata/PropertyType.h"
 
-#include "NLKeyHash.h"
 #include "NLProgram.h"
 #include "NLRuntimeProperty.h"
 #include "NLColumnKernels.h"
@@ -30,6 +29,7 @@
 
 #include "IRException.h"
 #include "BioAssert.h"
+#include "Hash.h"
 
 using namespace db;
 
