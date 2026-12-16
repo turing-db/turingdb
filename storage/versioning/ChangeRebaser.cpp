@@ -118,6 +118,10 @@ void ChangeRebaser::rebaseCommitBuilder(CommitBuilder& commitBuilder,
 
     data.forgetStatistics();
 
+    commitBuilder._parentData = _currentHeadCommitData;
+    data.countStaleProperties(_currentHeadCommitData);
+    commitBuilder._areStalePropertiesCounted = true;
+
     _currentHeadCommitData = &commitBuilder.commitData();
     _currentHeadHistory = &_currentHeadCommitData->history();
 }

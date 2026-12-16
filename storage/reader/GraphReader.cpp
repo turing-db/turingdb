@@ -268,43 +268,21 @@ GetEdgeTypesRange GraphReader::getEdgeTypes(const ColumnEdgeIDs* inputEdgeIDs) c
 }
 
 size_t GraphReader::getNodePropertyCount(PropertyTypeID ptID) const {
-    size_t count = 0;
-    for (const auto& part : _view.dataparts()) {
-        const auto& props = part->nodeProperties();
-        if (props.hasPropertyType(ptID)) {
-            count += props.count(ptID);
-        }
-    }
-    return count;
-}
+    CommitStatistics& statistics = _view.statistics();
 
-size_t GraphReader::getNodePropertyCount(size_t datapartIndex,
-                                         PropertyTypeID ptID) const {
-    const auto& props = _view.dataparts()[datapartIndex]->nodeProperties();
-    if (props.hasPropertyType(ptID)) {
-        return props.count(ptID);
-    }
-    return 0;
+    return statistics.countNodeProperties(_view.dataparts(),
+                                          _view.staleNodeProperties(),
+                                          _view.staleEdgeProperties(),
+                                          ptID);
 }
 
 size_t GraphReader::getEdgePropertyCount(PropertyTypeID ptID) const {
-    size_t count = 0;
-    for (const auto& part : _view.dataparts()) {
-        const auto& props = part->edgeProperties();
-        if (props.hasPropertyType(ptID)) {
-            count += props.count(ptID);
-        }
-    }
-    return count;
-}
+    CommitStatistics& statistics = _view.statistics();
 
-size_t GraphReader::getEdgePropertyCount(size_t datapartIndex,
-                                         PropertyTypeID ptID) const {
-    const auto& props = _view.dataparts()[datapartIndex]->edgeProperties();
-    if (props.hasPropertyType(ptID)) {
-        return props.count(ptID);
-    }
-    return 0;
+    return statistics.countEdgeProperties(_view.dataparts(),
+                                          _view.staleNodeProperties(),
+                                          _view.staleEdgeProperties(),
+                                          ptID);
 }
 
 const GraphMetadata& GraphReader::getMetadata() const {
