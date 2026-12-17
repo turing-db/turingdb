@@ -9,6 +9,7 @@
 
 #include "NLExecutor.h"
 #include "NLTranslatorChunkTypes.h"
+#include "IRViewOwners.h"
 
 #include "IRException.h"
 
@@ -24,6 +25,7 @@ NLRecordTable* NLTranslator::recordTableFor(storage::RecordType recordType) {
     }
 
     NLRecordTable* const table = _program->allocRecordTable();
+    ownHandlesInRunTable(table->values());
 
     for (const mlir::Type fieldType : recordType.getFieldTypes()) {
         const mlir::Type columnType = nl::ChunkType::get(fieldType.getContext(), fieldType);
@@ -42,6 +44,28 @@ NLRecordTable* NLTranslator::recordTableFor(storage::RecordType recordType) {
     _recordTables[recordType] = table;
 
     return table;
+}
+
+void NLTranslator::setHandleDestination(NLValueStore& store, mlir::Block* block) {
+    if (IRViewOwners::stepBlockOf(block) == _functionBody) {
+        ownHandlesInRunTable(store);
+    } else {
+        setStepLifetime(store.getHandleLifetime(), block);
+    }
+}
+
+void NLTranslator::ownHandlesInRunTable(NLValueStore& store) {
+    ListTable* const table = _program->getListTable();
+    setStepLifetime(table->getLifetime(), _functionBody);
+    store.setRunTable(table);
+}
+
+void NLTranslator::setStepLifetime(ListSlotLifetime& lifetime, mlir::Block* block) {
+    size_t begin = 0;
+    size_t end = 0;
+    _viewOwners->getStepInterval(block, begin, end);
+
+    lifetime.setInterval(begin, end);
 }
 
 void NLTranslator::translateKeepRecords(nl::KeepRecords keep, NLStmtContainer* body) {

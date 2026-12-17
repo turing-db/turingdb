@@ -1,5 +1,9 @@
 #pragma once
 
+#include <stddef.h>
+
+#include <utility>
+
 #include "mlir/IR/Value.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
@@ -32,6 +36,13 @@ public:
     // Whether @param owner is the step block of @param block or a block around it
     static bool encloses(mlir::Block* owner, mlir::Block* block);
 
+    // The body of the function holding @param block
+    static mlir::Block* functionBodyOf(mlir::Block* block);
+
+    // The interval of the step block of @param block in a numbering of the function's blocks
+    // where the interval of a block holds the intervals of the blocks inside it
+    void getStepInterval(mlir::Block* block, size_t& begin, size_t& end);
+
     mlir::Block* getOwner(mlir::Value column);
 
     // For a column of list handles, the owner of the elements of the lists they name
@@ -45,12 +56,14 @@ private:
     bool _translatedWithWriteBuffer {false};
     llvm::DenseMap<mlir::Value, mlir::Block*> _owners;
     llvm::DenseMap<mlir::Value, mlir::Block*> _elementsOwners;
+    llvm::DenseMap<mlir::Block*, std::pair<size_t, size_t>> _intervals;
 
     mlir::Block* resolve(mlir::Value column, bool elements);
     llvm::DenseMap<mlir::Value, mlir::Block*>& ownersOf(bool elements);
     static llvm::ArrayRef<mlir::Value> readValues(const ViewSource& source);
     mlir::Block* meetOfValues(const ViewSource& source, bool elements, mlir::Block* whenNone);
     mlir::Block* ownerFromSource(mlir::Value value, const ViewSource& source, bool valuesElements);
+    void numberBlocks(mlir::Block* functionBody);
 };
 
 }

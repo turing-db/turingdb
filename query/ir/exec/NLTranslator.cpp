@@ -71,6 +71,7 @@ void NLTranslator::translate(const mlir::func::FuncOp& function) {
     bindParameterArguments(function);
 
     _viewOwners = std::make_unique<IRViewOwners>(_program->isTranslatedWithWriteBuffer());
+    _functionBody = &bodyRegion.front();
 
     NLRecordTablesResetData* recordTablesReset = _program->allocFunctionData<NLRecordTablesResetData>(_program->getRecordTables());
     _program->getStmts()->emplaceStmt(&NLExecutor::runRecordTablesReset, recordTablesReset);

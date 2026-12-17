@@ -415,6 +415,7 @@ void NLTranslator::translateSortBuffer(nl::SortBuffer buffer, NLStmtContainer* b
     // columns themselves are allocated by the collect, which knows their types.
     NLSortState* state = _program->allocSortState();
     _sortStates[buffer.getState()] = state;
+    setHandleDestination(state->values(), buffer->getBlock());
 
     // A fused ORDER BY ... LIMIT carries the bound as the top-K count, so the
     // accumulator keeps only the best k rows. Absent, it keeps every row.
@@ -566,6 +567,7 @@ void NLTranslator::translateSortLoop(const IteratorConfig& config,
 void NLTranslator::translateRowBuffer(nl::RowBuffer buffer, NLStmtContainer* body) {
     NLRowState* state = _program->allocRowState();
     _rowStates[buffer.getState()] = state;
+    setHandleDestination(state->values(), buffer->getBlock());
 
     NLRowResetData* resetData = _program->allocFunctionData<NLRowResetData>(state);
     body->emplaceStmt(&NLExecutor::runRowReset, resetData);

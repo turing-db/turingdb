@@ -30,10 +30,6 @@ protected:
         _sameLoop.getLifetime().setInterval(10, 50);
         _innerLoop.getLifetime().setInterval(20, 30);
         _otherLoop.getLifetime().setInterval(60, 90);
-
-        for (ListSlotStorage* const storage : {&_body, &_loop, &_sameLoop, &_innerLoop, &_otherLoop}) {
-            storage->setRunTable(&_table);
-        }
     }
 
     ListView nodes(std::initializer_list<uint64_t> ids) {
@@ -135,7 +131,6 @@ TEST_F(ListSlotOwnershipTest, copiesAHandleOfAStorageItDoesNotHold) {
 
 TEST_F(ListSlotOwnershipTest, aStorageOfUnknownLifetimeOutlivesNoOther) {
     ListSlotStorage unknown;
-    unknown.setRunTable(&_table);
 
     const uint64_t fromUnknown = unknown.flat(nodes({5}));
     EXPECT_NE(_innerLoop.own(fromUnknown, false), fromUnknown);
