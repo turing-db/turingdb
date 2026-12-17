@@ -22,6 +22,8 @@
 #include "EdgeContainerLoader.h"
 #include "PropertyContainerLoader.h"
 #include "PropertyIndexerLoader.h"
+#include "statistics/DistinctValueHash.h"
+#include "statistics/PropertySketchBuilder.h"
 #include "versioning/VersionController.h"
 
 #include "BioAssert.h"
@@ -461,6 +463,28 @@ DumpResult<WeakArc<DataPart>> DataPartLoader::load(DataPartID partID,
         part->_edgeStrPropIdx = std::move(res.value());
     }
 #endif
+
+    for (const auto& [ptID, container] : *part->_nodeProperties) {
+        if (!isDistinctSketched(container->getValueType())) {
+            continue;
+        }
+
+        LabelSetSketches& sketches = part->_nodePropertySketches[ptID];
+
+        const LabelSetPropertyIndexer* indexer = part->_nodeProperties->tryGetIndexer(ptID);
+        if (indexer) {
+            PropertySketchBuilder::sketchNodeProperty(*container, *indexer, sketches);
+        }
+    }
+
+    for (const auto& [ptID, container] : *part->_edgeProperties) {
+        if (!isDistinctSketched(container->getValueType())) {
+            continue;
+        }
+
+        EdgeTypeSketches& sketches = part->_edgePropertySketches[ptID];
+        PropertySketchBuilder::sketchEdgeProperty(*container, *part->_edges, earlierParts, sketches);
+    }
 
     part->_initialized = true;
 

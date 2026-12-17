@@ -20,6 +20,7 @@
 #include "metadata/PropertyType.h"
 #include "properties/PropertyContainer.h"
 #include "statistics/DistinctValueHash.h"
+#include "statistics/PropertySketchBuilder.h"
 #include "versioning/CommitResult.h"
 #include "views/GraphView.h"
 #include "reader/GraphReader.h"
@@ -153,9 +154,6 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
             props->sort();
 
             auto& indexer = _nodeProperties->getIndexer(ptID);
-            const auto sketchesIt = _nodePropertySketches.find(ptID);
-            LabelSetSketches* sketches = sketchesIt != _nodePropertySketches.end() ? &sketchesIt->second : nullptr;
-            HyperLogLog* sketch = nullptr;
             LabelSetHandle prevLabelset;
 
             for (const auto& [offset, id] : props->ids() | rv::enumerate) {
@@ -171,18 +169,15 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
                         ._count = 0,
                     });
                     prevLabelset = labelset;
-
-                    if (sketches) {
-                        sketch = &(*sketches)[labelset];
-                    }
                 }
 
                 auto& range = info.back();
                 range._count++;
+            }
 
-                if (sketch) {
-                    sketch->insertHash(hashDistinctValueAt(*props, offset));
-                }
+            const auto sketchesIt = _nodePropertySketches.find(ptID);
+            if (sketchesIt != _nodePropertySketches.end()) {
+                PropertySketchBuilder::sketchNodeProperty(*props, indexer, sketchesIt->second);
             }
         });
     }
