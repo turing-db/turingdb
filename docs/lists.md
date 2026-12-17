@@ -116,8 +116,10 @@ handle it stores, as it owns a view, in its `NLValueStore`. A store whose buffer
 function body owns handles in the program's list table, emptied when a run starts. Any other
 store owns them in slots of its own, emptied with it, so a buffer emptied at every step of a loop
 leaves nothing in the table. `own` copies a slot into its destination, a join's parts first, and a
-flat one's cells and bytes as `ListContainer::copy` copies them. It keeps a slot whose storage
-lives as long as the destination. A storage lives for the interval of the step block it is
+flat one's cells and bytes as `ListContainer::copy` copies them, unless the elements live as long
+as the destination: the slots of `nl.list_refs` record how long the lists they name live, from the
+owner the translator's view walk gives them. It keeps a slot whose storage lives as long as the
+destination. A storage lives for the interval of the step block it is
 emptied with, in a numbering where a block's interval holds the intervals of the blocks inside
 it; a storage whose interval is not set outlives no other, and the table outlives every storage.
 A copy leaves a forward on the slot it copied, valid until its destination is emptied, so a slot

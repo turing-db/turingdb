@@ -5,6 +5,7 @@
 #include "NLExecutor.h"
 #include "NLStepBuffers.h"
 #include "NLTranslatorChunkTypes.h"
+#include "IRViewOwners.h"
 
 #include "IRException.h"
 
@@ -22,7 +23,12 @@ void NLTranslator::translateListRefs(nl::ListRefs refs, NLStmtContainer* body) {
     const NLListHandlesFunction write = NLExecutor::selectListRefs(isNullableChunkType(listsValue.getType()));
 
     NLStepBuffers* const stepBuffers = _program->allocStepBuffers();
-    setStepLifetime(stepBuffers->listSlots().getLifetime(), refs->getBlock());
+    ListSlotStorage& slots = stepBuffers->listSlots();
+    setStepLifetime(slots.getLifetime(), refs->getBlock());
+
+    if (mlir::Block* const elementsOwner = _viewOwners->getElementsOwner(refs.getResult())) {
+        setStepLifetime(slots.getElementsLifetime(), elementsOwner);
+    }
 
     NLListHandlesData* data = _program->allocFunctionData<NLListHandlesData>(lists,
                                                                              nullptr,

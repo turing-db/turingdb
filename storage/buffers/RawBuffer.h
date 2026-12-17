@@ -37,7 +37,12 @@ public:
 
     T* nextPtr() const { return _last->_buf + _last->_size; }
 
-    void reserveContiguous(size_t numTs);
+    void reserveContiguous(size_t numTs) {
+        if (!_last->canFit(numTs)) {
+            reserveChunk(numTs);
+        }
+    }
+
     void commit(size_t numElements) {
         if (numElements != 0) {
             _last->_size += numElements;
@@ -52,6 +57,8 @@ private:
 
     BufferChunk<T>* _first {nullptr};
     BufferChunk<T>* _last {nullptr};
+
+    void reserveChunk(size_t numTs);
 };
 
 }

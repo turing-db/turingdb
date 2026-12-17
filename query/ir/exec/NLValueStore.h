@@ -141,7 +141,7 @@ public:
     // Any other one owns them in slots emptied with it, which live as long as the step block of
     // its buffer once the translator sets their interval.
     void setRunTable(ListTable* table) { _runTable = table; }
-    ListSlotLifetime& getHandleLifetime() { return _handles.getLifetime(); }
+    void setHandleInterval(size_t begin, size_t end);
 
     // A list or map a change holds encoded, decoded into this store
     ListView decode(const EncodedList& list);
