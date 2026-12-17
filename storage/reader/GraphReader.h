@@ -106,6 +106,9 @@ public:
     [[nodiscard]] size_t getDatapartCount() const;
     [[nodiscard]] size_t getNodePropertyCount(PropertyTypeID ptID) const;
     [[nodiscard]] size_t getEdgePropertyCount(PropertyTypeID ptID) const;
+    [[nodiscard]] size_t getDistinctNodePropertyValues(const LabelSetHandle& labelset, PropertyTypeID ptID) const;
+    [[nodiscard]] size_t getDistinctEdgePropertyValues(EdgeTypeID edgeType, PropertyTypeID ptID) const;
+    [[nodiscard]] size_t getDistinctEdgePropertyValues(PropertyTypeID ptID) const;
     [[nodiscard]] NodeView getNodeView(NodeID id) const;
     [[nodiscard]] EdgeView getEdgeView(EdgeID id) const;
     [[nodiscard]] EdgeTypeID getEdgeTypeID(EdgeID edgeID) const;
