@@ -36,9 +36,9 @@ uint64_t ListStepSlots::join(uint64_t left, uint64_t right, ListTable* table) {
 }
 
 void ListStepSlots::clear() {
-#if defined(__SANITIZE_ADDRESS__)
-    _chunks.clear();
-#endif
+    if constexpr (!BUFFERS_KEEP_CHUNKS) {
+        _chunks.clear();
+    }
 
     _chunkIndex = 0;
     _usedInChunk = 0;

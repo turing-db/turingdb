@@ -39,9 +39,14 @@ TEST(CollectListEmitAllocationTest, emitsListsIntoWarmBuffersWithoutAllocating) 
     emit(&values, valueGroups, 0, GROUP_COUNT, listBuffer, &output);
     listBuffer.clear();
 
+    ListBuffer<> freshBuffer;
+    const AllocationCounter freshEmit;
+    emit(&values, valueGroups, 0, GROUP_COUNT, freshBuffer, &output);
+    const size_t freshEmitCount = freshEmit.getCount();
+
     const AllocationCounter allocations;
     emit(&values, valueGroups, 0, GROUP_COUNT, listBuffer, &output);
-    EXPECT_EQ(allocations.getCount(), 0u);
+    EXPECT_EQ(allocations.getCount(), BUFFERS_KEEP_CHUNKS ? 0 : freshEmitCount);
 
     ASSERT_EQ(output.size(), GROUP_COUNT);
     for (size_t group = 0; group < GROUP_COUNT; group++) {

@@ -70,23 +70,35 @@ TEST_F(BufferClearBoundTest, aBufferClearedOfItsOversizeFirstChunkFillsAgain) {
 }
 
 // A fill of 64 MiB leaves 65 chunks or more; the refill of 1 MiB allocates nothing, and the
-// refill of 64 MiB allocates the chunks past the bound again
+// refill of 64 MiB allocates the chunks past the bound again. A buffer that keeps no chunk
+// allocates each refill as it did the first fill.
 TEST_F(BufferClearBoundTest, aLargeFillKeepsNoMoreThanTheBound) {
     StringBuffer strings;
+    const AllocationCounter firstFill;
     fill(strings, 64 * MEBIBYTE);
+    const size_t firstFillCount = firstFill.getCount();
     strings.clear();
+
+    StringBuffer fresh;
+    const AllocationCounter freshFill;
+    fill(fresh, MEBIBYTE);
+    const size_t freshFillCount = freshFill.getCount();
 
     const AllocationCounter withinTheBound;
     fill(strings, MEBIBYTE);
-    EXPECT_EQ(withinTheBound.getCount(), 0u);
+    EXPECT_EQ(withinTheBound.getCount(), BUFFERS_KEEP_CHUNKS ? 0 : freshFillCount);
     strings.clear();
 
     const AllocationCounter pastTheBound;
     fill(strings, 64 * MEBIBYTE);
 
-    const size_t keptMebibytes = RawBuffer<char>::MAX_KEPT_BYTES / MEBIBYTE;
-    EXPECT_GE(pastTheBound.getCount(), 64 - keptMebibytes - 1);
-    EXPECT_LE(pastTheBound.getCount(), 64 - keptMebibytes + 2);
+    if constexpr (BUFFERS_KEEP_CHUNKS) {
+        const size_t keptMebibytes = RawBuffer<char>::MAX_KEPT_BYTES / MEBIBYTE;
+        EXPECT_GE(pastTheBound.getCount(), 64 - keptMebibytes - 1);
+        EXPECT_LE(pastTheBound.getCount(), 64 - keptMebibytes + 2);
+    } else {
+        EXPECT_EQ(pastTheBound.getCount(), firstFillCount);
+    }
 }
 
 TEST_F(BufferClearBoundTest, aListBufferKeepsNoMoreThanTheBound) {
@@ -102,9 +114,14 @@ TEST_F(BufferClearBoundTest, aListBufferKeepsNoMoreThanTheBound) {
     fillLists(lists, 40'000);
     lists.clear();
 
+    ListBuffer<> fresh;
+    const AllocationCounter freshFill;
+    fillLists(fresh, 200);
+    const size_t freshFillCount = freshFill.getCount();
+
     const AllocationCounter withinTheBound;
     fillLists(lists, 200);
-    EXPECT_EQ(withinTheBound.getCount(), 0u);
+    EXPECT_EQ(withinTheBound.getCount(), BUFFERS_KEEP_CHUNKS ? 0 : freshFillCount);
     lists.clear();
 
     const AllocationCounter pastTheBound;
