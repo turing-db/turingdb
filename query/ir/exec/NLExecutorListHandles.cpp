@@ -35,19 +35,18 @@ std::optional<uint64_t> handleAt(const Column* handles, size_t row) {
 template <bool NULLABLE>
 void writeListRefs(const NLListHandlesData* data) {
     NLStepBuffers* const stepBuffers = data->getStepBuffers();
-    ListStepSlots& slots = stepBuffers->listSlots();
-    ListTable* const table = stepBuffers->getListTable();
+    ListSlotStorage& slots = stepBuffers->listSlots();
 
     if constexpr (NULLABLE) {
         const ColumnOptVector<ListView>* lists = static_cast<const ColumnOptVector<ListView>*>(data->getLhs());
         ColumnOptVector<ListRef>* result = static_cast<ColumnOptVector<ListRef>*>(data->getResult());
 
-        result->assignRows(lists->size(), [lists, &slots, table](size_t row) -> std::optional<ListRef> {
+        result->assignRows(lists->size(), [lists, &slots](size_t row) -> std::optional<ListRef> {
             if (!lists->isValid(row)) {
                 return std::nullopt;
             }
 
-            return ListRef(slots.flat(lists->getValue(row), table));
+            return ListRef(slots.flat(lists->getValue(row)));
         });
     } else {
         const std::vector<ListView>& lists = static_cast<const ColumnVector<ListView>*>(data->getLhs())->getRaw();
@@ -55,7 +54,7 @@ void writeListRefs(const NLListHandlesData* data) {
         resultRaw.resize(lists.size());
 
         for (size_t row = 0; row < lists.size(); row++) {
-            resultRaw[row] = ListRef(slots.flat(lists[row], table));
+            resultRaw[row] = ListRef(slots.flat(lists[row]));
         }
     }
 }
@@ -63,8 +62,7 @@ void writeListRefs(const NLListHandlesData* data) {
 template <bool LHS_NULLABLE, bool RHS_NULLABLE>
 void writeJoinedLists(const NLListHandlesData* data) {
     NLStepBuffers* const stepBuffers = data->getStepBuffers();
-    ListStepSlots& slots = stepBuffers->listSlots();
-    ListTable* const table = stepBuffers->getListTable();
+    ListSlotStorage& slots = stepBuffers->listSlots();
 
     const Column* const lhs = data->getLhs();
     const Column* const rhs = data->getRhs();
@@ -73,14 +71,14 @@ void writeJoinedLists(const NLListHandlesData* data) {
     if constexpr (LHS_NULLABLE || RHS_NULLABLE) {
         ColumnOptVector<ListRef>* result = static_cast<ColumnOptVector<ListRef>*>(data->getResult());
 
-        result->assignRows(rowCount, [lhs, rhs, &slots, table](size_t row) -> std::optional<ListRef> {
+        result->assignRows(rowCount, [lhs, rhs, &slots](size_t row) -> std::optional<ListRef> {
             const std::optional<uint64_t> left = handleAt<LHS_NULLABLE>(lhs, row);
             const std::optional<uint64_t> right = handleAt<RHS_NULLABLE>(rhs, row);
             if (!left || !right) {
                 return std::nullopt;
             }
 
-            return ListRef(slots.join(*left, *right, table));
+            return ListRef(slots.join(*left, *right));
         });
     } else {
         const std::vector<ListRef>& lefts = static_cast<const ColumnVector<ListRef>*>(lhs)->getRaw();
@@ -89,7 +87,7 @@ void writeJoinedLists(const NLListHandlesData* data) {
         resultRaw.resize(rowCount);
 
         for (size_t row = 0; row < rowCount; row++) {
-            resultRaw[row] = ListRef(slots.join(lefts[row].getValue(), rights[row].getValue(), table));
+            resultRaw[row] = ListRef(slots.join(lefts[row].getValue(), rights[row].getValue()));
         }
     }
 }

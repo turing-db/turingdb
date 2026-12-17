@@ -110,4 +110,5 @@ template class RawBuffer<std::byte>;
 template class RawBuffer<CellView>;
 template class RawBuffer<MapEntryView>;
 template class RawBuffer<ListSlot>;
+template class RawBuffer<ListTransientSlot>;
 }
