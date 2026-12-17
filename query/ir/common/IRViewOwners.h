@@ -52,6 +52,14 @@ public:
     bool outlives(mlir::Value column, mlir::Block* bufferBlock);
     bool elementsOutlive(mlir::Value handles, mlir::Block* bufferBlock);
 
+    // The op that emits the rows of the buffer @param state names: the user of the state that
+    // says where its results' views point, or null
+    static mlir::Operation* drainOf(mlir::Value state);
+
+    // Whether the buffer whose rows @param drain emits keeps the column at @param chunk as its
+    // appends left it, every appended column outliving the buffer
+    bool keepsAppendedViews(mlir::Operation* drain, size_t chunk);
+
 private:
     bool _translatedWithWriteBuffer {false};
     llvm::DenseMap<mlir::Value, mlir::Block*> _owners;

@@ -469,22 +469,28 @@ void NLTranslator::translateSortCollect(nl::SortCollect collect, NLStmtContainer
     // bounded accumulator also gets a compaction scratch column and the gather
     // that fills it, so the trim can drop all but the best k rows.
     const bool bounded = buffer.getTopK().has_value() || static_cast<bool>(buffer.getBoundTopK());
+
+    mlir::Block* const bufferBlock = buffer->getBlock();
+    mlir::Operation* const drain = IRViewOwners::drainOf(collectState);
+
     for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
         const mlir::Value column = columns[columnIndex];
         const mlir::Type columnType = column.getType();
         Column* bufferColumn = shapesTheBuffers ? allocColumnForChunkType(columnType) : state->buffer(columnIndex);
 
         const NLOwnedAppendFunction ownedAppend = NLExecutor::selectOwnedAppendFunction(bufferColumn);
+        const bool keepsViews = _viewOwners->outlives(column, bufferBlock);
 
         // A bounded sort keeps a step's views until its trim, then copies in those it kept
-        const NLOwnedAppendFunction appendOwned = bounded ? nullptr : ownedAppend;
+        const NLOwnedAppendFunction appendOwned = bounded || keepsViews ? nullptr : ownedAppend;
         const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(columnType);
 
         if (shapesTheBuffers) {
             Column* tempColumn = bounded ? allocColumnForChunkType(columnType) : nullptr;
             const NLGatherFunction gather = bounded ? selectGatherForChunkType(columnType) : nullptr;
             const NLSwapFunction swap = bounded ? NLExecutor::selectSwapFunction(bufferColumn) : nullptr;
-            const NLReownRowsFunction reownRows = bounded && ownedAppend ? NLExecutor::selectReownRowsFunction(bufferColumn) : nullptr;
+            const bool reowns = bounded && ownedAppend && !(drain && _viewOwners->keepsAppendedViews(drain, columnIndex));
+            const NLReownRowsFunction reownRows = reowns ? NLExecutor::selectReownRowsFunction(bufferColumn) : nullptr;
 
             state->addColumnBuffer(bufferColumn, tempColumn, gather, swap, reownRows);
         }

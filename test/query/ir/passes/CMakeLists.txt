@@ -292,3 +292,6 @@ add_ir_tests(test_query_ir_view_owner ViewOwnerTest.cpp)
 
 # Every op of the nl dialect says where its views point or owns what it holds.
 add_ir_tests(test_query_ir_view_owner_registry ViewOwnerRegistryTest.cpp)
+
+# A sort keeps what each op that views its operand views of the loop around it.
+add_ir_tests(test_query_ir_view_owner_kept_rows ViewOwnerKeptRowsTest.cpp)

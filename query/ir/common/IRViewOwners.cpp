@@ -4,6 +4,7 @@
 #include "mlir/IR/Block.h"
 #include "mlir/IR/Operation.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
 #include "IRViewSource.h"
@@ -128,6 +129,26 @@ bool IRViewOwners::outlives(mlir::Value column, mlir::Block* bufferBlock) {
 
 bool IRViewOwners::elementsOutlive(mlir::Value handles, mlir::Block* bufferBlock) {
     return encloses(getElementsOwner(handles), bufferBlock);
+}
+
+mlir::Operation* IRViewOwners::drainOf(mlir::Value state) {
+    const auto users = state.getUsers();
+    const auto drain = llvm::find_if(users, [](mlir::Operation* user) { return mlir::isa<ViewSourceOpInterface>(user); });
+
+    return drain == users.end() ? nullptr : *drain;
+}
+
+bool IRViewOwners::keepsAppendedViews(mlir::Operation* drain, size_t chunk) {
+    ViewSource source;
+    mlir::cast<ViewSourceOpInterface>(drain).getChunkViewSource(chunk, source);
+
+    if (source.getKind() != ViewSource::Kind::Buffer || !source.passesThrough()) {
+        return false;
+    }
+
+    mlir::Block* const bufferBlock = source.getBuffer()->getBlock();
+
+    return llvm::all_of(source.getValues(), [this, bufferBlock](mlir::Value value) { return outlives(value, bufferBlock); });
 }
 
 mlir::Block* IRViewOwners::resolve(mlir::Value column, bool elements) {

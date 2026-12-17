@@ -75,6 +75,19 @@ void setReadOfOperand(Value operand, db::ViewSource& source) {
     setOperandSource(operand, source);
 }
 
+// The rows a buffer drains keep, in each column, the views its appends kept as they were: the
+// column at @param chunk of every append to @param state
+template <typename CollectOp>
+void setAppendedSource(Value state, size_t chunk, db::ViewSource& source) {
+    source.setBuffer(state.getDefiningOp(), true);
+
+    for (Operation* const user : state.getUsers()) {
+        if (CollectOp collect = dyn_cast<CollectOp>(user)) {
+            source.addValue(collect.getColumns()[chunk]);
+        }
+    }
+}
+
 // The calls that run the body of @param subroutine: those of its handle, and those of the
 // argument of a body a call binds it to, through as many bodies as pass it on. False where a
 // handle goes anywhere but a call.
@@ -380,7 +393,7 @@ void AllRows::getChunkViewSource(size_t chunk, db::ViewSource& source) {
 }
 
 void Sort::getChunkViewSource(size_t chunk, db::ViewSource& source) {
-    source.setBuffer(getState().getDefiningOp(), false);
+    setAppendedSource<SortCollect>(getState(), chunk, source);
 }
 
 void RowDrain::getChunkViewSource(size_t chunk, db::ViewSource& source) {
