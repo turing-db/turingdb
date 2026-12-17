@@ -78,6 +78,7 @@ public:
     const EdgeCounts& edgeCounts() const { return *_edgeCounts; }
     const DegreeProducts& degreeProducts() const { return *_degreeProducts; }
     const NodePropertySketches& nodePropertySketches() const { return _nodePropertySketches; }
+    const EdgePropertySketches& edgePropertySketches() const { return _edgePropertySketches; }
     const StringPropertyIndexer& getNodeStrPropIndexer() const;
     const StringPropertyIndexer& getEdgeStrPropIndexer() const;
 
@@ -103,6 +104,7 @@ private:
     std::unique_ptr<StringPropertyIndexer> _nodeStrPropIdx;
     std::unique_ptr<StringPropertyIndexer> _edgeStrPropIdx;
     NodePropertySketches _nodePropertySketches;
+    EdgePropertySketches _edgePropertySketches;
 };
 
 }
