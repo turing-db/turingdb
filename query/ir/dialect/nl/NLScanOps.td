@@ -123,7 +123,7 @@ def ScanNodesByPropertyValue : NLOp<"scan_nodes_by_property_value", [Pure, Infer
 /**
 * FetchNodes
 */
-def FetchNodes : NLOp<"fetch_nodes", [Pure]> {
+def FetchNodes : NLOp<"fetch_nodes", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Keep the rows whose ID cell names a node, with that node, as freshly cut chunks";
   let description = [{
     Imperative counterpart of db.fetch_nodes. Each step reads the chunk of ID cells, keeps
@@ -145,7 +145,7 @@ def FetchNodes : NLOp<"fetch_nodes", [Pure]> {
 /**
 * FetchEdges
 */
-def FetchEdges : NLOp<"fetch_edges", [Pure]> {
+def FetchEdges : NLOp<"fetch_edges", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Keep the rows whose ID cell names an edge, with that edge's four columns, as freshly cut chunks";
   let description = [{
     Imperative counterpart of db.fetch_edges. Each step reads the chunk of ID cells, keeps

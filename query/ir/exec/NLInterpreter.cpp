@@ -45,6 +45,7 @@ NLInterpreter::Status NLInterpreter::run() {
 
     NLProgram program;
     program.setChunkSize(_chunkSize);
+    program.setTranslatedWithWriteBuffer(_writeBuffer != nullptr);
 
     double translateMilliseconds {0.0};
     double executeMilliseconds {0.0};

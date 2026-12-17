@@ -65,6 +65,7 @@ DBDialectInterpreter::Status DBDialectInterpreter::run() {
     // Translation to NLProgram
     NLProgram program;
     program.setChunkSize(_chunkSize);
+    program.setTranslatedWithWriteBuffer(_writeBuffer != nullptr);
 
     {
         const TimePoint start = Clock::now();

@@ -11,7 +11,7 @@ include "StorageTypes.td"
 /**
 * GetOutEdges
 */
-def GetOutEdges : NLOp<"get_out_edges", [Pure, InferTypeOpAdaptor]> {
+def GetOutEdges : NLOp<"get_out_edges", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the out-edges of a chunk of nodes";
   let description = [{
     Imperative counterpart of db.get_out_edges. Each step of an enclosing
@@ -54,7 +54,7 @@ def GetOutEdges : NLOp<"get_out_edges", [Pure, InferTypeOpAdaptor]> {
 /**
 * GetInEdges
 */
-def GetInEdges : NLOp<"get_in_edges", [Pure, InferTypeOpAdaptor]> {
+def GetInEdges : NLOp<"get_in_edges", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the in-edges of a chunk of nodes";
   let description = [{
     The reverse-direction sibling of nl.get_out_edges: where that walks each
@@ -78,7 +78,7 @@ def GetInEdges : NLOp<"get_in_edges", [Pure, InferTypeOpAdaptor]> {
   }];
 }
 
-def GetEdges : NLOp<"get_edges", [Pure, InferTypeOpAdaptor]> {
+def GetEdges : NLOp<"get_edges", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the edges of a chunk of nodes";
 
   let arguments = (ins NLNodeIDChunk:$input_nodes, Variadic<NLChunk>:$columns_to_filter);
@@ -93,7 +93,7 @@ def GetEdges : NLOp<"get_edges", [Pure, InferTypeOpAdaptor]> {
 /**
 * GetOutEdgesByType
 */
-def GetOutEdgesByType : NLOp<"get_out_edges_by_type", [Pure, InferTypeOpAdaptor]> {
+def GetOutEdgesByType : NLOp<"get_out_edges_by_type", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the out-edges of the given types of a chunk of nodes";
   let description = [{
     Imperative counterpart of db.get_out_edges_by_type. It fills the same row of
@@ -137,7 +137,7 @@ def GetOutEdgesByType : NLOp<"get_out_edges_by_type", [Pure, InferTypeOpAdaptor]
 /**
 * GetInEdgesByType
 */
-def GetInEdgesByType : NLOp<"get_in_edges_by_type", [Pure, InferTypeOpAdaptor]> {
+def GetInEdgesByType : NLOp<"get_in_edges_by_type", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the in-edges of the given types of a chunk of nodes";
   let description = [{
     The reverse-direction sibling of nl.get_out_edges_by_type and the by-type
@@ -160,7 +160,7 @@ def GetInEdgesByType : NLOp<"get_in_edges_by_type", [Pure, InferTypeOpAdaptor]> 
 /**
 * GetOutEdgesByLabel
 */
-def GetOutEdgesByLabel : NLOp<"get_out_edges_by_label", [Pure, InferTypeOpAdaptor]> {
+def GetOutEdgesByLabel : NLOp<"get_out_edges_by_label", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the out-edges of a chunk of nodes arriving at the nodes carrying every given label";
   let description = [{
     Imperative counterpart of db.get_out_edges_by_label. It fills the same row of
@@ -195,7 +195,7 @@ def GetOutEdgesByLabel : NLOp<"get_out_edges_by_label", [Pure, InferTypeOpAdapto
 /**
 * GetInEdgesByLabel
 */
-def GetInEdgesByLabel : NLOp<"get_in_edges_by_label", [Pure, InferTypeOpAdaptor]> {
+def GetInEdgesByLabel : NLOp<"get_in_edges_by_label", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the in-edges of a chunk of nodes leaving the nodes carrying every given label";
   let description = [{
     The reverse-direction sibling of nl.get_out_edges_by_label and the by-label
@@ -220,7 +220,7 @@ def GetInEdgesByLabel : NLOp<"get_in_edges_by_label", [Pure, InferTypeOpAdaptor]
 /**
 * GetOutEdgesByTypeAndLabel
 */
-def GetOutEdgesByTypeAndLabel : NLOp<"get_out_edges_by_type_and_label", [Pure, InferTypeOpAdaptor]> {
+def GetOutEdgesByTypeAndLabel : NLOp<"get_out_edges_by_type_and_label", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the out-edges of the given types of a chunk of nodes arriving at the nodes carrying every given label";
   let description = [{
     Imperative counterpart of db.get_out_edges_by_type_and_label. It fills the same
@@ -247,7 +247,7 @@ def GetOutEdgesByTypeAndLabel : NLOp<"get_out_edges_by_type_and_label", [Pure, I
 /**
 * GetInEdgesByTypeAndLabel
 */
-def GetInEdgesByTypeAndLabel : NLOp<"get_in_edges_by_type_and_label", [Pure, InferTypeOpAdaptor]> {
+def GetInEdgesByTypeAndLabel : NLOp<"get_in_edges_by_type_and_label", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the in-edges of the given types of a chunk of nodes leaving the nodes carrying every given label";
   let description = [{
     The reverse-direction sibling of nl.get_out_edges_by_type_and_label: it keeps only

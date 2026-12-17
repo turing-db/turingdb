@@ -3,6 +3,8 @@
 
 include "mlir/IR/OpBase.td"
 
+include "IRViewSource.td"
+
 def NL : Dialect {
     let name = "nl";
     let summary = "TuringDB nested-loop dialect";

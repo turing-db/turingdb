@@ -47,7 +47,7 @@ def NodeSetCollect : NLOp<"node_set_collect", []> {
 /**
 * ExplorePaths
 */
-def ExplorePaths : NLOp<"explore_paths", [Pure, InferTypeOpAdaptor, AttrSizedOperandSegments]> {
+def ExplorePaths : NLOp<"explore_paths", [Pure, InferTypeOpAdaptor, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the variable-length paths leaving a chunk of nodes";
   let description = [{
     Imperative counterpart of db.explore_paths. Each step of an enclosing nl.for fills

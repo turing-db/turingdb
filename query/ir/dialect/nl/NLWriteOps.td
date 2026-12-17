@@ -67,7 +67,7 @@ def CreateEdge : NLOp<"create_edge", [AttrSizedOperandSegments, RowAlignedThroug
   }];
 }
 
-def Merge : NLOp<"merge", [AttrSizedOperandSegments]> {
+def Merge : NLOp<"merge", [AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Look one MERGE path pattern up per row of the input chunks, writing it when the graph does not hold it";
 
   let description = [{

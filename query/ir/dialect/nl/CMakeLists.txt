@@ -4,16 +4,16 @@ set(LLVM_TARGET_DEFINITIONS NLDialect.td)
 
 # Perform codegen from TableGen
 #             Generated file     File type          Current dialect  Add needed mlir headers
-mlir_tablegen(NLDialect.h.inc    -gen-dialect-decls -dialect nl  EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS})
-mlir_tablegen(NLDialect.cpp.inc  -gen-dialect-defs  -dialect nl  EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS})
+mlir_tablegen(NLDialect.h.inc    -gen-dialect-decls -dialect nl  EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${IR_COMMON_SOURCE_DIR})
+mlir_tablegen(NLDialect.cpp.inc  -gen-dialect-defs  -dialect nl  EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${IR_COMMON_SOURCE_DIR})
 
 set(LLVM_TARGET_DEFINITIONS NLOps.td)
-mlir_tablegen(NLOps.h.inc        -gen-op-decls      -dialect nl  EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR})
-mlir_tablegen(NLOps.cpp.inc      -gen-op-defs       -dialect nl  EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR})
+mlir_tablegen(NLOps.h.inc        -gen-op-decls      -dialect nl  EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR} ${IR_COMMON_SOURCE_DIR})
+mlir_tablegen(NLOps.cpp.inc      -gen-op-defs       -dialect nl  EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR} ${IR_COMMON_SOURCE_DIR})
 
 set(LLVM_TARGET_DEFINITIONS NLTypes.td)
-mlir_tablegen(NLTypes.h.inc      -gen-typedef-decls     -dialect nl --typedefs-dialect nl EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR})
-mlir_tablegen(NLTypes.cpp.inc    -gen-typedef-defs      -dialect nl --typedefs-dialect nl EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR})
+mlir_tablegen(NLTypes.h.inc      -gen-typedef-decls     -dialect nl --typedefs-dialect nl EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR} ${IR_COMMON_SOURCE_DIR})
+mlir_tablegen(NLTypes.cpp.inc    -gen-typedef-defs      -dialect nl --typedefs-dialect nl EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR} ${IR_COMMON_SOURCE_DIR})
 
 # Creates CMAKE target with all included .inc files, the lib depends on this
 add_public_tablegen_target(NLDialectIncGen)
@@ -31,6 +31,7 @@ set_source_files_properties(
   NLScanOps.cpp
   NLSourceOps.cpp
   NLTypes.cpp
+  NLViewSources.cpp
   NLWriteOps.cpp
   PROPERTIES COMPILE_FLAGS "-Wno-uninitialized -Wno-ambiguous-reversed-operator"
 )
@@ -49,10 +50,12 @@ add_mlir_library(turing_db_ir_nldialect_s
   NLScanOps.cpp
   NLSourceOps.cpp
   NLTypes.cpp
+  NLViewSources.cpp
   NLWriteOps.cpp
 
   DEPENDS
   NLDialectIncGen
+  IRCommonIncGen
 
   LINK_LIBS PUBLIC
   MLIRIR

@@ -311,7 +311,7 @@ def GroupAggregateUpdate : NLOp<"group_aggregate_update", []> {
 // Pure: given a filled accumulator it deterministically yields the same group
 // rows, and it produces no side effect of its own - the emission happens in the
 // driving nl.for. Mirrors nl.sort: a source op whose nl.for does the work.
-def GroupAggregate : NLOp<"group_aggregate", [Pure]> {
+def GroupAggregate : NLOp<"group_aggregate", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the rows of a grouped accumulator";
   let description = [{
     The source op for the emit phase of a grouped aggregation, the grouped
@@ -403,7 +403,7 @@ def CollectUpdate : NLOp<"collect_update", []> {
 * UnwindCollect
 */
 // Pure: deterministically drains a filled accumulator; the fan-out is in the nl.for.
-def UnwindCollect : NLOp<"unwind_collect", [Pure]> {
+def UnwindCollect : NLOp<"unwind_collect", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator that drains a collect accumulator, one row per collected element";
   let description = [{
     Per-element drain of an nl.collect_state: one row per element - the group's key
@@ -424,7 +424,7 @@ def UnwindCollect : NLOp<"unwind_collect", [Pure]> {
 * Collect
 */
 // Pure: the per-group sibling of nl.unwind_collect - one row per group, not per element.
-def Collect : NLOp<"collect", [Pure]> {
+def Collect : NLOp<"collect", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator that drains a collect accumulator, one row per group carrying the whole list";
   let description = [{
     Per-group drain of an nl.collect_state: one row per group - the key values then one
