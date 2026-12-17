@@ -546,5 +546,11 @@ void UnwindCollect::getChunkViewSource(size_t chunk, db::ViewSource& source) {
 }
 
 void OptionalDrain::getChunkViewSource(size_t chunk, db::ViewSource& source) {
-    source.setBuffer(getState().getDefiningOp(), false);
+    setAppendedSource<OptionalCollect>(getState(), chunk, source);
+
+    OptionalBuffer buffer = getState().getDefiningOp<OptionalBuffer>();
+    const OperandRange inputs = buffer.getInputColumns();
+    if (chunk < inputs.size()) {
+        source.addValue(inputs[chunk]);
+    }
 }

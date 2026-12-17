@@ -12,6 +12,7 @@
 
 #include "NLRuntimeProperty.h"
 #include "NLExecutor.h"
+#include "IRViewOwners.h"
 
 #include "IRException.h"
 
@@ -51,13 +52,16 @@ void NLTranslator::translateOptionalCollect(nl::OptionalCollect collect, NLStmtC
         data->setTag(static_cast<const ColumnVector<uint64_t>*>(getColumn(tag)));
     }
 
+    mlir::Block* const bufferBlock = collect.getState().getDefiningOp()->getBlock();
+
     // One growing buffer per column the pattern contributes, row-aligned. The buffer keeps
     // the column's element type; the append copies a chunk's rows onto its tail.
     for (const mlir::Value column : collect.getColumns()) {
         Column* bufferColumn = allocColumnForChunkType(column.getType());
         state->addMatchedBuffer(bufferColumn);
 
-        const NLOwnedAppendFunction appendOwned = NLExecutor::selectOwnedAppendFunction(bufferColumn);
+        const bool keepsViews = _viewOwners->outlives(column, bufferBlock);
+        const NLOwnedAppendFunction appendOwned = keepsViews ? nullptr : NLExecutor::selectOwnedAppendFunction(bufferColumn);
         const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(column.getType());
 
         data->addAppend(NLSortCollectData::Append {getColumn(column),
