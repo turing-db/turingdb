@@ -128,15 +128,28 @@ NLRowLoopData::NLRowLoopData(NLRowState* state)
 {
 }
 
+NLLazyState::NLLazyState()
+{
+}
+
+NLLazyState::~NLLazyState() {
+}
+
+void NLLazyState::reset() {
+    _filled = false;
+    _values.clear();
+}
+
 NLLazySlotData::NLLazySlotData(NLLazyState* state)
     : _state(state)
 {
 }
 
-NLLazyValue::NLLazyValue(const Column* row, Column* constant, NLUnaryFn read)
+NLLazyValue::NLLazyValue(const Column* row, Column* constant, NLUnaryFn read, NLValueStore* store)
     : _row(row),
     _constant(constant),
-    _read(read)
+    _read(read),
+    _store(store)
 {
 }
 

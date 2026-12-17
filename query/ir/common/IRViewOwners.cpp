@@ -73,10 +73,17 @@ IRViewOwners::~IRViewOwners() {
 }
 
 mlir::Block* IRViewOwners::stepBlockOf(mlir::Block* block) {
-    mlir::Operation* parent = block->getParentOp();
-    while (parent && parent->hasTrait<mlir::OpTrait::RunsInParentStep>()) {
-        block = parent->getBlock();
-        parent = block->getParentOp();
+    while (mlir::Operation* const parent = block->getParentOp()) {
+        ViewSourceOpInterface parentSource = mlir::dyn_cast<ViewSourceOpInterface>(parent);
+        mlir::Block* const regionStepBlock = parentSource ? parentSource.getRegionStepBlock(*block->getParent()) : nullptr;
+
+        if (parent->hasTrait<mlir::OpTrait::RunsInParentStep>()) {
+            block = parent->getBlock();
+        } else if (regionStepBlock) {
+            block = regionStepBlock;
+        } else {
+            return block;
+        }
     }
 
     return block;

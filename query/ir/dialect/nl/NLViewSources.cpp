@@ -188,6 +188,28 @@ void CaseMerge::getViewSource(Value value, db::ViewSource& source) {
     setCaseSource(getResult(), getValues(), getDefaultValue(), source);
 }
 
+// A value the slot keeps is a buffer of one row, emptied at each step of the slot's block
+void LazySlot::getViewSource(Value value, db::ViewSource& source) {
+    LazyFill fill = getFill();
+    const ResultRange values = getValues();
+    const auto kept = llvm::find(values, value);
+    if (!fill || kept == values.end()) {
+        source.setItself();
+        return;
+    }
+
+    LazyYield yield = cast<LazyYield>(fill.getBody().front().back());
+    source.setBuffer(getOperation(), true);
+    source.addValue(yield.getValues()[kept - values.begin()]);
+}
+
+// The region runs once each time the slot is emptied, so what it builds lasts as long as the slot
+Block* LazyFill::getRegionStepBlock(Region& region) {
+    LazySlot slot = getSlot();
+
+    return slot ? slot->getBlock() : nullptr;
+}
+
 void FillNulls::getViewSource(Value value, db::ViewSource& source) {
     source.setOperands();
     source.addValue(getValue());

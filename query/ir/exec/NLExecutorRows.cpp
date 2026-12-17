@@ -148,6 +148,10 @@ void NLExecutor::runLazyFill(NLExecutionContext* context, NLFunctionData* data) 
 
     for (const NLLazyValue& value : fill->getValues()) {
         value.getRead()(value.getConstant(), value.getRow());
+
+        if (NLValueStore* const store = value.getStore()) {
+            store->ownColumnRows(value.getConstant(), 0);
+        }
     }
 
     state->fill();
