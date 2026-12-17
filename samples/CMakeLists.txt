@@ -49,6 +49,7 @@ add_subdirectory(mlir)
 add_subdirectory(scan_bench)
 add_subdirectory(path_bench)
 add_subdirectory(match-brute-force)
+add_subdirectory(hyperloglog)
 
 set (SCRIPT_LIST_CONTENT "")
 list (LENGTH SAMPLE_LIST SAMPLE_COUNT)
