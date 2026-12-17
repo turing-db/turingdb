@@ -32,6 +32,11 @@ def ViewSourceOpInterface : OpInterface<"ViewSourceOpInterface"> {
       "void", "getElementsViewSource",
       (ins "::mlir::Value":$value, "::db::ViewSource&":$source), [{}],
       [{ ::mlir::cast<::db::ViewSourceOpInterface>($_op.getOperation()).getViewSource(value, source); }]>,
+    InterfaceMethod<
+      "The block of whose step each run of `region` lasts; null where it is the region's own block",
+      "::mlir::Block*", "getRegionStepBlock",
+      (ins "::mlir::Region&":$region), [{}],
+      [{ return nullptr; }]>,
   ];
 }
 

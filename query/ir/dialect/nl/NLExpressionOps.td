@@ -403,7 +403,7 @@ def InTable : NLOp<"in_table", [Pure, RowAlignedWithFirstOperand]> {
 // NOT Pure: each nl.lazy_slot is a slot of its own, so two must never be CSE'd into one,
 // and emptying it each time its block runs is a side effect, as resetting an nl.count is.
 // ConstantResult: each value it holds stands for every row of the run.
-def LazySlot : NLOp<"lazy_slot", [ConstantResult]> {
+def LazySlot : NLOp<"lazy_slot", [ConstantResult, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Open an empty slot for the values an nl.lazy_fill computes";
   let description = [{
     Each run of the block holding it opens the slot empty, so the nl.lazy_fill naming it
@@ -429,7 +429,7 @@ def LazySlot : NLOp<"lazy_slot", [ConstantResult]> {
 * LazyFill
 */
 // NOT Pure: it fills its slot, and its region may raise, so it runs exactly where it sits.
-def LazyFill : NLOp<"lazy_fill", []> {
+def LazyFill : NLOp<"lazy_fill", [DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getRegionStepBlock"]>]> {
   let summary = "Compute values over constants in the first step a row reaches, and keep them";
   let description = [{
     The region computes over the one row its argument holds and yields one row of each

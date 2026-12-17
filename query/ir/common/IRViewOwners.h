@@ -25,7 +25,8 @@ public:
     IRViewOwners& operator=(const IRViewOwners&) = delete;
 
     // The block whose step an op of @param block runs in: a region of an op whose regions run
-    // at most once per step of its own block runs in that block's step
+    // at most once per step of its own block runs in that block's step, and a region the op
+    // runs once per step of another block, in that block's
     static mlir::Block* stepBlockOf(mlir::Block* block);
 
     // Whether @param owner is the step block of @param block or a block around it

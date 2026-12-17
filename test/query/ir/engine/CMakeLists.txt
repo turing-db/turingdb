@@ -126,3 +126,6 @@ target_include_directories(test_query_ir_widened_fold_side_ops PRIVATE ${IR_TEST
 add_ir_tests(test_query_ir_list_handle_ops_run ListHandleOpsRunTest.cpp)
 
 add_ir_tests(test_query_ir_element_cursor ElementCursorTest.cpp)
+
+# A lazy fill keeping a value an op of its loop built, outside its region.
+add_ir_tests(test_query_ir_lazy_fill_outside_value LazyFillOutsideValueTest.cpp)

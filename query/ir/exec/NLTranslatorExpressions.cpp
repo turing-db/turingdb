@@ -6,6 +6,7 @@
 #include "NLOps.h"
 
 #include "IRConstantColumn.h"
+#include "IRViewOwners.h"
 #include "NullLiteralType.h"
 #include "list/ListBuffer.h"
 #include "map/MapBuffer.h"
@@ -444,8 +445,12 @@ void NLTranslator::translateLazyFill(nl::LazyFill fill, NLStmtContainer* body) {
 
     translateBlock(region, data->getStmts());
 
+    nl::LazySlot slot = fill.getSlot();
+    mlir::Block* const slotBlock = slot->getBlock();
+    NLLazyState* const state = stateIt->second;
+
     nl::LazyYield yield = mlir::cast<nl::LazyYield>(region.back());
-    for (const auto [kept, yielded] : llvm::zip_equal(fill.getSlot().getValues(), yield.getValues())) {
+    for (const auto [kept, yielded] : llvm::zip_equal(slot.getValues(), yield.getValues())) {
         const mlir::Type yieldedType = yielded.getType();
 
         if (mlir::isa<nl::MembershipTableType>(yieldedType)) {
@@ -460,7 +465,8 @@ void NLTranslator::translateLazyFill(nl::LazyFill fill, NLStmtContainer* body) {
             const NLUnaryFn read = selectRowConstantForChunkType(yieldedType, yieldedRow, constant);
             _valueSlots[kept] = constant;
 
-            data->addValue(NLLazyValue(yieldedRow, constant, read));
+            NLValueStore* const store = _viewOwners->outlives(yielded, slotBlock) ? nullptr : &state->values();
+            data->addValue(NLLazyValue(yieldedRow, constant, read, store));
         }
     }
 
