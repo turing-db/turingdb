@@ -15,6 +15,17 @@ HyperLogLog::~HyperLogLog() {
 void HyperLogLog::insertHash(uint64_t hash) {
     const size_t bucket = hash >> (64 - BUCKET_BITS);
     const uint8_t rank = std::min(std::countl_zero(hash << BUCKET_BITS), static_cast<int>(64 - BUCKET_BITS)) + 1;
+
+    raiseBucket(bucket, rank);
+}
+
+void HyperLogLog::merge(const HyperLogLog& other) {
+    for (size_t bucket = 0; bucket < BUCKET_COUNT; bucket++) {
+        raiseBucket(bucket, other._buckets[bucket]);
+    }
+}
+
+void HyperLogLog::raiseBucket(size_t bucket, uint8_t rank) {
     const uint8_t currentRank = _buckets[bucket];
 
     if (rank > currentRank) {
