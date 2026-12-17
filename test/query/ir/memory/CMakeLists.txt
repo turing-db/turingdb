@@ -47,3 +47,7 @@ target_sources(test_query_ir_collect_subquery_memory PRIVATE HeapSamplingSink.cp
 
 # A row buffer of a loop keeps the list handles of a step out of the run table.
 add_turing_test(test_query_ir_list_table_bound ListTableBoundTest.cpp)
+
+# A sort keeps a stored value as it is and copies a built one.
+add_turing_test(test_query_ir_sort_kept_views SortKeptViewsTest.cpp)
+target_sources(test_query_ir_sort_kept_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
