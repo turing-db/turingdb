@@ -19,6 +19,7 @@
 #include "indexes/StringIndex.h"
 #include "metadata/PropertyType.h"
 #include "properties/PropertyContainer.h"
+#include "statistics/DistinctValueHash.h"
 #include "versioning/CommitResult.h"
 #include "views/GraphView.h"
 #include "reader/GraphReader.h"
@@ -116,6 +117,10 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
     for (const auto& [ptID, props] : *_nodeProperties) {
         _nodeProperties->addIndexer(ptID);
 
+        if (isDistinctSketched(props->getValueType())) {
+            _nodePropertySketches.emplace(ptID, LabelSetSketches {});
+        }
+
         // If the property is string type, we want to index it
         if (props->getValueType() == ValueType::String) {
             nodesToIndex.emplace_back(ptID, props.get());
@@ -148,6 +153,9 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
             props->sort();
 
             auto& indexer = _nodeProperties->getIndexer(ptID);
+            const auto sketchesIt = _nodePropertySketches.find(ptID);
+            LabelSetSketches* sketches = sketchesIt != _nodePropertySketches.end() ? &sketchesIt->second : nullptr;
+            HyperLogLog* sketch = nullptr;
             LabelSetHandle prevLabelset;
 
             for (const auto& [offset, id] : props->ids() | rv::enumerate) {
@@ -163,10 +171,18 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
                         ._count = 0,
                     });
                     prevLabelset = labelset;
+
+                    if (sketches) {
+                        sketch = &(*sketches)[labelset];
+                    }
                 }
 
                 auto& range = info.back();
                 range._count++;
+
+                if (sketch) {
+                    sketch->insertHash(hashDistinctValueAt(*props, offset));
+                }
             }
         });
     }
