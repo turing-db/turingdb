@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "HyperLogLog.h"
-#include "NLKeyHash.h"
+#include "Hash.h"
 
 using namespace db;
 

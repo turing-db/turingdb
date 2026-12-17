@@ -1,6 +1,10 @@
 #pragma once
 
 #include <stdint.h>
+#include <span>
+
+#define XXH_INLINE_ALL
+#include <xxhash.h>
 
 namespace db {
 
@@ -14,6 +18,10 @@ inline uint64_t mixKeyBits(uint64_t bits) {
     bits ^= bits >> 33;
 
     return bits;
+}
+
+inline uint64_t hashBytes(std::span<const uint8_t> bytes) {
+    return XXH3_64bits(bytes.data(), bytes.size());
 }
 
 }
