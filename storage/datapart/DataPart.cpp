@@ -201,6 +201,10 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
     for (const auto& [ptID, props] : *_edgeProperties) {
         _edgeProperties->addIndexer(ptID);
 
+        if (isDistinctSketched(props->getValueType())) {
+            _edgePropertySketches.emplace(ptID, EdgeTypeSketches {});
+        }
+
         // If the property is string type, we want to index it
         if (props->getValueType() == ValueType::String) {
             edgesToIndex.emplace_back(ptID, props.get());
@@ -232,18 +236,19 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
 
             LabelSetHandle prevLabelset;
             auto& indexer = _edgeProperties->getIndexer(ptID);
+            const auto sketchesIt = _edgePropertySketches.find(ptID);
+            EdgeTypeSketches* sketches = sketchesIt != _edgePropertySketches.end() ? &sketchesIt->second : nullptr;
+
             for (const auto& [offset, edgeID] : props->ids() | rv::enumerate) {
-                LabelSetHandle labelset;
-                if (edgeID >= _firstEdgeID.getValue()) {
-                    const EdgeRecord& edge = _edges->get(edgeID.getValue());
-                    labelset = edge._nodeID >= _firstNodeID
-                                 ? _nodes->getNodeLabelSet(edge._nodeID)
-                                 : patchNodeLabelSets.at(edge._nodeID);
-                } else {
-                    const EdgeRecord& edge = patchedEdges.at(edgeID.getValue());
-                    labelset = edge._nodeID >= _firstNodeID
-                                 ? _nodes->getNodeLabelSet(edge._nodeID)
-                                 : patchNodeLabelSets.at(edge._nodeID);
+                const EdgeRecord& edge = edgeID >= _firstEdgeID.getValue()
+                                       ? _edges->get(edgeID.getValue())
+                                       : patchedEdges.at(edgeID.getValue());
+                const LabelSetHandle labelset = edge._nodeID >= _firstNodeID
+                                              ? _nodes->getNodeLabelSet(edge._nodeID)
+                                              : patchNodeLabelSets.at(edge._nodeID);
+
+                if (sketches) {
+                    (*sketches)[edge._edgeTypeID].insertHash(hashDistinctValueAt(*props, offset));
                 }
 
                 auto& info = indexer[labelset];

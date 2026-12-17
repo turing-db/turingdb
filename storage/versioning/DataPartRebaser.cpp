@@ -373,6 +373,20 @@ bool DataPartRebaser::rebase(const MetadataRebaser& metadata,
             edgeProperties->_indexers = std::move(newIndexers);
         }
 
+        {
+            EdgePropertySketches newSketches;
+
+            for (const auto& [ptID, sketches] : part._edgePropertySketches) {
+                const auto newPtID = metadata.getPropertyTypeMapping(ptID)._id;
+
+                for (const auto& [edgeTypeID, sketch] : sketches) {
+                    newSketches[newPtID][metadata.getEdgeTypeMapping(edgeTypeID)] = sketch;
+                }
+            }
+
+            part._edgePropertySketches = std::move(newSketches);
+        }
+
         for (auto& [ptID, container] : edgeProperties->_containers) {
             for (auto& id : container->getMutableIDs()) {
                 id = _idRebaser->rebaseEdgeID(id.getValue()).getValue();
