@@ -15,6 +15,7 @@
 #include "indexers/LabelSetIndexer.h"
 #include "views/EdgeView.h"
 #include "properties/PropertyManager.h"
+#include "statistics/DistinctPropertyValues.h"
 
 #include "BioAssert.h"
 
@@ -283,6 +284,18 @@ size_t GraphReader::getEdgePropertyCount(PropertyTypeID ptID) const {
                                           _view.staleNodeProperties(),
                                           _view.staleEdgeProperties(),
                                           ptID);
+}
+
+size_t GraphReader::getDistinctNodePropertyValues(const LabelSetHandle& labelset, PropertyTypeID ptID) const {
+    return estimateDistinctNodeValues(_view.dataparts(), labelset, ptID);
+}
+
+size_t GraphReader::getDistinctEdgePropertyValues(EdgeTypeID edgeType, PropertyTypeID ptID) const {
+    return estimateDistinctEdgeValues(_view.dataparts(), edgeType, ptID);
+}
+
+size_t GraphReader::getDistinctEdgePropertyValues(PropertyTypeID ptID) const {
+    return estimateDistinctEdgeValues(_view.dataparts(), ptID);
 }
 
 const GraphMetadata& GraphReader::getMetadata() const {
