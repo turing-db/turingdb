@@ -11,6 +11,7 @@
 
 #include "NLExecutor.h"
 #include "NLTranslatorChunkTypes.h"
+#include "IRViewOwners.h"
 
 #include "LocalMemory.h"
 #include "IRException.h"
@@ -45,7 +46,8 @@ void NLTranslator::translateHashJoinCollect(nl::HashJoinCollect collect, NLStmtC
     }
 
     const mlir::OperandRange columns = collect.getColumns();
-    const uint64_t buildKey = hashJoinBufferOf(collectState).getBuildKey();
+    nl::HashJoinBuffer buffer = hashJoinBufferOf(collectState);
+    const uint64_t buildKey = buffer.getBuildKey();
     if (buildKey >= columns.size()) {
         throw IRException("hash join build key column index is out of range");
     }
@@ -65,7 +67,8 @@ void NLTranslator::translateHashJoinCollect(nl::HashJoinCollect collect, NLStmtC
         Column* bufferColumn = allocColumnForChunkType(chunkType);
         state->addColumnBuffer(bufferColumn);
 
-        const NLOwnedAppendFunction appendOwned = NLExecutor::selectOwnedAppendFunction(bufferColumn);
+        const bool keepsViews = _viewOwners->outlives(column, buffer->getBlock());
+        const NLOwnedAppendFunction appendOwned = keepsViews ? nullptr : NLExecutor::selectOwnedAppendFunction(bufferColumn);
         const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(chunkType);
 
         data->addAppend(NLSortCollectData::Append {getColumn(column),

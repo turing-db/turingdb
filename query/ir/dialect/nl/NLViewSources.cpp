@@ -417,7 +417,7 @@ void HashJoinProbe::getChunkViewSource(size_t chunk, db::ViewSource& source) {
         return;
     }
 
-    source.setBuffer(getState().getDefiningOp(), false);
+    setAppendedSource<HashJoinCollect>(getState(), chunk - columns.size(), source);
 }
 
 void DependentEnter::getViewSource(Value value, db::ViewSource& source) {
