@@ -95,6 +95,25 @@ void KeptViewsTest::runProgram(std::string_view programText,
                                ValueCountFunction valueCount,
                                Rows& rows,
                                size_t& count) {
+    runText(programText, false, chunkSize, reset, valueCount, rows, count);
+}
+
+void KeptViewsTest::runDBProgram(std::string_view programText,
+                                 size_t chunkSize,
+                                 NLHandlerFunction reset,
+                                 ValueCountFunction valueCount,
+                                 Rows& rows,
+                                 size_t& count) {
+    runText(programText, true, chunkSize, reset, valueCount, rows, count);
+}
+
+void KeptViewsTest::runText(std::string_view programText,
+                            bool lowers,
+                            size_t chunkSize,
+                            NLHandlerFunction reset,
+                            ValueCountFunction valueCount,
+                            Rows& rows,
+                            size_t& count) {
     SystemAccessor system = _env->getSystemManager().accessUnique();
     Graph* graph = system.getGraph(_graphName);
 
@@ -104,6 +123,7 @@ void KeptViewsTest::runProgram(std::string_view programText,
     IRContext context;
     context.getOrLoadDialect<mlir::func::FuncDialect>();
     context.getOrLoadDialect<mlir::storage::Storage>();
+    context.getOrLoadDialect<mlir::db::DB>();
     context.getOrLoadDialect<mlir::nl::NL>();
 
     const mlir::ParserConfig parserConfig(&context);
@@ -111,7 +131,16 @@ void KeptViewsTest::runProgram(std::string_view programText,
     ASSERT_TRUE(module) << programText;
 
     const mlir::func::FuncOp function = module->lookupSymbol<mlir::func::FuncOp>("main");
-    executeFunction(function, view, chunkSize, reset, valueCount, rows, count);
+    if (!lowers) {
+        executeFunction(function, view, chunkSize, reset, valueCount, rows, count);
+        return;
+    }
+
+    mlir::OwningOpRef<mlir::ModuleOp> nlModule = mlir::ModuleOp::create(mlir::UnknownLoc::get(&context));
+    DBLowering lowering(&context, &view);
+    const mlir::func::FuncOp nlFunction = lowering.lower(function, *nlModule);
+
+    executeFunction(nlFunction, view, chunkSize, reset, valueCount, rows, count);
 }
 
 void KeptViewsTest::executeFunction(mlir::func::FuncOp function,
@@ -128,8 +157,12 @@ void KeptViewsTest::executeFunction(mlir::func::FuncOp function,
     NLTranslator translator(&program, &memory, &view);
     translator.translate(function);
 
+    NLDependentJoinSettings keepingEveryChunk;
+    keepingEveryChunk._minHitRate = 0.0;
+
     RowSink sink;
     NLExecutor executor(&view, &program, &sink);
+    executor.getContext().setDependentJoinSettings(keepingEveryChunk);
     executor.run();
 
     sink.sortedRows(rows);

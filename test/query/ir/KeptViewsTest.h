@@ -39,8 +39,24 @@ protected:
                     Rows& rows,
                     size_t& count);
 
+    // The same for a program of the db dialect, lowered first
+    void runDBProgram(std::string_view programText,
+                      size_t chunkSize,
+                      db::NLHandlerFunction reset,
+                      ValueCountFunction valueCount,
+                      Rows& rows,
+                      size_t& count);
+
 private:
     void sortedRowsAt(std::string_view query, size_t chunkSize, Rows& rows);
+
+    void runText(std::string_view programText,
+                 bool lowers,
+                 size_t chunkSize,
+                 db::NLHandlerFunction reset,
+                 ValueCountFunction valueCount,
+                 Rows& rows,
+                 size_t& count);
 
     void executeFunction(mlir::func::FuncOp function,
                          const db::GraphView& view,
