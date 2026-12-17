@@ -49,35 +49,41 @@ protected:
 
 TEST_F(BufferChunkReuseTest, aClearedStringBufferFillsTheChunksItKept) {
     StringBuffer strings;
+    const AllocationCounter firstFill;
     fillStrings(strings);
+    const size_t firstFillCount = firstFill.getCount();
     strings.clear();
 
     const AllocationCounter allocations;
     fillStrings(strings);
 
-    EXPECT_EQ(allocations.getCount(), 0u);
+    EXPECT_EQ(allocations.getCount(), BUFFERS_KEEP_CHUNKS ? 0 : firstFillCount);
 }
 
 TEST_F(BufferChunkReuseTest, aClearedListBufferFillsTheChunksItKept) {
     ListBuffer<> lists;
+    const AllocationCounter firstFill;
     fillLists(lists);
+    const size_t firstFillCount = firstFill.getCount();
     lists.clear();
 
     const AllocationCounter allocations;
     fillLists(lists);
 
-    EXPECT_EQ(allocations.getCount(), 0u);
+    EXPECT_EQ(allocations.getCount(), BUFFERS_KEEP_CHUNKS ? 0 : firstFillCount);
 }
 
 TEST_F(BufferChunkReuseTest, aClearedMapBufferFillsTheChunksItKept) {
     MapBuffer<> maps;
+    const AllocationCounter firstFill;
     fillMaps(maps);
+    const size_t firstFillCount = firstFill.getCount();
     maps.clear();
 
     const AllocationCounter allocations;
     fillMaps(maps);
 
-    EXPECT_EQ(allocations.getCount(), 0u);
+    EXPECT_EQ(allocations.getCount(), BUFFERS_KEEP_CHUNKS ? 0 : firstFillCount);
 }
 
 TEST_F(BufferChunkReuseTest, aRefilledBufferHoldsEveryValue) {

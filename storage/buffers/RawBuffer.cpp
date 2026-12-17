@@ -76,7 +76,8 @@ void RawBuffer<T, N>::clear() {
     while (chunk) {
         BufferChunk<T>* next = chunk->_next;
 
-        const bool keepsChunk = chunk->_capacity <= MAX_GROWN_CAPACITY
+        const bool keepsChunk = BUFFERS_KEEP_CHUNKS
+                             && chunk->_capacity <= MAX_GROWN_CAPACITY
                              && keptCapacity + chunk->_capacity <= MAX_KEPT_CAPACITY;
 
         if (keepsChunk) {

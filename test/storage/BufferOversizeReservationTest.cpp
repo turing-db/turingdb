@@ -37,7 +37,9 @@ protected:
 
 TEST_F(BufferOversizeReservationTest, aRefillAllocatesTheOversizeChunkAlone) {
     StringBuffer strings;
+    const AllocationCounter firstFill;
     fill(strings);
+    const size_t firstFillCount = firstFill.getCount();
     strings.clear();
 
     const AllocationCounter allocations;
@@ -47,7 +49,7 @@ TEST_F(BufferOversizeReservationTest, aRefillAllocatesTheOversizeChunkAlone) {
         strings.clear();
     }
 
-    EXPECT_EQ(allocations.getCount(), FILL_COUNT);
+    EXPECT_EQ(allocations.getCount(), (BUFFERS_KEEP_CHUNKS ? 1 : firstFillCount) * FILL_COUNT);
 }
 
 TEST_F(BufferOversizeReservationTest, aReservationFittingNoKeptChunkLeavesThemToTheNextOnes) {
@@ -60,13 +62,20 @@ TEST_F(BufferOversizeReservationTest, aReservationFittingNoKeptChunkLeavesThemTo
     strings.insert(_small);
     strings.clear();
 
+    StringBuffer fresh;
+    const AllocationCounter freshFill;
+    fresh.insert(_small);
+    fresh.insert(large);
+    fresh.insert(medium);
+    const size_t freshFillCount = freshFill.getCount();
+
     const AllocationCounter allocations;
 
     strings.insert(_small);
     strings.insert(large);
     strings.insert(medium);
 
-    EXPECT_EQ(allocations.getCount(), 0u);
+    EXPECT_EQ(allocations.getCount(), BUFFERS_KEEP_CHUNKS ? 0 : freshFillCount);
 }
 
 TEST_F(BufferOversizeReservationTest, aListBufferRefillAllocatesTheOversizeListAlone) {
@@ -80,8 +89,10 @@ TEST_F(BufferOversizeReservationTest, aListBufferRefillAllocatesTheOversizeListA
     };
 
     ListBuffer<> lists;
+    const AllocationCounter first;
     fillLists(lists);
     lists.clear();
+    const size_t firstCount = first.getCount();
 
     fillLists(lists);
     lists.clear();
@@ -98,7 +109,11 @@ TEST_F(BufferOversizeReservationTest, aListBufferRefillAllocatesTheOversizeListA
     }
 
     EXPECT_EQ(tenth.getCount(), 8 * secondCount);
-    EXPECT_LE(secondCount, 2u);
+    if constexpr (BUFFERS_KEEP_CHUNKS) {
+        EXPECT_LE(secondCount, 2u);
+    } else {
+        EXPECT_EQ(secondCount, firstCount);
+    }
 }
 
 TEST_F(BufferOversizeReservationTest, aRefilledBufferHoldsEveryValue) {
