@@ -92,7 +92,8 @@ void NLTranslator::translateKeepRecords(nl::KeepRecords keep, NLStmtContainer* b
 
         Column* const fieldColumn = table->column(static_cast<size_t>(fieldIt - fieldNames.begin()));
 
-        const NLOwnedAppendFunction appendOwned = NLExecutor::selectOwnedAppendFunction(fieldColumn);
+        const bool keepsViews = _viewOwners->outlives(valueChunk, _functionBody);
+        const NLOwnedAppendFunction appendOwned = keepsViews ? nullptr : NLExecutor::selectOwnedAppendFunction(fieldColumn);
         const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(valueChunk.getType());
 
         data->addAppend(NLSortCollectData::Append {getColumn(valueChunk), fieldColumn, append, appendOwned});

@@ -59,3 +59,7 @@ target_sources(test_query_ir_row_buffer_kept_views PRIVATE ${IR_TEST_DIR}/KeptVi
 # The buffer of an OPTIONAL CALL keeps a stored value as it is and copies a built one.
 add_turing_test(test_query_ir_optional_call_kept_views OptionalCallKeptViewsTest.cpp)
 target_sources(test_query_ir_optional_call_kept_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
+
+# A record table keeps a stored value as it is and copies a built one.
+add_turing_test(test_query_ir_record_table_kept_views RecordTableKeptViewsTest.cpp)
+target_sources(test_query_ir_record_table_kept_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
