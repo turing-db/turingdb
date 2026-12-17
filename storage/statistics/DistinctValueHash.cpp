@@ -4,6 +4,9 @@
 #include <bit>
 #include <limits>
 
+#include "properties/PropertyContainer.h"
+
+#include "FatalException.h"
 #include "Hash.h"
 
 using namespace db;
@@ -77,4 +80,18 @@ uint64_t db::hashDistinctValue<types::Duration>(const types::Duration::Primitive
 template <>
 uint64_t db::hashDistinctValue<types::Point>(const types::Point::Primitive& value) {
     return hashBytes(std::span {reinterpret_cast<const uint8_t*>(&value), sizeof(value)});
+}
+
+uint64_t db::hashDistinctValueAt(const PropertyContainer& container, size_t offset) {
+    uint64_t hash = 0;
+
+    ValueTypeDispatcher {container.getValueType()}.execute([&]<SupportedType T>() {
+        if constexpr (DistinctSketchedType<T>) {
+            hash = hashDistinctValue<T>(container.cast<T>().get(offset));
+        } else {
+            throw FatalException("The values of this property type are not sketched");
+        }
+    });
+
+    return hash;
 }

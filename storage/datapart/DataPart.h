@@ -6,6 +6,7 @@
 #include "metadata/LabelSetHandle.h"
 #include "metadata/SupportedType.h"
 #include "metadata/PropertyType.h"
+#include "statistics/PropertySketches.h"
 #include "versioning/CommitResult.h"
 #include "versioning/DataPartID.h"
 
@@ -76,6 +77,7 @@ public:
     const EdgeIndexer& edgeIndexer() const { return *_edgeIndexer; }
     const EdgeCounts& edgeCounts() const { return *_edgeCounts; }
     const DegreeProducts& degreeProducts() const { return *_degreeProducts; }
+    const NodePropertySketches& nodePropertySketches() const { return _nodePropertySketches; }
     const StringPropertyIndexer& getNodeStrPropIndexer() const;
     const StringPropertyIndexer& getEdgeStrPropIndexer() const;
 
@@ -100,6 +102,7 @@ private:
     std::unique_ptr<DegreeProducts> _degreeProducts;
     std::unique_ptr<StringPropertyIndexer> _nodeStrPropIdx;
     std::unique_ptr<StringPropertyIndexer> _edgeStrPropIdx;
+    NodePropertySketches _nodePropertySketches;
 };
 
 }
