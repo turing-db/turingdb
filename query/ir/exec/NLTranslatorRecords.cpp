@@ -50,7 +50,11 @@ void NLTranslator::setHandleDestination(NLValueStore& store, mlir::Block* block)
     if (IRViewOwners::stepBlockOf(block) == _functionBody) {
         ownHandlesInRunTable(store);
     } else {
-        setStepLifetime(store.getHandleLifetime(), block);
+        size_t begin = 0;
+        size_t end = 0;
+        _viewOwners->getStepInterval(block, begin, end);
+
+        store.setHandleInterval(begin, end);
     }
 }
 
