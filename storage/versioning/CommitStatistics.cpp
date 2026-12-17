@@ -113,6 +113,26 @@ size_t CommitStatistics::sumDegreeProducts(DataPartSpan parts,
     return _degreeProducts.sumProducts(labels, first, second);
 }
 
+size_t CommitStatistics::countNodeProperties(DataPartSpan parts,
+                                             const PropertyCounts& staleNodeProperties,
+                                             const PropertyCounts& staleEdgeProperties,
+                                             PropertyTypeID ptID) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    return _propertyStatistics.countNodeValues(ptID);
+}
+
+size_t CommitStatistics::countEdgeProperties(DataPartSpan parts,
+                                             const PropertyCounts& staleNodeProperties,
+                                             const PropertyCounts& staleEdgeProperties,
+                                             PropertyTypeID ptID) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    return _propertyStatistics.countEdgeValues(ptID);
+}
+
 void CommitStatistics::getCounts(DataPartSpan parts, const Tombstones& tombstones, CommitStatisticsCounts& counts) {
     std::scoped_lock lock(_mutex);
     sumNodeCountsIfStale(parts, tombstones);
@@ -159,6 +179,13 @@ void CommitStatistics::reset() {
 
     _areNodeCountsSummed = false;
     _areEdgeStatisticsSummed = false;
+    _arePropertyStatisticsSummed = false;
+}
+
+void CommitStatistics::resetPropertyStatistics() {
+    std::scoped_lock lock(_mutex);
+
+    _arePropertyStatisticsSummed = false;
 }
 
 void CommitStatistics::sumNodeCountsIfStale(DataPartSpan parts, const Tombstones& tombstones) {
@@ -241,4 +268,19 @@ void CommitStatistics::sumEndpointCounts() {
         _outEdgeCounts[count._sourceLabelSet] += count._count;
         _inEdgeCounts[count._targetLabelSet] += count._count;
     }
+}
+
+void CommitStatistics::sumPropertyStatisticsIfStale(DataPartSpan parts,
+                                                    const PropertyCounts& staleNodeProperties,
+                                                    const PropertyCounts& staleEdgeProperties) {
+    const bool isCurrent = _arePropertyStatisticsSummed
+                        && _propertyStatisticsDatapartCount == parts.size();
+    if (isCurrent) {
+        return;
+    }
+
+    _propertyStatistics.sum(parts, staleNodeProperties, staleEdgeProperties);
+
+    _propertyStatisticsDatapartCount = parts.size();
+    _arePropertyStatisticsSummed = true;
 }

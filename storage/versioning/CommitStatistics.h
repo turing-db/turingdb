@@ -7,6 +7,7 @@
 #include "datapart/DegreeProducts.h"
 #include "datapart/EdgeCounts.h"
 #include "indexers/LabelSetIndexer.h"
+#include "versioning/PropertyStatistics.h"
 
 namespace db {
 
@@ -61,6 +62,16 @@ public:
                              const DegreeSelection& first,
                              const DegreeSelection& second);
 
+    size_t countNodeProperties(DataPartSpan parts,
+                               const PropertyCounts& staleNodeProperties,
+                               const PropertyCounts& staleEdgeProperties,
+                               PropertyTypeID ptID);
+
+    size_t countEdgeProperties(DataPartSpan parts,
+                               const PropertyCounts& staleNodeProperties,
+                               const PropertyCounts& staleEdgeProperties,
+                               PropertyTypeID ptID);
+
     void getCounts(DataPartSpan parts, const Tombstones& tombstones, CommitStatisticsCounts& counts);
 
     // Takes @param counts as the sums of no part and no tombstone, for statistics read off
@@ -68,6 +79,7 @@ public:
     void load(const CommitStatisticsCounts& counts);
 
     void reset();
+    void resetPropertyStatistics();
 
 private:
     std::mutex _mutex;
@@ -82,10 +94,16 @@ private:
     size_t _edgeStatisticsDatapartCount {0};
     size_t _deletedEdgeCount {0};
     bool _areEdgeStatisticsSummed {false};
+    PropertyStatistics _propertyStatistics;
+    size_t _propertyStatisticsDatapartCount {0};
+    bool _arePropertyStatisticsSummed {false};
 
     void sumNodeCountsIfStale(DataPartSpan parts, const Tombstones& tombstones);
     void sumEdgeStatisticsIfStale(DataPartSpan parts, const Tombstones& tombstones);
     void sumEndpointCounts();
+    void sumPropertyStatisticsIfStale(DataPartSpan parts,
+                                      const PropertyCounts& staleNodeProperties,
+                                      const PropertyCounts& staleEdgeProperties);
 };
 
 }
