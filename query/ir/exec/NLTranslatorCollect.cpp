@@ -99,7 +99,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
     }
 
     for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
-        addGroupKeyColumn(groupTable, columns[keyIndex]);
+        addGroupKeyColumn(groupTable, updateState, keyIndex, columns[keyIndex]);
     }
 
     groupTable.hashTable().chooseTable();

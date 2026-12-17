@@ -807,7 +807,7 @@ public:
 
     // Key-buffer gather-append and emit-phase range copy for a !storage.any chunk, so a
     // heterogeneous unwind's cells can be a grouping key rather than only a counted column.
-    static NLGroupKeyGatherFunction selectCellGroupKeyGatherFunction();
+    static NLGroupKeyGatherFunction selectCellGroupKeyGatherFunction(bool owns);
     static NLCopyFunction selectCellCopyFunction();
 
     static NLBroadcastFunction selectOptListBlockRepeatFunction();
@@ -828,7 +828,7 @@ public:
     static NLCompareFunction selectOptListCompareFunction();
     static NLKeyAppendFunction selectOptListKeyAppendFunction();
     static NLCountFunction selectOptListCountFunction();
-    static NLGroupKeyGatherFunction selectOptListGroupKeyGatherFunction();
+    static NLGroupKeyGatherFunction selectOptListGroupKeyGatherFunction(bool owns);
     static NLCopyFunction selectOptListCopyFunction();
 
     // Range copy for an ID chunk of this kind (skip suffix copy).
@@ -930,8 +930,8 @@ public:
     // The append (onto a key buffer's tail) for a chunk / a nullable chunk of this kind.
     // Used by nl.group_aggregate_update to grow the key buffers with each new group's key
     // values.
-    static NLGroupKeyGatherFunction selectGroupKeyGather(NLChunkKind kind);
-    static NLGroupKeyGatherFunction selectOptGroupKeyGather(NLChunkKind kind);
+    static NLGroupKeyGatherFunction selectGroupKeyGather(NLChunkKind kind, bool owns);
+    static NLGroupKeyGatherFunction selectOptGroupKeyGather(NLChunkKind kind, bool owns);
 
     // The collect fold for a nullable column of this kind: appends each present value to
     // its group's list in the flat value buffer.

@@ -472,6 +472,9 @@ public:
     // Fill the outputs with the key values of the group each row of groups names
     void gatherKeys(const ColumnVector<size_t>* groups);
 
+    // The key values the groups keep, copied in as NLSortState::values' are
+    NLValueStore& keyValues() { return _keyValues; }
+
     void clear();
 
 private:

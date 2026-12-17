@@ -240,3 +240,7 @@ add_turing_test(test_query_ir_group_key_stored_equal_values GroupKeyStoredEqualV
 
 # A collect of records keeps them in their table and gathers handles: the rows of a collect of maps.
 add_call_v3_test(test_query_ir_collect_records CollectRecordsTest.cpp)
+
+# The groups of an aggregation keep a stored key as it is and copy a built one.
+add_turing_test(test_query_ir_group_key_kept_views GroupKeyKeptViewsTest.cpp)
+target_sources(test_query_ir_group_key_kept_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
