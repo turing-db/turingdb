@@ -72,7 +72,7 @@ def GetEdgeTypeSet : NLOp<"get_edge_type_set", [Pure]> {
 /**
 * GetNodeProperties
 */
-def GetNodeProperties : NLOp<"get_node_properties", [Pure, RowAlignedThroughOperands]> {
+def GetNodeProperties : NLOp<"get_node_properties", [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Read one property of a chunk of nodes, as a nullable value chunk";
   let description = [{
     Imperative counterpart of db.get_node_properties. The property is named once
@@ -114,7 +114,7 @@ def GetNodeProperties : NLOp<"get_node_properties", [Pure, RowAlignedThroughOper
 /**
 * GetEdgeProperties
 */
-def GetEdgeProperties : NLOp<"get_edge_properties", [Pure, RowAlignedThroughOperands]> {
+def GetEdgeProperties : NLOp<"get_edge_properties", [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Read one property of a chunk of edges, as a nullable value chunk";
   let description = [{
     The edge counterpart of get_node_properties: same shape, but the input is a

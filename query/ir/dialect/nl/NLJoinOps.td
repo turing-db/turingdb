@@ -10,7 +10,7 @@ include "NLTypes.td"
 /**
 * CrossProduct
 */
-def CrossProduct : NLOp<"cross_product", [Pure, InferTypeOpAdaptor, AttrSizedOperandSegments]> {
+def CrossProduct : NLOp<"cross_product", [Pure, InferTypeOpAdaptor, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create an iterator over every pair of one loop's chunk rows with another's";
 
   let description = [{
@@ -132,7 +132,7 @@ def HashJoinCollect : NLOp<"hash_join_collect", []> {
 */
 // Pure: given a filled build side it deterministically produces the same matched
 // rows from the same probe chunk, and it writes only its own result chunks.
-def HashJoinProbe : NLOp<"hash_join_probe", [Pure]> {
+def HashJoinProbe : NLOp<"hash_join_probe", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create an iterator over each probe row paired with the build rows its key matches";
   let description = [{
     Runs in the probe loop body and stands where nl.cross_product stands in a
@@ -212,7 +212,7 @@ def DependentBuffer : NLOp<"dependent_buffer", []> {
 * DependentEnter
 */
 // NOT Pure: it gives the keys it has not seen a slot of the table.
-def DependentEnter : NLOp<"dependent_enter", [InferTypeOpAdaptor]> {
+def DependentEnter : NLOp<"dependent_enter", [InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Number the keys of a chunk in a dependent join's table";
   let description = [{
     Gives each row of the chunk the slot of its key, and a key the table has not seen a
@@ -297,7 +297,7 @@ def DependentKept : NLOp<"dependent_kept", []> {
 */
 // Pure: given a filled table it pairs the same rows with the same chunk, and it writes only
 // its own result chunks.
-def DependentProbe : NLOp<"dependent_probe", [Pure, AttrSizedOperandSegments]> {
+def DependentProbe : NLOp<"dependent_probe", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create an iterator over each row paired with the rows of its slot";
   let description = [{
     Stands where nl.hash_join_probe stands: for each row of the chunk, in order, it pairs

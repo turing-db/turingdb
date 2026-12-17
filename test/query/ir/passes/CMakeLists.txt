@@ -286,3 +286,9 @@ add_ir_tests(test_query_ir_form_dependent_factors FormDependentFactorsTest.cpp)
 add_ir_tests(test_query_ir_share_dependent_factors ShareDependentFactorsTest.cpp)
 add_ir_tests(test_query_ir_fuse_dependent_join_condition FuseDependentJoinConditionTest.cpp)
 add_ir_tests(test_query_ir_factor_key_repeats FactorKeyRepeatsTest.cpp)
+
+# Which block owns the bytes a column of views points at, on nl text.
+add_ir_tests(test_query_ir_view_owner ViewOwnerTest.cpp)
+
+# Every op of the nl dialect says where its views point or owns what it holds.
+add_ir_tests(test_query_ir_view_owner_registry ViewOwnerRegistryTest.cpp)

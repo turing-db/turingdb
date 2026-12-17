@@ -543,6 +543,11 @@ public:
     size_t getChunkSize() const { return _chunkSize; }
     void setChunkSize(size_t chunkSize) { _chunkSize = chunkSize; }
 
+    // Whether the program is translated to run with a write buffer, where a property read can
+    // answer a value of the change from a store it empties each time it runs
+    bool isTranslatedWithWriteBuffer() const { return _translatedWithWriteBuffer; }
+    void setTranslatedWithWriteBuffer(bool translatedWithWriteBuffer) { _translatedWithWriteBuffer = translatedWithWriteBuffer; }
+
     std::span<const std::string_view> columnNames() const { return _columnNames; }
     void setColumnNames(std::span<const std::string_view> names);
 
@@ -554,6 +559,7 @@ public:
 
 private:
     size_t _chunkSize {ChunkConfig::CHUNK_SIZE};
+    bool _translatedWithWriteBuffer {false};
     // The result column names nl.output carried, one per emitted column, or empty when it
     // named none. The views point into the MLIRContext's uniqued attribute storage, which
     // outlives the module the names were read from.

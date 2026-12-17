@@ -116,9 +116,9 @@ def EntityIDOf : NLUnaryFunctionOp<"entity_id_of", [ConstantThroughOperands]> {
 def Size : NLUnaryFunctionOp<"size", [ConstantThroughOperands]>;
 def IsEmpty : NLUnaryFunctionOp<"is_empty", [ConstantThroughOperands]>;
 def CharLength : NLUnaryFunctionOp<"char_length", [ConstantThroughOperands]>;
-def Head : NLUnaryFunctionOp<"head", [ConstantThroughOperands]>;
-def Last : NLUnaryFunctionOp<"last", [ConstantThroughOperands]>;
-def Tail : NLUnaryFunctionOp<"tail", [ConstantThroughOperands]>;
+def Head : NLUnaryFunctionOp<"head", [ConstantThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]>;
+def Last : NLUnaryFunctionOp<"last", [ConstantThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]>;
+def Tail : NLUnaryFunctionOp<"tail", [ConstantThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]>;
 
 def Abs : NLUnaryFunctionOp<"abs", [ConstantThroughOperands]>;
 def Negate : NLUnaryFunctionOp<"negate", [ConstantThroughOperands]>;
@@ -144,9 +144,9 @@ def Haversin : NLUnaryFunctionOp<"haversin", [ConstantThroughOperands]>;
 
 def ToUpper : NLUnaryFunctionOp<"to_upper", [ConstantThroughOperands]>;
 def ToLower : NLUnaryFunctionOp<"to_lower", [ConstantThroughOperands]>;
-def Trim : NLUnaryFunctionOp<"trim", [ConstantThroughOperands]>;
-def LTrim : NLUnaryFunctionOp<"ltrim", [ConstantThroughOperands]>;
-def RTrim : NLUnaryFunctionOp<"rtrim", [ConstantThroughOperands]>;
+def Trim : NLUnaryFunctionOp<"trim", [ConstantThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]>;
+def LTrim : NLUnaryFunctionOp<"ltrim", [ConstantThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]>;
+def RTrim : NLUnaryFunctionOp<"rtrim", [ConstantThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]>;
 def Reverse : NLUnaryFunctionOp<"reverse", [ConstantThroughOperands]>;
 
 class NLNormalFormFunctionOp<string mnemonic> : NLUnaryFunctionOp<mnemonic, [ConstantThroughOperands]> {
@@ -158,7 +158,7 @@ class NLNormalFormFunctionOp<string mnemonic> : NLUnaryFunctionOp<mnemonic, [Con
 def Normalize : NLNormalFormFunctionOp<"normalize">;
 def IsNormalized : NLNormalFormFunctionOp<"is_normalized">;
 
-def Substring : NLOp<"substring", [Pure, RowAlignedThroughOperands]> {
+def Substring : NLOp<"substring", [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise substring [start, start + length)";
 
   let arguments = (ins NLChunk:$string, NLChunk:$start, Optional<NLChunk>:$length);
@@ -177,7 +177,7 @@ def Split : NLOp<"split", [Pure, RowAlignedThroughOperands]> {
   let assemblyFormat = "$string `,` $delimiter attr-dict `:` functional-type(operands, results)";
 }
 
-class NLStringEndOp<string mnemonic> : NLOp<mnemonic, [Pure, RowAlignedThroughOperands]> {
+class NLStringEndOp<string mnemonic> : NLOp<mnemonic, [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise run of characters at one end of a string";
 
   let arguments = (ins NLChunk:$string, NLChunk:$length);

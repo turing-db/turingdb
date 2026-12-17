@@ -15,6 +15,7 @@
 
 #include "IRConstantColumn.h"
 #include "IRRowAlignment.h"
+#include "IRViewSource.h"
 
 #define GET_OP_CLASSES
 #include "NLOps.h.inc"

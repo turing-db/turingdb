@@ -10,7 +10,7 @@ include "NLTypes.td"
 /**
 * For
 */
-def For : NLOp<"for", [SingleBlockImplicitTerminator<"Yield">]> {
+def For : NLOp<"for", [SingleBlockImplicitTerminator<"Yield">, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Drive a database iterator chunk by chunk";
   let description = [{
     Runs the body once per iterator step until the iterator is exhausted.
@@ -52,7 +52,7 @@ def For : NLOp<"for", [SingleBlockImplicitTerminator<"Yield">]> {
 /**
 * If
 */
-def If : NLOp<"if", [SingleBlockImplicitTerminator<"Yield">, NoRegionArguments]> {
+def If : NLOp<"if", [SingleBlockImplicitTerminator<"Yield">, NoRegionArguments, RunsInParentStep]> {
   let summary = "Run one of two regions, chosen once per step";
   let description = [{
     Runs the `then` region when the condition holds and the `else` region, which may be
@@ -90,7 +90,7 @@ def If : NLOp<"if", [SingleBlockImplicitTerminator<"Yield">, NoRegionArguments]>
 /**
 * Subroutine
 */
-def Subroutine : NLOp<"subroutine", [SingleBlockImplicitTerminator<"Yield">]> {
+def Subroutine : NLOp<"subroutine", [SingleBlockImplicitTerminator<"Yield">, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Hold ops that several nl.call run";
   let description = [{
     Holds ops to run from more than one place, written once. Each nl.call of the handle
@@ -184,7 +184,7 @@ def Yield : NLOp<"yield", [Pure, Terminator, ParentOneOf<["For", "If", "Subrouti
 /**
 * EachRow
 */
-def EachRow : NLOp<"each_row", [Pure, InferTypeOpAdaptor]> {
+def EachRow : NLOp<"each_row", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create an iterator over the rows of a step, one row per step";
 
   let description = [{
@@ -219,7 +219,7 @@ def EachRow : NLOp<"each_row", [Pure, InferTypeOpAdaptor]> {
 /**
 * AllRows
 */
-def AllRows : NLOp<"all_rows", [Pure, InferTypeOpAdaptor]> {
+def AllRows : NLOp<"all_rows", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create an iterator over the rows of a step, all of them in one step";
 
   let description = [{
@@ -455,7 +455,7 @@ def LimitUpdate : NLOp<"limit_update", []> {
 // nl.limit_update), so it must run exactly where it sits and must not be hoisted,
 // CSE'd or reordered past the update. InferTypeOpAdaptor: the results mirror the
 // column operand types, copied across by inferReturnTypes, as on nl.cross_product.
-def LimitTruncate : NLOp<"limit_truncate", [InferTypeOpAdaptor]> {
+def LimitTruncate : NLOp<"limit_truncate", [InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Copy the first emitThisStep rows of each column into fresh chunks";
   let description = [{
     Sits in the producing loop body, just after nl.limit_update and just before the
@@ -544,7 +544,7 @@ def SkipUpdate : NLOp<"skip_update", []> {
 // hoisted, CSE'd or reordered past the update. InferTypeOpAdaptor: the results
 // mirror the column operand types, copied across by inferReturnTypes, as on
 // nl.limit_truncate.
-def SkipTruncate : NLOp<"skip_truncate", [InferTypeOpAdaptor]> {
+def SkipTruncate : NLOp<"skip_truncate", [InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Copy the surviving suffix of each column into fresh chunks";
   let description = [{
     The skip sibling of nl.limit_truncate. Sits in the producing loop body, just
@@ -673,7 +673,7 @@ def SortCollect : NLOp<"sort_collect", []> {
 // iterator, and it produces no side effect of its own - the sort and the
 // chunk-by-chunk emission happen in the driving nl.for. Mirrors nl.scan_nodes:
 // a source op whose nl.for does the work.
-def Sort : NLOp<"sort", [Pure]> {
+def Sort : NLOp<"sort", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the sorted rows of an accumulator";
   let description = [{
     The source op for the emit phase of an ORDER BY, the sorted counterpart of
@@ -720,7 +720,7 @@ def Distinct : NLOp<"distinct", []> {
 
 // NOT Pure: it mutates the seen-set, so it must run where it sits and must not be
 // hoisted, CSE'd or eliminated. InferTypeOpAdaptor: results mirror the columns.
-def DistinctFilter : NLOp<"distinct_filter", [InferTypeOpAdaptor]> {
+def DistinctFilter : NLOp<"distinct_filter", [InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Keep only the rows of each column not seen before, as fresh chunks";
   let description = [{
     Runs in the producing loop body, once per step. Treats each row as the tuple
@@ -746,7 +746,7 @@ def DistinctFilter : NLOp<"distinct_filter", [InferTypeOpAdaptor]> {
   let hasVerifier = 1;
 }
 
-def Filter : NLOp<"filter", [Pure]> {
+def Filter : NLOp<"filter", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Keep only the rows where the mask chunk is true, as freshly cut chunks";
   let description = [{
     Applies a boolean mask to a carry set of chunks.
@@ -765,7 +765,7 @@ def Filter : NLOp<"filter", [Pure]> {
 /**
 * Gather
 */
-def Gather : NLOp<"gather", [Pure, RowAlignedWithFirstOperand]> {
+def Gather : NLOp<"gather", [Pure, RowAlignedWithFirstOperand, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Fetch the rows of chunks that a chunk of row positions names";
   let description = [{
     Makes one row per position: row i of each result holds the row of its column that
@@ -866,7 +866,7 @@ def RowCollect : NLOp<"row_collect", [AttrSizedOperandSegments]> {
 // Pure: given a filled accumulator it deterministically yields the same rows, and
 // produces no side effect of its own - the emission happens in the driving nl.for.
 // Mirrors nl.sort: a source op whose loop does the work.
-def RowDrain : NLOp<"row_drain", [Pure]> {
+def RowDrain : NLOp<"row_drain", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the rows a row accumulator collected";
   let description = [{
     The emit phase of a row accumulator. Reads a filled nl.row_state without consuming
