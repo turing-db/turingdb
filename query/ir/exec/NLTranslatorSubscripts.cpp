@@ -55,7 +55,7 @@ void NLTranslator::translateListIndex(nl::ListIndex index, NLStmtContainer* body
 
     bindKernelResult(index.getResult(), result);
 
-    NLBinaryData* data = _program->allocFunctionData<NLBinaryData>(lhs, rhs, result, fn, _program->allocStepBuffers());
+    NLBinaryData* data = _program->allocFunctionData<NLBinaryData>(lhs, rhs, result, fn, allocStepBuffers(index));
     body->emplaceStmt(&NLExecutor::runBinary, data);
 }
 
@@ -77,7 +77,7 @@ void NLTranslator::translateStaticMapKey(nl::StaticMapKey mapKey, NLStmtContaine
                                                                    NLExecutor::selectKeyedRead(input),
                                                                    key,
                                                                    parts,
-                                                                   _program->allocStepBuffers());
+                                                                   allocStepBuffers(mapKey));
 
     body->emplaceStmt(&NLExecutor::runStaticMapKey, data);
 }
@@ -97,7 +97,7 @@ void NLTranslator::translateDynamicMapKey(nl::DynamicMapKey mapKey, NLStmtContai
                                                                                  NLExecutor::selectKeyedRead(input),
                                                                                  key,
                                                                                  NLExecutor::selectStringRead(key),
-                                                                                 _program->allocStepBuffers());
+                                                                                 allocStepBuffers(mapKey));
 
     body->emplaceStmt(&NLExecutor::runDynamicMapKey, data);
 }
@@ -129,7 +129,7 @@ void NLTranslator::translateContainerIndex(nl::ContainerIndex index, NLStmtConta
                                                                                    subscripts,
                                                                                    NLExecutor::selectSubscriptRead(subscripts),
                                                                                    result,
-                                                                                   _program->allocStepBuffers());
+                                                                                   allocStepBuffers(index));
 
     body->emplaceStmt(run, data);
 }

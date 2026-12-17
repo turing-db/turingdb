@@ -22,7 +22,7 @@ void NLTranslator::translateListRefs(nl::ListRefs refs, NLStmtContainer* body) {
 
     const NLListHandlesFunction write = NLExecutor::selectListRefs(isNullableChunkType(listsValue.getType()));
 
-    NLStepBuffers* const stepBuffers = _program->allocStepBuffers();
+    NLStepBuffers* const stepBuffers = allocStepBuffers(refs);
     ListSlotStorage& slots = stepBuffers->listSlots();
     setStepLifetime(slots.getLifetime(), refs->getBlock());
 
@@ -50,7 +50,7 @@ void NLTranslator::translateJoinLists(nl::JoinLists join, NLStmtContainer* body)
     const NLListHandlesFunction write = NLExecutor::selectJoinLists(isNullableChunkType(lhsValue.getType()),
                                                                     isNullableChunkType(rhsValue.getType()));
 
-    NLStepBuffers* const stepBuffers = _program->allocStepBuffers();
+    NLStepBuffers* const stepBuffers = allocStepBuffers(join);
     setStepLifetime(stepBuffers->listSlots().getLifetime(), join->getBlock());
 
     NLListHandlesData* data = _program->allocFunctionData<NLListHandlesData>(lhs,
@@ -73,6 +73,6 @@ void NLTranslator::translateLayOutLists(nl::LayOutLists layOut, NLStmtContainer*
     NLLayOutListsData* data = _program->allocFunctionData<NLLayOutListsData>(handles,
                                                                              allocColumn(layOut.getResult()),
                                                                              function,
-                                                                             _program->allocStepBuffers());
+                                                                             allocStepBuffers(layOut));
     body->emplaceStmt(&NLExecutor::runLayOutLists, data);
 }

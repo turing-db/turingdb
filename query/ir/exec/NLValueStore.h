@@ -253,6 +253,11 @@ public:
 
     void clear();
 
+    // Empty the store as clear() does, then free what it holds
+    void release();
+
+    const ListSlotStorage& getHandles() const { return _handles; }
+
 private:
     size_t _valueCount {0};
     std::unique_ptr<StringBuffer> _strings;

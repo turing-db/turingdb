@@ -400,6 +400,18 @@ void NLExecutor::runRowReset(NLExecutionContext* context, NLFunctionData* data) 
     reset->getState()->reset();
 }
 
+void NLExecutor::runRelease(NLExecutionContext* context, NLFunctionData* data) {
+    const NLReleaseData* release = static_cast<NLReleaseData*>(data);
+
+    for (NLValueStore* store : release->getStores()) {
+        store->release();
+    }
+
+    for (NLStepBuffers* stepBuffers : release->getStepBuffers()) {
+        stepBuffers->release();
+    }
+}
+
 void NLExecutor::runRowCollect(NLExecutionContext* context, NLFunctionData* data) {
     const NLRowCollectData* collect = static_cast<NLRowCollectData*>(data);
 

@@ -253,7 +253,7 @@ void NLTranslator::translateAggregateResult(nl::AggregateResult result, NLStmtCo
 
     NLAggregateResultData* data = _program->allocFunctionData<NLAggregateResultData>(state,
                                                                                     output,
-                                                                                    _program->allocStepBuffers());
+                                                                                    allocStepBuffers(result));
     body->emplaceStmt(&NLExecutor::runAggregateResult, data);
 }
 

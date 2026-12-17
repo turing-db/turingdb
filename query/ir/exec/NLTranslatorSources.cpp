@@ -86,7 +86,7 @@ void NLTranslator::translateLoadCSVLoop(const IteratorConfig& config,
     const std::string_view path {config._csvPath.data(), config._csvPath.size()};
 
     NLLoadCSVLoopData* loopData = _program->allocFunctionData<NLLoadCSVLoopData>(row,
-                                                                                &_program->allocStepBuffers()->stringBuffer(),
+                                                                                &allocStepBuffers(loopBody.getParentOp())->stringBuffer(),
                                                                                 path,
                                                                                 config._csvHasHeaders,
                                                                                 config._csvSkipOnError);

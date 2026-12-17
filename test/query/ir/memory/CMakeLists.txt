@@ -70,3 +70,7 @@ target_sources(test_query_ir_path_row_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest
 add_ir_tests(test_query_ir_executor_arrays_cache ExecutorArraysCacheTest.cpp)
 add_ir_tests(test_query_ir_path_arrays_cache PathArraysCacheTest.cpp)
 target_sources(test_query_ir_path_arrays_cache PRIVATE ${CMAKE_SOURCE_DIR}/test/testutils/AllocationCounter.cpp)
+
+# A loop the function body runs once frees what its steps own when it exits.
+add_allocation_counting_test(test_query_ir_release_at_loop_exit ReleaseAtLoopExitTest.cpp)
+target_sources(test_query_ir_release_at_loop_exit PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)

@@ -202,6 +202,7 @@ public:
 
     // Empty the buffers of a row accumulator; runs each time its block runs
     static void runRowReset(NLExecutionContext* context, NLFunctionData* data);
+    static void runRelease(NLExecutionContext* context, NLFunctionData* data);
 
     // Append the current chunk of every column to its buffer, and the tag of each row
     // where the collect names one
