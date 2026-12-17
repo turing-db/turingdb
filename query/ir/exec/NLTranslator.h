@@ -818,7 +818,12 @@ private:
 
     // A grouping key of a grouped aggregation or a collect: how its values reach the hash table,
     // its buffer of one value per group, and the handlers copying them in and out
-    void addGroupKeyColumn(NLGroupTable& groupTable, mlir::Value column);
+    void addGroupKeyColumn(NLGroupTable& groupTable, mlir::Value state, size_t keyIndex, mlir::Value column);
+
+    // Whether the column every update of the groups of @param state appends at @param columnIndex
+    // outlives the groups' buffer. A drain still answers the buffer: a table of one string key
+    // hands out its own copy of each key.
+    bool updatesOutliveBuffer(mlir::Value state, size_t columnIndex) const;
 
     // How the values of a key chunk of this type reach a group hash table: packed when they have
     // a fixed width, hashed where they live when they are strings, serialized otherwise
@@ -1037,7 +1042,7 @@ private:
     // The key gather-append / range emit-copy for a group-aggregate key column of
     // this chunk type - by chunk kind for an ID chunk, by value type for a nullable
     // value chunk. Used to grow the key buffers and to slice them at emit.
-    static NLGroupKeyGatherFunction selectGroupKeyGatherForChunkType(mlir::Type chunkType);
+    static NLGroupKeyGatherFunction selectGroupKeyGatherForChunkType(mlir::Type chunkType, bool owns);
     static NLCopyFunction selectCopyForChunkType(mlir::Type chunkType);
 
     // The handle collecting the new rows of a node or edge ID chunk, nullable or not, into a

@@ -13,6 +13,7 @@
 
 #include "NLExecutor.h"
 #include "NLTranslatorChunkTypes.h"
+#include "IRViewOwners.h"
 
 #include "IRException.h"
 
@@ -268,20 +269,43 @@ void NLTranslator::buildGroupAggregate(mlir::storage::GroupAggregateKind mlirKin
     }
 }
 
-void NLTranslator::addGroupKeyColumn(NLGroupTable& groupTable, mlir::Value column) {
+void NLTranslator::addGroupKeyColumn(NLGroupTable& groupTable, mlir::Value state, size_t keyIndex, mlir::Value column) {
     const mlir::Type chunkType = column.getType();
 
     NLGroupHashKey hashKey;
     buildGroupHashKey(chunkType, hashKey);
 
+    const bool keepsViews = updatesOutliveBuffer(state, keyIndex);
+
     NLGroupTable::KeyColumn key;
     key._input = getColumn(column);
     key._buffer = allocColumnForChunkType(chunkType);
-    key._gatherAppend = selectGroupKeyGatherForChunkType(chunkType);
+    key._gatherAppend = selectGroupKeyGatherForChunkType(chunkType, !keepsViews);
     key._emitCopy = selectCopyForChunkType(chunkType);
     key._gather = selectGatherForChunkType(chunkType);
 
     groupTable.addKeyColumn(hashKey, key);
+}
+
+bool NLTranslator::updatesOutliveBuffer(mlir::Value state, size_t columnIndex) const {
+    mlir::Block* const bufferBlock = state.getDefiningOp()->getBlock();
+
+    for (mlir::Operation* const user : state.getUsers()) {
+        mlir::Value column;
+        if (nl::GroupAggregateUpdate update = mlir::dyn_cast<nl::GroupAggregateUpdate>(user)) {
+            column = update.getColumns()[columnIndex];
+        } else if (nl::CollectUpdate update = mlir::dyn_cast<nl::CollectUpdate>(user)) {
+            column = update.getColumns()[columnIndex];
+        } else {
+            continue;
+        }
+
+        if (!_viewOwners->outlives(column, bufferBlock)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 NLGroupDistinctTally* NLTranslator::allocGroupDistinctTally(mlir::Type valueChunkType) {
@@ -331,7 +355,7 @@ void NLTranslator::translateGroupAggregateUpdate(nl::GroupAggregateUpdate update
     }
 
     for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
-        addGroupKeyColumn(groupTable, columns[keyIndex]);
+        addGroupKeyColumn(groupTable, updateState, keyIndex, columns[keyIndex]);
     }
 
     groupTable.hashTable().chooseTable();
