@@ -242,6 +242,21 @@ bool DataPartRebaser::rebase(const MetadataRebaser& metadata,
             nodeProperties->_indexers = std::move(newIndexers);
         }
 
+        {
+            NodePropertySketches newSketches;
+
+            for (const auto& [ptID, sketches] : part._nodePropertySketches) {
+                const auto newPtID = metadata.getPropertyTypeMapping(ptID)._id;
+
+                for (const auto& [labelset, sketch] : sketches) {
+                    const auto newLabelSet = metadata.getLabelSetMapping(labelset.getID());
+                    newSketches[newPtID][newLabelSet] = sketch;
+                }
+            }
+
+            part._nodePropertySketches = std::move(newSketches);
+        }
+
         for (auto& [ptID, container] : nodeProperties->_containers) {
             for (auto& id : container->getMutableIDs()) {
                 id = _idRebaser->rebaseNodeID(id.getValue()).getValue();
