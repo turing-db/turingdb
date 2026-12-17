@@ -23,6 +23,7 @@ set(common_sources
         ThreadName.cpp
         HybridString.cpp
         SegmentationSolver.cpp
+        HyperLogLog.cpp
 
         log/LogSetup.cpp
         log/LogUtils.cpp)
