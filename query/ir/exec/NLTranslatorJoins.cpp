@@ -213,6 +213,7 @@ NLJoinKeyFunctions NLTranslator::selectJoinKeyFunctionsForChunkType(mlir::Type c
 void NLTranslator::translateDependentBuffer(nl::DependentBuffer buffer, NLStmtContainer* body) {
     NLDependentBuffer* table = _program->allocDependentBuffer();
     _dependentBuffers[buffer.getState()] = table;
+    setHandleDestination(table->values(), buffer->getBlock());
 
     NLDependentResetData* resetData = _program->allocFunctionData<NLDependentResetData>(table);
     body->emplaceStmt(&NLExecutor::runDependentReset, resetData);

@@ -3,6 +3,7 @@
 #include "NLOps.h"
 
 #include "NLExecutor.h"
+#include "NLStepBuffers.h"
 #include "NLTranslatorChunkTypes.h"
 
 #include "IRException.h"
@@ -20,11 +21,14 @@ void NLTranslator::translateListRefs(nl::ListRefs refs, NLStmtContainer* body) {
 
     const NLListHandlesFunction write = NLExecutor::selectListRefs(isNullableChunkType(listsValue.getType()));
 
+    NLStepBuffers* const stepBuffers = _program->allocStepBuffers();
+    setStepLifetime(stepBuffers->listSlots().getLifetime(), refs->getBlock());
+
     NLListHandlesData* data = _program->allocFunctionData<NLListHandlesData>(lists,
                                                                              nullptr,
                                                                              allocColumn(refs.getResult()),
                                                                              write,
-                                                                             _program->allocStepBuffers());
+                                                                             stepBuffers);
     body->emplaceStmt(&NLExecutor::runListHandles, data);
 }
 
@@ -40,11 +44,14 @@ void NLTranslator::translateJoinLists(nl::JoinLists join, NLStmtContainer* body)
     const NLListHandlesFunction write = NLExecutor::selectJoinLists(isNullableChunkType(lhsValue.getType()),
                                                                     isNullableChunkType(rhsValue.getType()));
 
+    NLStepBuffers* const stepBuffers = _program->allocStepBuffers();
+    setStepLifetime(stepBuffers->listSlots().getLifetime(), join->getBlock());
+
     NLListHandlesData* data = _program->allocFunctionData<NLListHandlesData>(lhs,
                                                                              rhs,
                                                                              allocColumn(join.getResult()),
                                                                              write,
-                                                                             _program->allocStepBuffers());
+                                                                             stepBuffers);
     body->emplaceStmt(&NLExecutor::runListHandles, data);
 }
 

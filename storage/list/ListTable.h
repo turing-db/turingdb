@@ -96,9 +96,6 @@ public:
     // unless @param shallow says they live for the run already.
     uint64_t own(uint64_t handle, bool shallow);
 
-    // own() on the run table of the storage a transient slot is in, or the handle itself
-    static uint64_t ownHandle(uint64_t handle);
-
     ListSlotLifetime& getLifetime() { return _lifetime; }
     const ListSlotLifetime& getLifetime() const { return _lifetime; }
 
@@ -143,9 +140,6 @@ public:
     // are copied unless @param shallow says they live as long already.
     uint64_t own(uint64_t handle, bool shallow);
 
-    ListTable* getRunTable() const { return _runTable; }
-    void setRunTable(ListTable* table) { _runTable = table; }
-
     ListSlotLifetime& getLifetime() { return _lifetime; }
     const ListSlotLifetime& getLifetime() const { return _lifetime; }
 
@@ -162,7 +156,6 @@ private:
     RawBuffer<ListTransientSlot> _slots;
     std::unique_ptr<ListContainer> _cells;
     std::vector<uint64_t> _pending;
-    ListTable* _runTable {nullptr};
     size_t _slotCount {0};
     size_t _copiedCellCount {0};
 

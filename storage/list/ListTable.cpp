@@ -179,14 +179,6 @@ uint64_t ListTable::own(uint64_t handle, bool shallow) {
     return ownInto(*this, handle, shallow, _pending);
 }
 
-uint64_t ListTable::ownHandle(uint64_t handle) {
-    if (!namesATransientSlot(handle)) {
-        return handle;
-    }
-
-    return transientSlotOf(handle)._storage->getRunTable()->own(handle, false);
-}
-
 uint64_t ListTable::appendSlot(const ListSlot& slot) {
     _slots.reserveContiguous(1);
     ListSlot* const kept = _slots.nextPtr();

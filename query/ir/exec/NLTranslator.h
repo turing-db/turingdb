@@ -31,6 +31,8 @@ class GraphView;
 class MetadataBuilder;
 class NLSystemTranslator;
 class IRViewOwners;
+class ListSlotLifetime;
+class NLValueStore;
 class Procedure;
 class ParameterMap;
 class ParameterValue;
@@ -266,6 +268,7 @@ private:
 
     std::unique_ptr<NLSystemTranslator> _systemTranslator;
     std::unique_ptr<IRViewOwners> _viewOwners;
+    mlir::Block* _functionBody {nullptr};
 
     llvm::DenseMap<mlir::Value, IteratorConfig> _iteratorConfigs;
 
@@ -1237,6 +1240,11 @@ private:
     // The table the program keeps the records of @param recordType in, allocated with a
     // column per field the first time an op names the type
     NLRecordTable* recordTableFor(mlir::storage::RecordType recordType);
+
+    // Where a store emptied at each step of @param block owns the list handles it keeps
+    void setHandleDestination(NLValueStore& store, mlir::Block* block);
+    void ownHandlesInRunTable(NLValueStore& store);
+    void setStepLifetime(ListSlotLifetime& lifetime, mlir::Block* block);
 
     static NLMapFieldFunction selectMapFieldRead(mlir::Type resultChunkType, bool mapsAreNullable);
     void translateDynamicMapKey(mlir::nl::DynamicMapKey mapKey, NLStmtContainer* body);
