@@ -605,13 +605,16 @@ void NLTranslator::translateRowCollect(nl::RowCollect collect, NLStmtContainer* 
         data->setTag(static_cast<const ColumnVector<uint64_t>*>(getColumn(tag)));
     }
 
+    mlir::Block* const bufferBlock = collect.getState().getDefiningOp()->getBlock();
+
     for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
         const mlir::Value column = columns[columnIndex];
         const mlir::Type columnType = column.getType();
 
         Column* bufferColumn = state->buffer(columnIndex);
 
-        const NLOwnedAppendFunction appendOwned = NLExecutor::selectOwnedAppendFunction(bufferColumn);
+        const bool keepsViews = _viewOwners->outlives(column, bufferBlock);
+        const NLOwnedAppendFunction appendOwned = keepsViews ? nullptr : NLExecutor::selectOwnedAppendFunction(bufferColumn);
         const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(columnType);
 
         data->addAppend(NLSortCollectData::Append {getColumn(column),

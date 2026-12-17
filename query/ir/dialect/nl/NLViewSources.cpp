@@ -397,7 +397,7 @@ void Sort::getChunkViewSource(size_t chunk, db::ViewSource& source) {
 }
 
 void RowDrain::getChunkViewSource(size_t chunk, db::ViewSource& source) {
-    source.setBuffer(getState().getDefiningOp(), false);
+    setAppendedSource<RowCollect>(getState(), chunk, source);
 }
 
 void CrossProduct::getChunkViewSource(size_t chunk, db::ViewSource& source) {
