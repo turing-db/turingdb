@@ -35,6 +35,10 @@
 using namespace db;
 using namespace turing::test;
 
+void KeptViewsTest::runExecutor(NLExecutor& executor) {
+    executor.run();
+}
+
 void KeptViewsTest::expectTheRowsOfOneStep(std::string_view query) {
     Rows expected;
     sortedRowsAt(query, ChunkConfig::CHUNK_SIZE, expected);
@@ -163,7 +167,7 @@ void KeptViewsTest::executeFunction(mlir::func::FuncOp function,
     RowSink sink;
     NLExecutor executor(&view, &program, &sink);
     executor.getContext().setDependentJoinSettings(keepingEveryChunk);
-    executor.run();
+    runExecutor(executor);
 
     sink.sortedRows(rows);
 

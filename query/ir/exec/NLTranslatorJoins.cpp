@@ -27,6 +27,7 @@ void NLTranslator::translateHashJoinBuffer(nl::HashJoinBuffer buffer, NLStmtCont
     // themselves are allocated by the collect, which knows their types.
     NLHashJoinState* state = _program->allocHashJoinState();
     _hashJoinStates[buffer.getState()] = state;
+    releaseAtLoopExit(state->values(), buffer->getBlock());
 
     // The reset empties the buffers and the index each time the block holding this
     // nl.hash_join_buffer runs: once at function scope for a top-level join.

@@ -169,6 +169,15 @@ void NLValueStore::clear() {
     }
 }
 
+void NLValueStore::release() {
+    clear();
+    _handles.release();
+    _strings.reset();
+    _embeddings.reset();
+    _paths.reset();
+    _lists.reset();
+}
+
 StringBuffer& NLValueStore::getStrings() {
     if (!_strings) {
         _strings = std::make_unique<StringBuffer>();

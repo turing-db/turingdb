@@ -15,6 +15,17 @@
 
 using namespace db;
 
+namespace {
+
+// Whether what the step of @param stepBlock owns ends with @param loop: the step block is inside
+// the loop. A subroutine defined inside the loop has every call inside it too, and one defined
+// outside it has its body outside it.
+bool endsWithLoop(mlir::Block* stepBlock, mlir::Operation* loop) {
+    return loop->isAncestor(stepBlock->getParentOp());
+}
+
+}
+
 namespace nl = mlir::nl;
 namespace storage = mlir::storage;
 
@@ -47,6 +58,8 @@ NLRecordTable* NLTranslator::recordTableFor(storage::RecordType recordType) {
 }
 
 void NLTranslator::setHandleDestination(NLValueStore& store, mlir::Block* block) {
+    releaseAtLoopExit(store, block);
+
     if (IRViewOwners::stepBlockOf(block) == _functionBody) {
         ownHandlesInRunTable(store);
     } else {
@@ -55,6 +68,41 @@ void NLTranslator::setHandleDestination(NLValueStore& store, mlir::Block* block)
         _viewOwners->getStepInterval(block, begin, end);
 
         store.setHandleInterval(begin, end);
+    }
+}
+
+void NLTranslator::releaseAtLoopExit(NLValueStore& store, mlir::Block* block) {
+    _releasedStores.emplace_back(IRViewOwners::stepBlockOf(block), &store);
+}
+
+NLStepBuffers* NLTranslator::allocStepBuffers(mlir::Operation* op) {
+    NLStepBuffers* const stepBuffers = _program->allocStepBuffers();
+    _releasedStepBuffers.emplace_back(IRViewOwners::stepBlockOf(op->getBlock()), stepBuffers);
+
+    return stepBuffers;
+}
+
+void NLTranslator::translateLoopRelease(nl::For forLoop, NLStmtContainer* body) {
+    if (IRViewOwners::stepBlockOf(forLoop->getBlock()) != _functionBody) {
+        return;
+    }
+
+    NLReleaseData* data = _program->allocFunctionData<NLReleaseData>();
+
+    for (const auto& [stepBlock, store] : _releasedStores) {
+        if (endsWithLoop(stepBlock, forLoop)) {
+            data->addStore(store);
+        }
+    }
+
+    for (const auto& [stepBlock, stepBuffers] : _releasedStepBuffers) {
+        if (endsWithLoop(stepBlock, forLoop)) {
+            data->addStepBuffers(stepBuffers);
+        }
+    }
+
+    if (!data->getStores().empty() || !data->getStepBuffers().empty()) {
+        body->emplaceStmt(&NLExecutor::runRelease, data);
     }
 }
 
@@ -176,7 +224,7 @@ void NLTranslator::translateRecordToMap(nl::RecordToMap toMap, NLStmtContainer* 
     NLRecordToMapData* data = _program->allocFunctionData<NLRecordToMapData>(records,
                                                                                result,
                                                                                NLExecutor::selectRecordToMap(namesRecordsInLists, isNullable),
-                                                                               _program->allocStepBuffers());
+                                                                               allocStepBuffers(toMap));
 
     // The record the handles name sits below any nullable and any list
     mlir::Type leaf = element;

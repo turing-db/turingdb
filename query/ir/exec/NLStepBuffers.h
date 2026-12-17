@@ -33,6 +33,9 @@ public:
 
     void clear();
 
+    // Empty the buffers as clear() does, then free the slots and values they hold
+    void release();
+
 private:
     std::unique_ptr<QueryListBuffer> _lists;
     std::unique_ptr<MapBuffer<>> _maps;

@@ -206,7 +206,7 @@ void NLTranslator::translateExpandPath(nl::ExpandPath expand, NLStmtContainer* b
                                                                            expand.getReversed(),
                                                                            hops,
                                                                            &_memory->pathTrie(),
-                                                                           &_program->allocStepBuffers()->listBuffer());
+                                                                           &allocStepBuffers(expand)->listBuffer());
     body->emplaceStmt(&NLExecutor::runExpandPath, data);
 }
 
@@ -253,7 +253,7 @@ void NLTranslator::translatePathElements(nl::PathElements elements, NLStmtContai
                                                                                NLExecutor::selectPathRead(paths),
                                                                                output,
                                                                                kind,
-                                                                               &_program->allocStepBuffers()->listBuffer());
+                                                                               &allocStepBuffers(elements)->listBuffer());
     body->emplaceStmt(&NLExecutor::runPathElements, data);
 }
 

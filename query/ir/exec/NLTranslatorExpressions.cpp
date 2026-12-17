@@ -623,7 +623,7 @@ void NLTranslator::translateToAny(nl::ToAny toAny, NLStmtContainer* body) {
     NLToAnyData* data = _program->allocFunctionData<NLToAnyData>(operand,
                                                                  result,
                                                                  selectListItemRead(operandValue.getType()),
-                                                                 _program->allocStepBuffers());
+                                                                 allocStepBuffers(toAny));
     body->emplaceStmt(&NLExecutor::runToAny, data);
 }
 

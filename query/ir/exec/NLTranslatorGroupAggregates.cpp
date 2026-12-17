@@ -125,6 +125,7 @@ void NLTranslator::translateGroupAggregateBuffer(nl::GroupAggregateBuffer buffer
     // update, which knows their types - the grouped sibling of translateSortBuffer.
     NLGroupAggregateState* state = _program->allocGroupAggregateState();
     _groupAggregateStates[buffer.getState()] = state;
+    releaseAtLoopExit(state->groupTable().keyValues(), buffer->getBlock());
 
     // The reset empties the group table and per-group state each time the block
     // holding this nl.group_aggregate_buffer runs: once at function scope for a
@@ -413,7 +414,7 @@ void NLTranslator::translateGroupAggregateLoop(const IteratorConfig& config,
     }
 
     NLGroupAggregateLoopData* loopData = _program->allocFunctionData<NLGroupAggregateLoopData>(state,
-                                                                                          _program->allocStepBuffers());
+                                                                                          allocStepBuffers(loopBody.getParentOp()));
     loopData->setLimit(limit);
 
     // Each loop variable is the emit output of one column: the first keyCount are the

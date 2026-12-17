@@ -333,6 +333,12 @@ void ListSlotStorage::clear() {
     }
 }
 
+void ListSlotStorage::release() {
+    clear();
+    _slots.release();
+    _cells.reset();
+}
+
 ListTransientSlot* ListSlotStorage::nextSlot() {
     _slots.reserveContiguous(1);
     ListTransientSlot* const slot = _slots.nextPtr();

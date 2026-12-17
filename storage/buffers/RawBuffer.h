@@ -53,6 +53,11 @@ public:
     }
     void clear();
 
+    // Free every chunk, kept or not
+    void release();
+
+    bool holdsChunks() const { return _first != BufferChunk<T>::empty(); }
+
 private:
     static constexpr size_t MAX_GROWN_CHUNK_BYTES = 1024 * 1024;
     static constexpr size_t MAX_GROWN_CAPACITY = std::max(N, (MAX_GROWN_CHUNK_BYTES - sizeof(BufferChunk<T>)) / sizeof(T));

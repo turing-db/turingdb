@@ -23,6 +23,7 @@ namespace nl = mlir::nl;
 void NLTranslator::translateOptionalBuffer(nl::OptionalBuffer buffer, NLStmtContainer* body) {
     NLOptionalState* state = _program->allocOptionalState();
     _optionalStates[buffer.getState()] = state;
+    releaseAtLoopExit(state->values(), buffer->getBlock());
 
     // This step's own chunks: the drain rebuilds the rows the pattern missed out of them,
     // and their row count is how many matched flags the reset clears.
@@ -266,7 +267,7 @@ void NLTranslator::translateRowListsCollect(nl::RowListsCollect collect, NLStmtC
                                                            rowColumn,
                                                            getColumn(value),
                                                            selectListItemRead(value.getType()),
-                                                           _program->allocStepBuffers());
+                                                           allocStepBuffers(collect));
     body->emplaceStmt(&NLExecutor::runRowListsCollect, data);
 }
 
@@ -280,7 +281,7 @@ void NLTranslator::translateRowListsResult(nl::RowListsResult result, NLStmtCont
     NLRowListsResultData* data =
         _program->allocFunctionData<NLRowListsResultData>(state,
                                                           static_cast<ColumnVector<ListView>*>(lists),
-                                                          _program->allocStepBuffers());
+                                                          allocStepBuffers(result));
     body->emplaceStmt(&NLExecutor::runRowListsResult, data);
 }
 

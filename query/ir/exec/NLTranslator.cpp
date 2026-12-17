@@ -796,6 +796,8 @@ void NLTranslator::translateFor(nl::For forLoop, NLStmtContainer* body) {
     } else {
         translateEdgeLoop(config, loopBody, limit, body);
     }
+
+    translateLoopRelease(forLoop, body);
 }
 
 template <typename LoopData>
@@ -1178,7 +1180,7 @@ void NLTranslator::translateBinaryOp(OpType op, NLStmtContainer* body) {
     const NLBinaryFn fn = NLExecutor::selectBinary<Op>(lhs, rhs, _memory, result);
     bindKernelResult(op.getResult(), result);
 
-    NLBinaryData* data = _program->allocFunctionData<NLBinaryData>(lhs, rhs, result, fn, _program->allocStepBuffers());
+    NLBinaryData* data = _program->allocFunctionData<NLBinaryData>(lhs, rhs, result, fn, allocStepBuffers(op));
     body->emplaceStmt(&NLExecutor::runBinary, data);
 }
 
@@ -1221,7 +1223,7 @@ void NLTranslator::translateCase(CaseOp caseOp, NLHandlerFunction run, NLStmtCon
                                                                result,
                                                                selectCaseResetForChunkType(resultChunkType),
                                                                selectCaseFinishForChunkType(resultChunkType),
-                                                               _program->allocStepBuffers());
+                                                               allocStepBuffers(caseOp));
 
     for (size_t branchIndex = 0; branchIndex < conditions.size(); branchIndex++) {
         const mlir::Value condition = conditions[branchIndex];

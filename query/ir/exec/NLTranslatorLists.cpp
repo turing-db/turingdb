@@ -54,7 +54,7 @@ void NLTranslator::translateMakeList(nl::MakeList makeList, NLStmtContainer* bod
     Column* const result = allocColumnForChunkType(resultValue.getType());
     _valueSlots[resultValue] = result;
 
-    NLMakeListData* data = _program->allocFunctionData<NLMakeListData>(result, _program->allocStepBuffers());
+    NLMakeListData* data = _program->allocFunctionData<NLMakeListData>(result, allocStepBuffers(makeList));
 
     for (const mlir::Value elementChunk : makeList.getElements()) {
         data->addElement(NLMakeListData::Element {
@@ -102,7 +102,7 @@ void NLTranslator::translateMakeMap(nl::MakeMap makeMap, NLStmtContainer* body) 
     Column* const result = allocColumnForChunkType(resultValue.getType());
     _valueSlots[resultValue] = result;
 
-    NLMakeMapData* data = _program->allocFunctionData<NLMakeMapData>(result, _program->allocStepBuffers());
+    NLMakeMapData* data = _program->allocFunctionData<NLMakeMapData>(result, allocStepBuffers(makeMap));
 
     const mlir::ArrayAttr keys = makeMap.getKeys();
     for (const auto& [key, valueChunk] : llvm::zip_equal(keys, makeMap.getValues())) {
@@ -125,7 +125,7 @@ void NLTranslator::translateMergeMaps(nl::MergeMaps merge, NLStmtContainer* body
     Column* const result = allocColumnForChunkType(resultType);
     _valueSlots[resultValue] = result;
 
-    NLMergeMapsData* data = _program->allocFunctionData<NLMergeMapsData>(result, _program->allocStepBuffers());
+    NLMergeMapsData* data = _program->allocFunctionData<NLMergeMapsData>(result, allocStepBuffers(merge));
 
     for (const mlir::Value mapChunk : merge.getMaps()) {
         const Column* const map = getColumn(mapChunk);
@@ -205,7 +205,7 @@ void NLTranslator::translateSortMulti(nl::SortMulti sortMulti, NLStmtContainer* 
                                                                          fieldsRead,
                                                                          rangeBound(sortMulti.getLimit()),
                                                                          rangeBound(sortMulti.getSkip()),
-                                                                         _program->allocStepBuffers(),
+                                                                         allocStepBuffers(sortMulti),
                                                                          result);
 
     body->emplaceStmt(&NLExecutor::runSortMulti, data);
@@ -297,7 +297,7 @@ void NLTranslator::translateInTable(nl::InTable inTable, NLStmtContainer* body) 
                                                                       result,
                                                                       probe,
                                                                       scan,
-                                                                      _program->allocStepBuffers());
+                                                                      allocStepBuffers(inTable));
     body->emplaceStmt(&NLExecutor::runInTable, data);
 }
 
@@ -308,7 +308,7 @@ void NLTranslator::translateRange(nl::Range range, NLStmtContainer* body) {
     _valueSlots[resultValue] = result;
 
     NLRangeData* data = _program->allocFunctionData<NLRangeData>(result,
-                                                                 _program->allocStepBuffers(),
+                                                                 allocStepBuffers(range),
                                                                  rangeBound(range.getStart()),
                                                                  rangeBound(range.getEnd()),
                                                                  rangeBound(range.getStep()));
