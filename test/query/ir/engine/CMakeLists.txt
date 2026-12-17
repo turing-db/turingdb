@@ -124,3 +124,5 @@ add_turing_test(test_query_ir_widened_fold_side_ops WidenedFoldSideOpsTest.cpp)
 target_sources(test_query_ir_widened_fold_side_ops PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
 target_include_directories(test_query_ir_widened_fold_side_ops PRIVATE ${IR_TEST_DIR})
 add_ir_tests(test_query_ir_list_handle_ops_run ListHandleOpsRunTest.cpp)
+
+add_ir_tests(test_query_ir_element_cursor ElementCursorTest.cpp)
