@@ -978,8 +978,14 @@ void NLCollectedGroups::sort(size_t groupCount, size_t valueCount) {
     // A group's start is its cursor while its positions are placed, so it ends at the next
     // group's start; shifting the starts right puts them back
     _positions.resize(_valueGroups.size());
-    for (size_t position = 0; position < _valueGroups.size(); position++) {
-        _positions[_groupStarts[_valueGroups[position]]++] = position;
+    if (_takesRowTags) {
+        for (size_t entry = 0; entry < _valueGroups.size(); entry++) {
+            _positions[_groupStarts[_valueGroups[entry]]++] = _orderedPositions[entry];
+        }
+    } else {
+        for (size_t position = 0; position < _valueGroups.size(); position++) {
+            _positions[_groupStarts[_valueGroups[position]]++] = position;
+        }
     }
 
     std::shift_right(_groupStarts.begin(), _groupStarts.end(), 1);
@@ -1000,6 +1006,77 @@ void NLCollectedGroups::clear() {
     _positions.clear();
     _valueCount = 0;
     _sorted = false;
+}
+
+void NLCollectedGroups::clearRowTags() {
+    _stepTags.clear();
+    _orderedPositions.clear();
+    _stepStart = 0;
+}
+
+void NLCollectedGroups::setTakesRowTags(bool takesRowTags) {
+    _takesRowTags = takesRowTags;
+    if (takesRowTags) {
+        _keyless = false;
+    }
+}
+
+void NLCollectedGroups::addTaggedRows(std::span<const size_t> rowGroups, size_t first, size_t count) {
+    const size_t entry = _valueGroups.size();
+
+    _valueGroups.insert(_valueGroups.end(), rowGroups.begin() + first, rowGroups.begin() + first + count);
+    _stepTags.insert(_stepTags.end(), _rowTags + first, _rowTags + first + count);
+
+    _orderedPositions.resize(entry + count);
+    std::iota(_orderedPositions.begin() + entry, _orderedPositions.end(), entry);
+
+    _sorted = false;
+}
+
+// A stable counting sort of the step's entries by their tags, which run over the positions of
+// the step's input rows
+void NLCollectedGroups::restoreStepOrder() {
+    const size_t stepEnd = _valueGroups.size();
+    const bool inTagOrder = std::ranges::is_sorted(_stepTags);
+
+    if (!inTagOrder) {
+        const uint64_t lastTag = *std::ranges::max_element(_stepTags);
+        _tagStarts.assign(lastTag + 2, 0);
+        for (const uint64_t tag : _stepTags) {
+            _tagStarts[tag + 1]++;
+        }
+
+        std::inclusive_scan(_tagStarts.begin(), _tagStarts.end(), _tagStarts.begin());
+
+        const size_t stepCount = stepEnd - _stepStart;
+        _reorderedGroups.resize(stepCount);
+        _reorderedPositions.resize(stepCount);
+
+        for (size_t index = 0; index < stepCount; index++) {
+            const size_t ordered = _tagStarts[_stepTags[index]]++;
+            _reorderedGroups[ordered] = _valueGroups[_stepStart + index];
+            _reorderedPositions[ordered] = _orderedPositions[_stepStart + index];
+        }
+
+        std::ranges::copy(_reorderedGroups, _valueGroups.begin() + _stepStart);
+        std::ranges::copy(_reorderedPositions, _orderedPositions.begin() + _stepStart);
+        _sorted = false;
+    }
+
+    _stepTags.clear();
+    _stepStart = stepEnd;
+}
+
+void NLCollectState::clearRowTags() {
+    for (ValueColumn& valueColumn : _valueColumns) {
+        valueColumn._groups.clearRowTags();
+    }
+}
+
+void NLCollectState::restoreStepOrder() {
+    for (ValueColumn& valueColumn : _valueColumns) {
+        valueColumn._groups.restoreStepOrder();
+    }
 }
 
 NLCollectState::ValueColumn& NLCollectState::unwoundColumn() {

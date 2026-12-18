@@ -271,6 +271,7 @@ constexpr std::string_view OWN_WHAT_THEY_HOLD[] = {
     "nl.reduce",
     "nl.reduce_yield",
     "nl.replace",
+    "nl.restore_step_order",
     "nl.reverse",
     "nl.round",
     "nl.row_buffer",

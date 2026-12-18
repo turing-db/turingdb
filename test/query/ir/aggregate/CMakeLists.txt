@@ -252,3 +252,6 @@ target_sources(test_query_ir_collect_value_kept_views PRIVATE ${IR_TEST_DIR}/Kep
 # A min, a max or a first keeps a stored value as it is and copies a built one.
 add_turing_test(test_query_ir_kept_value_views KeptValueViewsTest.cpp)
 target_sources(test_query_ir_kept_value_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
+
+# A collect fed a step's rows out of the order of their row tags lists them in tag order once the step ends.
+add_turing_test(test_query_ir_collect_tag_merge CollectTagMergeTest.cpp)

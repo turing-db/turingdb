@@ -15,6 +15,10 @@ set(LLVM_TARGET_DEFINITIONS NLTypes.td)
 mlir_tablegen(NLTypes.h.inc      -gen-typedef-decls     -dialect nl --typedefs-dialect nl EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR} ${IR_COMMON_SOURCE_DIR})
 mlir_tablegen(NLTypes.cpp.inc    -gen-typedef-defs      -dialect nl --typedefs-dialect nl EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS} ${STORAGE_DIALECT_SOURCE_DIR} ${IR_COMMON_SOURCE_DIR})
 
+set(LLVM_TARGET_DEFINITIONS NLInterfaces.td)
+mlir_tablegen(NLInterfaces.h.inc   -gen-op-interface-decls  EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS})
+mlir_tablegen(NLInterfaces.cpp.inc -gen-op-interface-defs   EXTRA_INCLUDES ${MLIR_INCLUDE_DIRS})
+
 # Creates CMAKE target with all included .inc files, the lib depends on this
 add_public_tablegen_target(NLDialectIncGen)
 

@@ -593,6 +593,12 @@ public:
 
     void setKeyless(bool keyless) { _keyless = keyless; }
 
+    // Take the row tag of each value beside it, from the tags bindRowTags names for the update
+    // folding into the buffer, and list each step's values in the order of their tags once
+    // restoreStepOrder ends the step. A collect with no grouping key records its one group.
+    void setTakesRowTags(bool takesRowTags);
+    void bindRowTags(const uint64_t* rowTags) { _rowTags = rowTags; }
+
     // The value appended to the buffer next belongs to @param group
     void addValue(size_t group) {
         if (!_keyless) {
@@ -602,6 +608,31 @@ public:
     }
 
     void addValues(std::span<const size_t> groups);
+
+    // The values appended next are those of @param count rows from @param first, of the groups
+    // @param rowGroups names, each taking its row's tag where the buffer takes ROW_TAGS
+    template <bool ROW_TAGS>
+    void addRows(std::span<const size_t> rowGroups, size_t first, size_t count) {
+        if constexpr (ROW_TAGS) {
+            addTaggedRows(rowGroups, first, count);
+        } else {
+            addValues(rowGroups.subspan(first, count));
+        }
+    }
+
+    template <bool ROW_TAGS>
+    void addRow(std::span<const size_t> rowGroups, size_t row) {
+        if constexpr (ROW_TAGS) {
+            addTaggedRows(rowGroups, row, 1);
+        } else {
+            addValue(rowGroups[row]);
+        }
+    }
+
+    // Order the values the step appended by their row tags, the values of one tag in the order
+    // they came, and start the next step
+    void restoreStepOrder();
+    void clearRowTags();
 
     // Sort the @param valueCount values the buffer holds into their @param groupCount groups,
     // unless no value and no group was added since the last sort
@@ -629,6 +660,17 @@ private:
     size_t _valueCount {0};
     bool _keyless {false};
     bool _sorted {false};
+
+    const uint64_t* _rowTags {nullptr};
+    std::vector<uint64_t> _stepTags;
+    std::vector<size_t> _orderedPositions;
+    std::vector<size_t> _tagStarts;
+    std::vector<size_t> _reorderedGroups;
+    std::vector<size_t> _reorderedPositions;
+    size_t _stepStart {0};
+    bool _takesRowTags {false};
+
+    void addTaggedRows(std::span<const size_t> rowGroups, size_t first, size_t count);
 };
 
 // Append this step's present values to a collect accumulator's flat value buffer,
@@ -716,6 +758,11 @@ public:
     // with its single group, which the group table holds before any row arrives.
     void reset();
 
+    // For a buffer fed by row tag: order each value column's values of the step by their row
+    // tags, and empty the tags with the buffer
+    void restoreStepOrder();
+    void clearRowTags();
+
 private:
     NLGroupTable _groupTable;
 
@@ -757,9 +804,14 @@ public:
     const std::vector<const Column*>& getInputs() const { return _inputs; }
     void addInput(const Column* input) { _inputs.push_back(input); }
 
+    // The row tag of each row, for an update of a buffer taking the tags
+    const ColumnVector<uint64_t>* getRowTags() const { return _rowTags; }
+    void setRowTags(const ColumnVector<uint64_t>* rowTags) { _rowTags = rowTags; }
+
 private:
     NLCollectState* _state {nullptr};
     std::vector<const Column*> _inputs;
+    const ColumnVector<uint64_t>* _rowTags {nullptr};
 };
 
 // nl.for over nl.unwind_collect data: the per-element drain of a collect. The state (fully

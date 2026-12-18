@@ -343,6 +343,14 @@ private:
     // table and per-group lists
     llvm::DenseMap<mlir::Value, NLCollectState*> _collectStates;
 
+    // The handle of a sink taking row tags -> the statement ending a step of it, registered by
+    // the sink's buffer
+    struct StepOrderRestore {
+        NLHandlerFunction _restore {nullptr};
+        NLFunctionData* _data {nullptr};
+    };
+    llvm::DenseMap<mlir::Value, StepOrderRestore> _stepOrderRestores;
+
     llvm::DenseMap<mlir::Value, NLNodeSetState*> _nodeSetStates;
     llvm::DenseMap<mlir::Value, NLMembershipTable*> _membershipTables;
     llvm::DenseMap<mlir::Value, NLLazyState*> _lazyStates;
@@ -863,6 +871,9 @@ private:
     // flat value buffer with its fold handler, and record the per-step append
     // statement.
     void translateCollectUpdate(mlir::nl::CollectUpdate update, NLStmtContainer* body);
+
+    // The end of a step of a sink taking row tags runs the restore its buffer registered
+    void translateRestoreStepOrder(mlir::nl::RestoreStepOrder restore, NLStmtContainer* body);
 
     // The runtime accumulator a collect handle names. Throws if the handle was not
     // produced by an nl.collect_buffer translated earlier.
