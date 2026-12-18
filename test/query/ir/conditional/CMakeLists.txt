@@ -81,3 +81,6 @@ add_turing_test(test_query_ir_conditional_per_row_later_subquery_condition Condi
 
 # A subquery in a branch of a WHEN that keeps its rows takes its rows from the branch row tag.
 add_turing_test(test_query_ir_conditional_branch_row_tag ConditionalBranchRowTagTest.cpp)
+
+# The branches of a WHEN feed the sinks after it, which see the rows in the order the WHEN's row buffer drained them.
+add_turing_test(test_query_ir_branches_feed_the_sink BranchesFeedTheSinkTest.cpp)

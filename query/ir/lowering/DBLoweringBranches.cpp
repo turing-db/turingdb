@@ -17,6 +17,9 @@
 #include "DBLoweringChunkTypes.h"
 #include "DBLoweringRowFlow.h"
 #include "DBRegionColumns.h"
+#include "DBColumnElement.h"
+#include "DBPassUtils.h"
+#include "NLAggregateOrder.h"
 
 #include "IRConstantColumn.h"
 
@@ -34,6 +37,37 @@ namespace nl = mlir::nl;
 namespace storage = mlir::storage;
 
 namespace {
+
+// The grouped kind folding what the one-row aggregate @param kind folds
+storage::GroupAggregateKind groupAggregateKindOf(storage::AggregateKind kind, bool distinct) {
+    switch (kind) {
+        case storage::AggregateKind::Sum:
+            return distinct ? storage::GroupAggregateKind::SumDistinct : storage::GroupAggregateKind::Sum;
+        break;
+
+        case storage::AggregateKind::Min:
+            return storage::GroupAggregateKind::Min;
+        break;
+
+        case storage::AggregateKind::Max:
+            return storage::GroupAggregateKind::Max;
+        break;
+
+        case storage::AggregateKind::Avg:
+            return distinct ? storage::GroupAggregateKind::AvgDistinct : storage::GroupAggregateKind::Avg;
+        break;
+
+        case storage::AggregateKind::StDev:
+            return distinct ? storage::GroupAggregateKind::StDevDistinct : storage::GroupAggregateKind::StDev;
+        break;
+
+        case storage::AggregateKind::StDevP:
+            return distinct ? storage::GroupAggregateKind::StDevPDistinct : storage::GroupAggregateKind::StDevP;
+        break;
+    }
+
+    return storage::GroupAggregateKind::First;
+}
 
 // The name a result column's value type goes out under. A rejection is read by whoever
 // wrote the query, so it names the type the value has rather than the chunk spelling it
@@ -156,15 +190,15 @@ void DBLowering::lowerUnionResults(mlir::db::Union unionOp) {
     mlir::Block* const root = _rootBlock;
 
     _builder.setInsertionPointToStart(root);
-    const mlir::Value state = _builder.create<nl::RowBuffer>(loc).getState();
 
-    llvm::SmallVector<nl::RowCollect, 4> collects;
+    BranchFeed feed;
+    feed._rowBuffer = _builder.create<nl::RowBuffer>(loc).getState();
 
     for (mlir::Region& branch : unionOp.getBranches()) {
-        lowerCollectedBranch(branch, root, mlir::Value(), state, collects);
+        lowerCollectedBranch(branch, root, mlir::Value(), feed);
     }
 
-    drainCollectedBranches(collects, state, root, unionOp.getOperation());
+    drainCollectedBranches(feed._collects, feed._rowBuffer, root, unionOp.getOperation());
 }
 
 void DBLowering::lowerRowAlignedConditional(mlir::db::Conditional conditional) {
@@ -329,15 +363,22 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
         reachingCardinality = reaching.front();
     }
 
+    RowStream stream;
+    const bool streams = returning && matchBranchStream(conditional.getOperation(), conditional.tagsRows(), stream);
+
     // A WHEN carrying its scope runs over the step binding the rows it reads, as the body of
     // a CALL carrying its scope does, so its loops and its buffer start again for each step
     mlir::Block* const root = carriesScope ? deepestOwnerBlock(outerChunks, previousRoot) : previousRoot;
     _rootBlock = root;
 
-    mlir::Value state;
-    if (returning) {
+    BranchFeed feed;
+    if (streams) {
+        openRowStream(stream);
         _builder.setInsertionPointToStart(root);
-        state = _builder.create<nl::RowBuffer>(loc).getState();
+        feed._tail = _builder.create<nl::Subroutine>(loc, llvm::ArrayRef<mlir::Type>());
+    } else if (returning) {
+        _builder.setInsertionPointToStart(root);
+        feed._rowBuffer = _builder.create<nl::RowBuffer>(loc).getState();
     }
 
     // The tag is cut with the rows at every condition, so each branch is handed the
@@ -353,7 +394,6 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
     const size_t conditionCount = regions.size() / 2;
     const bool hasDefault = regions.size() % 2 == 1;
 
-    llvm::SmallVector<nl::RowCollect, 4> collects;
     llvm::SmallVector<mlir::Value, 4> regionColumns;
 
     for (size_t conditionIndex = 0; conditionIndex < conditionCount; conditionIndex++) {
@@ -368,7 +408,7 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
 
         llvm::SmallVector<mlir::Value, 8> taken;
         filterCaseRows(condition, reaching, taken);
-        lowerConditionalBranch(regions[2 * conditionIndex + 1], carriesScope, readColumns, taken, state, collects);
+        lowerConditionalBranch(regions[2 * conditionIndex + 1], carriesScope, readColumns, taken, feed);
 
         const bool rowsFallThrough = hasDefault || conditionIndex + 1 < conditionCount;
         if (!rowsFallThrough) {
@@ -389,7 +429,7 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
         llvm::SmallVector<mlir::Value, 8> taken {reachingCardinality};
         taken.append(reaching.begin(), reaching.end());
 
-        lowerConditionalBranch(regions.back(), carriesScope, readColumns, taken, state, collects);
+        lowerConditionalBranch(regions.back(), carriesScope, readColumns, taken, feed);
     }
 
     if (!carriesScope) {
@@ -409,8 +449,156 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
         return;
     }
 
-    drainCollectedBranches(collects, state, root, conditional.getOperation());
+    if (!streams) {
+        drainCollectedBranches(feed._collects, feed._rowBuffer, root, conditional.getOperation());
+        _rootBlock = previousRoot;
+        return;
+    }
+
+    RowStream* const outerStream = _rowStream;
+    _rowStream = &stream;
+    lowerBranchTail(conditional.getOperation(), feed, conditional.tagsRows());
+    _rowStream = outerStream;
+
+    setInsertionInto(root);
+    for (const StreamSink& sink : stream._sinks) {
+        nl::RowTagStateOpInterface taggedState = sink._state ? sink._state.getDefiningOp<nl::RowTagStateOpInterface>() : nl::RowTagStateOpInterface();
+        if (taggedState && taggedState.takesRowTags()) {
+            _builder.create<nl::RestoreStepOrder>(loc, sink._state);
+        }
+    }
+
+    closeRowStream(stream);
     _rootBlock = previousRoot;
+}
+
+bool DBLowering::matchBranchStream(mlir::Operation* start, bool restoresTagOrder, RowStream& stream) {
+    stream._restoresTagOrder = restoresTagOrder;
+    matchRowStream(start, stream);
+
+    // A tail restoring the order of the tags can be cut at any sink it matched, where every
+    // column it streams can cross into its row buffer
+    const auto holdsForItsStep = [](mlir::Operation* operation) {
+        return llvm::any_of(operation->getResults(), mlir::db::isStepScopedColumn);
+    };
+    const bool cutsAStepScopedColumn = restoresTagOrder && (holdsForItsStep(start) || llvm::any_of(stream._streamed, holdsForItsStep));
+
+    return !stream._streamed.empty() && !stream._runsTheChainAlone && !cutsAStepScopedColumn;
+}
+
+void DBLowering::lowerBranchTail(mlir::Operation* start, BranchFeed& feed, bool tagsRows) {
+    if (feed._calls.empty()) {
+        throw IRException("The branches of a union or a WHEN hand their rows to its tail");
+    }
+
+    const size_t tagCount = tagsRows ? 1 : 0;
+
+    llvm::SmallVector<mlir::MutableOperandRange, 4> calledColumns;
+    for (nl::Call call : feed._calls) {
+        mlir::MutableOperandRange arguments = call.getArgumentsMutable();
+        calledColumns.push_back(arguments.slice(static_cast<unsigned>(tagCount), static_cast<unsigned>(arguments.size() - tagCount)));
+    }
+
+    reconcileBranchResultTypes(calledColumns, mlir::ArrayAttr());
+
+    // Each branch calls the tail where it binds its rows, which may be nested in an op lowered
+    // ahead of the point the tail was made at
+    nl::Subroutine tail = feed._tail;
+    mlir::Block* const tailBlock = tail->getBlock();
+    mlir::Operation* firstHolder = nullptr;
+    for (nl::Call call : feed._calls) {
+        mlir::Operation* const holder = tailBlock->findAncestorOpInBlock(*call.getOperation());
+        if (!firstHolder || holder->isBeforeInBlock(firstHolder)) {
+            firstHolder = holder;
+        }
+    }
+    tail->moveBefore(firstHolder);
+
+    for (const mlir::Value chunk : feed._calls.front().getArguments()) {
+        tail.addArgument(chunk.getType());
+    }
+
+    mlir::Block* const body = tail.getBody();
+    _rowStream->_rowTag = tagCount > 0 ? mlir::Value(body->getArgument(0)) : mlir::Value();
+
+    for (const auto [index, result] : llvm::enumerate(start->getResults())) {
+        _valueMap[result] = body->getArgument(static_cast<unsigned>(tagCount + index));
+    }
+
+    mlir::Block* const previousRoot = _rootBlock;
+    mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
+    const mlir::Value previousInnermostCardinality = _innermostCardinality;
+    mlir::Block* const previousConstantComputationBlock = _constantComputationBlock;
+    _rootBlock = body;
+    _innermostLoopBody = body;
+    _innermostCardinality = body->getArgument(0);
+    _constantComputationBlock = body;
+
+    setInsertionInto(body);
+    lowerStreamFrom(start->getNextNode());
+
+    _rootBlock = previousRoot;
+    _innermostLoopBody = previousInnermostLoopBody;
+    _innermostCardinality = previousInnermostCardinality;
+    _constantComputationBlock = previousConstantComputationBlock;
+}
+
+bool DBLowering::takesRowsByTag(mlir::Operation* sink) const {
+    llvm::SmallVector<SinkFold, 4> folds;
+    if (!collectSinkFolds(sink, folds)) {
+        return false;
+    }
+
+    return llvm::all_of(folds, [this](const SinkFold& fold) {
+        const nl::ChunkType chunkType = mlir::dyn_cast<nl::ChunkType>(carriedValue(fold._input).getType());
+        if (!chunkType) {
+            return false;
+        }
+
+        const mlir::Type element = chunkType.getElementType();
+        const storage::NullableType nullable = mlir::dyn_cast<storage::NullableType>(element);
+
+        return nl::foldsInAnyOrder(fold._kind, nullable ? nullable.getValueType() : element);
+    });
+}
+
+bool DBLowering::mayTakeRowsByTag(mlir::Operation* sink) {
+    llvm::SmallVector<SinkFold, 4> folds;
+    if (!collectSinkFolds(sink, folds)) {
+        return false;
+    }
+
+    return llvm::all_of(folds, [](const SinkFold& fold) {
+        const mlir::Type declared = declaredColumnElement(fold._input);
+        return mlir::isa<mlir::NoneType>(declared) || nl::foldsInAnyOrder(fold._kind, declared);
+    });
+}
+
+bool DBLowering::collectSinkFolds(mlir::Operation* sink, llvm::SmallVectorImpl<SinkFold>& folds) {
+    const auto addFolds = [&folds](llvm::ArrayRef<int64_t> kinds, mlir::OperandRange columns) {
+        for (const auto [kind, input] : llvm::zip_equal(kinds, columns.take_back(kinds.size()))) {
+            folds.push_back(SinkFold {static_cast<storage::GroupAggregateKind>(kind), input});
+        }
+    };
+
+    storage::AggregateKind kind {};
+    bool distinct = false;
+
+    if (mlir::isa<mlir::db::Count>(sink)) {
+        return true;
+    } else if (mlir::db::Collect collect = mlir::dyn_cast<mlir::db::Collect>(sink)) {
+        const bool dedupes = !collect.getDistinctValues().value_or(llvm::ArrayRef<int64_t> {}).empty();
+        addFolds(collect.getKinds().value_or(llvm::ArrayRef<int64_t> {}), collect.getColumns());
+        return !dedupes;
+    } else if (mlir::db::GroupAggregate group = mlir::dyn_cast<mlir::db::GroupAggregate>(sink)) {
+        addFolds(group.getKinds(), group.getColumns());
+        return true;
+    } else if (matchOneRowAggregate(sink, kind, distinct)) {
+        folds.push_back(SinkFold {groupAggregateKindOf(kind, distinct), sink->getOperand(0)});
+        return true;
+    }
+
+    return false;
 }
 
 void DBLowering::collectRegionColumns(mlir::Region& region,
@@ -430,8 +618,7 @@ void DBLowering::lowerConditionalBranch(mlir::Region& branch,
                                         bool carriesScope,
                                         llvm::ArrayRef<mlir::Value> readColumns,
                                         llvm::ArrayRef<mlir::Value> taken,
-                                        mlir::Value state,
-                                        llvm::SmallVectorImpl<nl::RowCollect>& collects) {
+                                        BranchFeed& feed) {
     const mlir::Location loc = _builder.getUnknownLoc();
     mlir::Block* const root = _rootBlock;
 
@@ -473,7 +660,7 @@ void DBLowering::lowerConditionalBranch(mlir::Region& branch,
     _constantComputationBlock = branchRoot;
 
     const mlir::Value rows = carriesScope ? mlir::Value(branchRoot->getArgument(0)) : mlir::Value();
-    lowerCollectedBranch(branch, branchRoot, rows, state, collects);
+    lowerCollectedBranch(branch, branchRoot, rows, feed);
 
     _rootBlock = root;
     _constantComputationBlock = root;
@@ -482,9 +669,9 @@ void DBLowering::lowerConditionalBranch(mlir::Region& branch,
 void DBLowering::lowerCollectedBranch(mlir::Region& branch,
                                       mlir::Block* root,
                                       mlir::Value rows,
-                                      mlir::Value state,
-                                      llvm::SmallVectorImpl<nl::RowCollect>& collects) {
+                                      BranchFeed& feed) {
     const mlir::Location loc = _builder.getUnknownLoc();
+    const bool handsOn = feed._rowBuffer || feed._tail;
 
     _innermostLoopBody = nullptr;
     _innermostCardinality = rows;
@@ -496,7 +683,7 @@ void DBLowering::lowerCollectedBranch(mlir::Region& branch,
     mlir::db::Conditional conditional = mlir::dyn_cast<mlir::db::Conditional>(branch.getParentOp());
     const bool carriesScope = conditional && conditional.getCarriesScope();
 
-    const auto lowerBranchOperation = [this, &branchYield, &conditional, &collects, carriesScope, state, root, loc](mlir::Operation& operation) {
+    const auto lowerBranchOperation = [this, &branchYield, &conditional, &feed, carriesScope, handsOn, root, loc](mlir::Operation& operation) {
         llvm::SmallVector<std::pair<mlir::Value, mlir::Value>, 4> replacedMappings;
         if (!carriesScope) {
             convertUnionResultChunks(operation, branchYield.getColumns(), replacedMappings);
@@ -504,7 +691,7 @@ void DBLowering::lowerCollectedBranch(mlir::Region& branch,
 
         if (&operation != branchYield.getOperation()) {
             lowerOperation(operation);
-        } else if (state) {
+        } else if (handsOn) {
             llvm::SmallVector<mlir::Value, 4> chunks;
             for (const mlir::Value column : branchYield.getColumns()) {
                 chunks.push_back(movedValue(column));
@@ -516,11 +703,15 @@ void DBLowering::lowerCollectedBranch(mlir::Region& branch,
             // root, which the collect must still run once per step of
             setInsertionInto(deepestOwnerBlock(chunks, root));
 
-            const bool yieldsRowTag = conditional && conditional.tagsRows();
-            const mlir::Value tag = yieldsRowTag ? chunks.front() : mlir::Value();
-            const llvm::ArrayRef<mlir::Value> columns = llvm::ArrayRef<mlir::Value>(chunks).drop_front(yieldsRowTag ? 1 : 0);
+            if (feed._tail) {
+                feed._calls.push_back(_builder.create<nl::Call>(loc, feed._tail.getHandle(), chunks));
+            } else {
+                const bool yieldsRowTag = conditional && conditional.tagsRows();
+                const mlir::Value tag = yieldsRowTag ? chunks.front() : mlir::Value();
+                const llvm::ArrayRef<mlir::Value> columns = llvm::ArrayRef<mlir::Value>(chunks).drop_front(yieldsRowTag ? 1 : 0);
 
-            collects.push_back(_builder.create<nl::RowCollect>(loc, state, tag, columns));
+                feed._collects.push_back(_builder.create<nl::RowCollect>(loc, feed._rowBuffer, tag, columns));
+            }
         }
 
         for (const auto& [column, chunk] : replacedMappings) {
@@ -528,7 +719,7 @@ void DBLowering::lowerCollectedBranch(mlir::Region& branch,
         }
     };
 
-    const BlockLowering branchLowering {&branch.front(), lowerBranchOperation, static_cast<bool>(state)};
+    const BlockLowering branchLowering {&branch.front(), lowerBranchOperation, handsOn};
     const BlockLowering* const previousBlockLowering = _blockLowering;
     _blockLowering = &branchLowering;
 

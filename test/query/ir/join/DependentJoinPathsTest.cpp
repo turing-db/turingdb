@@ -94,6 +94,9 @@ func.func @main() {
 
 constexpr std::string_view OUTPUT = R"mlir(db.output(%s1, %minute) names ["s", "minute"] : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)mlir";
 
+constexpr std::string_view COLLECTED_OUTPUT = R"mlir(%gs, %minutes = db.collect(%s1, %minute) keys 1 : (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.list<!storage.nullable<i64>>>)
+  db.output(%gs, %minutes) names ["s", "minutes"] : !db.column<!storage.node_id>, !db.column<!storage.list<!storage.nullable<i64>>>)mlir";
+
 constexpr std::string_view LIMITED_OUTPUT = R"mlir(%ls, %lm = db.limit(%s1, %minute) count 150 : (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)
   db.output(%ls, %lm) names ["s", "minute"] : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)mlir";
 
@@ -456,6 +459,17 @@ TEST_F(DependentJoinPathsTest, returnsTheRowsOfTheChainInItsOrder) {
     std::string join;
     departures(DEPARTURES_CHAIN, OUTPUT, chain);
     departures(DEPARTURES_JOIN, OUTPUT, join);
+
+    expectRowsOfTheChain(chain, join);
+}
+
+// A collect in the tail makes the stations' groups, and lists each station's minutes, in the
+// order of the chain on both paths
+TEST_F(DependentJoinPathsTest, collectsTheRowsOfTheChainInItsOrder) {
+    std::string chain;
+    std::string join;
+    departures(DEPARTURES_CHAIN, COLLECTED_OUTPUT, chain);
+    departures(DEPARTURES_JOIN, COLLECTED_OUTPUT, join);
 
     expectRowsOfTheChain(chain, join);
 }
