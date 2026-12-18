@@ -192,7 +192,7 @@ void PathExplorator::WalkMemo::clear() {
 
 void PathExplorator::WalkMemo::grow() {
     const size_t slotCount = _slots.empty() ? initialMemoSlots : _slots.size() * 2;
-    std::vector<Slot> slots(slotCount);
+    ChunkVector<Slot> slots(slotCount);
     _slots.swap(slots);
 
     const size_t carried = _used;

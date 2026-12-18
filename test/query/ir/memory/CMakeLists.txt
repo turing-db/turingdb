@@ -68,3 +68,5 @@ target_sources(test_query_ir_record_table_kept_views PRIVATE ${IR_TEST_DIR}/Kept
 add_turing_test(test_query_ir_path_row_views PathRowViewsTest.cpp)
 target_sources(test_query_ir_path_row_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
 add_ir_tests(test_query_ir_executor_arrays_cache ExecutorArraysCacheTest.cpp)
+add_ir_tests(test_query_ir_path_arrays_cache PathArraysCacheTest.cpp)
+target_sources(test_query_ir_path_arrays_cache PRIVATE ${CMAKE_SOURCE_DIR}/test/testutils/AllocationCounter.cpp)
