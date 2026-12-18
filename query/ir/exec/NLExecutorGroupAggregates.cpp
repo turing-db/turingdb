@@ -200,9 +200,9 @@ void groupFoldTaggedSum(NLGroupStatePlaces places,
 
 // Fold a chunk's present values into per-group min (IsMax false) or max (IsMax true) states:
 // the first seeds its group and a more extreme one replaces it. A group with none stays null.
-// A string, list, map or cell is kept as the view the chunk holds, and the extreme a group
-// ends the chunk with is copied into the store once.
-template <typename Primitive, bool IsMax, typename InputColumn = ColumnOptVector<Primitive>>
+// A string, list, map or cell is kept as the view the chunk holds, and unless what it views
+// outlives the groups, the extreme a group ends the chunk with is copied into the store once.
+template <typename Primitive, bool IsMax, bool OWNS, typename InputColumn = ColumnOptVector<Primitive>>
 void groupFoldMinMax(NLGroupStatePlaces places,
                      const Column* input,
                      const std::vector<size_t>& groups,
@@ -215,7 +215,9 @@ void groupFoldMinMax(NLGroupStatePlaces places,
     const auto keepExtreme = [&](size_t row, const Primitive& value) {
         NLKeptValue<Primitive>& current = places.getState<NLKeptValue<Primitive>>(groups[row]);
         if (!current.isKept() || replacesExtremum<Primitive, IsMax>(current.getValue(), value)) {
-            if constexpr (NLViewElement<Primitive>) {
+            if constexpr (!OWNS) {
+                current.keepAsIs(value);
+            } else if constexpr (NLViewElement<Primitive>) {
                 current.keepView(value);
             } else {
                 current.keep(value, values);
@@ -240,7 +242,7 @@ void groupFoldMinMax(NLGroupStatePlaces places,
         }
     }
 
-    if constexpr (NLViewElement<Primitive>) {
+    if constexpr (OWNS && NLViewElement<Primitive>) {
         for (size_t row = beginRow; row < endRow; row++) {
             places.getState<NLKeptValue<Primitive>>(groups[row]).ownViewed(values);
         }
@@ -249,7 +251,7 @@ void groupFoldMinMax(NLGroupStatePlaces places,
 
 // Fold a chunk's present values into per-group first states: the first present value of a
 // group is kept and every later one passed over.
-template <typename Primitive, typename InputColumn = ColumnOptVector<Primitive>>
+template <typename Primitive, bool OWNS, typename InputColumn = ColumnOptVector<Primitive>>
 void groupFoldFirst(NLGroupStatePlaces places,
                     const Column* input,
                     const std::vector<size_t>& groups,
@@ -266,12 +268,19 @@ void groupFoldFirst(NLGroupStatePlaces places,
         }
 
         const std::optional<Primitive> value = presentRow(typedInput, row);
-        if (value.has_value()) {
+        if (!value.has_value()) {
+            continue;
+        }
+
+        if constexpr (OWNS) {
             current.keep(*value, values);
+        } else {
+            current.keepAsIs(*value);
         }
     }
 }
 
+template <bool OWNS>
 NLGroupAggregateFoldFunction taggedGroupAggregateFoldFor(GroupAggregateKind kind) {
     switch (kind) {
         case GroupAggregateKind::Sum:
@@ -301,15 +310,15 @@ NLGroupAggregateFoldFunction taggedGroupAggregateFoldFor(GroupAggregateKind kind
         break;
 
         case GroupAggregateKind::Min:
-            return &groupFoldMinMax<CellView, /*IsMax=*/false, ColumnVector<CellView>>;
+            return &groupFoldMinMax<CellView, /*IsMax=*/false, OWNS, ColumnVector<CellView>>;
         break;
 
         case GroupAggregateKind::Max:
-            return &groupFoldMinMax<CellView, /*IsMax=*/true, ColumnVector<CellView>>;
+            return &groupFoldMinMax<CellView, /*IsMax=*/true, OWNS, ColumnVector<CellView>>;
         break;
 
         case GroupAggregateKind::First:
-            return &groupFoldFirst<CellView, ColumnVector<CellView>>;
+            return &groupFoldFirst<CellView, OWNS, ColumnVector<CellView>>;
         break;
 
         case GroupAggregateKind::Count:
@@ -687,47 +696,47 @@ NLGroupAggregateFoldFunction selectGroupAvgDistinctFold(ValueType inputType) {
 // The grouped min (IsMax false) / max (IsMax true) fold for a column of this value
 // type. min/max order the values, so any orderable type is valid - numbers, bools,
 // strings, lists and maps - but an embedding has no order, so it is rejected.
-template <bool IsMax>
+template <bool IsMax, bool OWNS>
 NLGroupAggregateFoldFunction selectGroupMinMaxFold(ValueType inputType) {
     switch (inputType) {
         case ValueType::Int64:
-            return &groupFoldMinMax<types::Int64::Primitive, IsMax>;
+            return &groupFoldMinMax<types::Int64::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::UInt64:
-            return &groupFoldMinMax<types::UInt64::Primitive, IsMax>;
+            return &groupFoldMinMax<types::UInt64::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Double:
-            return &groupFoldMinMax<types::Double::Primitive, IsMax>;
+            return &groupFoldMinMax<types::Double::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Bool:
-            return &groupFoldMinMax<types::Bool::Primitive, IsMax>;
+            return &groupFoldMinMax<types::Bool::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::String:
-            return &groupFoldMinMax<types::String::Primitive, IsMax>;
+            return &groupFoldMinMax<types::String::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::DateTime:
-            return &groupFoldMinMax<types::DateTime::Primitive, IsMax>;
+            return &groupFoldMinMax<types::DateTime::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Duration:
-            return &groupFoldMinMax<types::Duration::Primitive, IsMax>;
+            return &groupFoldMinMax<types::Duration::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Point:
-            return &groupFoldMinMax<types::Point::Primitive, IsMax>;
+            return &groupFoldMinMax<types::Point::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::List:
-            return &groupFoldMinMax<types::List::Primitive, IsMax>;
+            return &groupFoldMinMax<types::List::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Map:
-            return &groupFoldMinMax<types::Map::Primitive, IsMax>;
+            return &groupFoldMinMax<types::Map::Primitive, IsMax, OWNS>;
         break;
 
         default:
@@ -740,46 +749,47 @@ NLGroupAggregateFoldFunction selectGroupMinMaxFold(ValueType inputType) {
 
 // The grouped first fold for a column of this value type. The kept value outlives its
 // step as an extremum does, so first holds the types min/max hold.
+template <bool OWNS>
 NLGroupAggregateFoldFunction selectGroupFirstFold(ValueType inputType) {
     switch (inputType) {
         case ValueType::Int64:
-            return &groupFoldFirst<types::Int64::Primitive>;
+            return &groupFoldFirst<types::Int64::Primitive, OWNS>;
         break;
 
         case ValueType::UInt64:
-            return &groupFoldFirst<types::UInt64::Primitive>;
+            return &groupFoldFirst<types::UInt64::Primitive, OWNS>;
         break;
 
         case ValueType::Double:
-            return &groupFoldFirst<types::Double::Primitive>;
+            return &groupFoldFirst<types::Double::Primitive, OWNS>;
         break;
 
         case ValueType::Bool:
-            return &groupFoldFirst<types::Bool::Primitive>;
+            return &groupFoldFirst<types::Bool::Primitive, OWNS>;
         break;
 
         case ValueType::String:
-            return &groupFoldFirst<types::String::Primitive>;
+            return &groupFoldFirst<types::String::Primitive, OWNS>;
         break;
 
         case ValueType::DateTime:
-            return &groupFoldFirst<types::DateTime::Primitive>;
+            return &groupFoldFirst<types::DateTime::Primitive, OWNS>;
         break;
 
         case ValueType::Duration:
-            return &groupFoldFirst<types::Duration::Primitive>;
+            return &groupFoldFirst<types::Duration::Primitive, OWNS>;
         break;
 
         case ValueType::Point:
-            return &groupFoldFirst<types::Point::Primitive>;
+            return &groupFoldFirst<types::Point::Primitive, OWNS>;
         break;
 
         case ValueType::List:
-            return &groupFoldFirst<types::List::Primitive>;
+            return &groupFoldFirst<types::List::Primitive, OWNS>;
         break;
 
         case ValueType::Map:
-            return &groupFoldFirst<types::Map::Primitive>;
+            return &groupFoldFirst<types::Map::Primitive, OWNS>;
         break;
 
         default:
@@ -912,11 +922,11 @@ NLGroupAggregateFoldFunction NLExecutor::selectGroupCountPresentPathFold() {
     return &groupFoldCountPresentPath;
 }
 
-NLGroupAggregateFoldFunction NLExecutor::selectTaggedGroupAggregateFold(GroupAggregateKind kind) {
-    return taggedGroupAggregateFoldFor(kind);
+NLGroupAggregateFoldFunction NLExecutor::selectTaggedGroupAggregateFold(GroupAggregateKind kind, bool owns) {
+    return owns ? taggedGroupAggregateFoldFor<true>(kind) : taggedGroupAggregateFoldFor<false>(kind);
 }
 
-NLGroupAggregateFoldFunction NLExecutor::selectGroupAggregateFold(GroupAggregateKind kind, ValueType inputType) {
+NLGroupAggregateFoldFunction NLExecutor::selectGroupAggregateFold(GroupAggregateKind kind, ValueType inputType, bool owns) {
     switch (kind) {
         case GroupAggregateKind::CountRows:
             return selectGroupCountAllFold();
@@ -957,15 +967,17 @@ NLGroupAggregateFoldFunction NLExecutor::selectGroupAggregateFold(GroupAggregate
         break;
 
         case GroupAggregateKind::Min:
-            return selectGroupMinMaxFold</*IsMax=*/false>(inputType);
+            return owns ? selectGroupMinMaxFold</*IsMax=*/false, true>(inputType)
+                        : selectGroupMinMaxFold</*IsMax=*/false, false>(inputType);
         break;
 
         case GroupAggregateKind::Max:
-            return selectGroupMinMaxFold</*IsMax=*/true>(inputType);
+            return owns ? selectGroupMinMaxFold</*IsMax=*/true, true>(inputType)
+                        : selectGroupMinMaxFold</*IsMax=*/true, false>(inputType);
         break;
 
         case GroupAggregateKind::First:
-            return selectGroupFirstFold(inputType);
+            return owns ? selectGroupFirstFold<true>(inputType) : selectGroupFirstFold<false>(inputType);
         break;
     }
 

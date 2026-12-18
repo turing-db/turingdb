@@ -183,7 +183,7 @@ void aggregateFoldDeviation(std::byte* place, const Column* input, NLCompactingV
 // Fold a chunk's present values into a keyless min (IsMax false) or max (IsMax true). The
 // chunk's extreme is found first, then kept once if it replaces the one kept before, so the
 // store holds one copy of a view rather than one per row.
-template <typename Primitive, bool IsMax, typename InputColumn = ColumnOptVector<Primitive>>
+template <typename Primitive, bool IsMax, bool OWNS, typename InputColumn = ColumnOptVector<Primitive>>
 void aggregateFoldMinMax(std::byte* place, const Column* input, NLCompactingValueStore& values) {
     NLKeptValue<Primitive>& kept = placedState<NLKeptValue<Primitive>>(place);
     const InputColumn* typedInput = static_cast<const InputColumn*>(input);
@@ -222,9 +222,15 @@ void aggregateFoldMinMax(std::byte* place, const Column* input, NLCompactingValu
         }
     }
 
-    if (replaced) {
+    if (!replaced) {
+        return;
+    }
+
+    if constexpr (OWNS) {
         kept.keep(*extreme, values.getSpare());
         values.flip();
+    } else {
+        kept.keepAsIs(*extreme);
     }
 }
 
@@ -335,47 +341,47 @@ NLAggregateFoldFunction selectDeviationFold(ValueType inputType) {
     return nullptr;
 }
 
-template <bool IsMax>
+template <bool IsMax, bool OWNS>
 NLAggregateFoldFunction selectMinMaxFold(ValueType inputType) {
     switch (inputType) {
         case ValueType::Int64:
-            return &aggregateFoldMinMax<types::Int64::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::Int64::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::UInt64:
-            return &aggregateFoldMinMax<types::UInt64::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::UInt64::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Double:
-            return &aggregateFoldMinMax<types::Double::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::Double::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Bool:
-            return &aggregateFoldMinMax<types::Bool::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::Bool::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::String:
-            return &aggregateFoldMinMax<types::String::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::String::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::DateTime:
-            return &aggregateFoldMinMax<types::DateTime::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::DateTime::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Duration:
-            return &aggregateFoldMinMax<types::Duration::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::Duration::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Point:
-            return &aggregateFoldMinMax<types::Point::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::Point::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::List:
-            return &aggregateFoldMinMax<types::List::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::List::Primitive, IsMax, OWNS>;
         break;
 
         case ValueType::Map:
-            return &aggregateFoldMinMax<types::Map::Primitive, IsMax>;
+            return &aggregateFoldMinMax<types::Map::Primitive, IsMax, OWNS>;
         break;
 
         default:
@@ -386,6 +392,7 @@ NLAggregateFoldFunction selectMinMaxFold(ValueType inputType) {
     return nullptr;
 }
 
+template <bool OWNS>
 NLAggregateFoldFunction taggedAggregateFoldFor(AggregateKind kind) {
     switch (kind) {
         case AggregateKind::Sum:
@@ -402,11 +409,11 @@ NLAggregateFoldFunction taggedAggregateFoldFor(AggregateKind kind) {
         break;
 
         case AggregateKind::Min:
-            return &aggregateFoldMinMax<CellView, /*IsMax=*/false, ColumnVector<CellView>>;
+            return &aggregateFoldMinMax<CellView, /*IsMax=*/false, OWNS, ColumnVector<CellView>>;
         break;
 
         case AggregateKind::Max:
-            return &aggregateFoldMinMax<CellView, /*IsMax=*/true, ColumnVector<CellView>>;
+            return &aggregateFoldMinMax<CellView, /*IsMax=*/true, OWNS, ColumnVector<CellView>>;
         break;
     }
 
@@ -558,7 +565,7 @@ NLCountFunction NLExecutor::selectPathCountFunction() {
     return &countPresentPaths;
 }
 
-NLAggregateFoldFunction NLExecutor::selectAggregateFold(AggregateKind kind, ValueType inputType) {
+NLAggregateFoldFunction NLExecutor::selectAggregateFold(AggregateKind kind, ValueType inputType, bool owns) {
     switch (kind) {
         case AggregateKind::Sum:
             return selectSumFold(inputType);
@@ -574,11 +581,13 @@ NLAggregateFoldFunction NLExecutor::selectAggregateFold(AggregateKind kind, Valu
         break;
 
         case AggregateKind::Min:
-            return selectMinMaxFold</*IsMax=*/false>(inputType);
+            return owns ? selectMinMaxFold</*IsMax=*/false, true>(inputType)
+                        : selectMinMaxFold</*IsMax=*/false, false>(inputType);
         break;
 
         case AggregateKind::Max:
-            return selectMinMaxFold</*IsMax=*/true>(inputType);
+            return owns ? selectMinMaxFold</*IsMax=*/true, true>(inputType)
+                        : selectMinMaxFold</*IsMax=*/true, false>(inputType);
         break;
     }
 
@@ -586,6 +595,6 @@ NLAggregateFoldFunction NLExecutor::selectAggregateFold(AggregateKind kind, Valu
     return nullptr;
 }
 
-NLAggregateFoldFunction NLExecutor::selectTaggedAggregateFold(AggregateKind kind) {
-    return taggedAggregateFoldFor(kind);
+NLAggregateFoldFunction NLExecutor::selectTaggedAggregateFold(AggregateKind kind, bool owns) {
+    return owns ? taggedAggregateFoldFor<true>(kind) : taggedAggregateFoldFor<false>(kind);
 }

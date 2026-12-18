@@ -203,7 +203,8 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         const storage::GroupAggregateKind aggregateKind = static_cast<storage::GroupAggregateKind>(kinds[aggregateIndex]);
 
         NLGroupAggregates::Aggregate aggregate;
-        buildGroupAggregate(aggregateKind, columns[keyCount + valueCount + aggregateIndex], aggregate);
+        const size_t columnIndex = keyCount + valueCount + aggregateIndex;
+        buildGroupAggregate(aggregateKind, columns[columnIndex], !updatesOutliveBuffer(updateState, columnIndex), aggregate);
 
         aggregates.add(aggregate);
     }

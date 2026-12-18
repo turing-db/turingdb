@@ -18,6 +18,7 @@
 #include "NLRuntimeProperty.h"
 #include "NLExecutor.h"
 #include "NLTranslatorChunkTypes.h"
+#include "IRViewOwners.h"
 
 #include "IRException.h"
 
@@ -223,7 +224,8 @@ void NLTranslator::translateAggregateUpdate(nl::AggregateUpdate update, NLStmtCo
     const mlir::Value rows = update.getRows();
     const Column* input = getColumn(rows);
     const AggregateKind kind = toRuntimeAggregateKind(update.getKind());
-    const NLAggregateFoldFunction fold = selectAggregateFoldForChunkType(kind, rows.getType());
+    const bool owns = !_viewOwners->outlives(rows, update.getState().getDefiningOp()->getBlock());
+    const NLAggregateFoldFunction fold = selectAggregateFoldForChunkType(kind, rows.getType(), owns);
 
     NLAggregateUpdateData* data = _program->allocFunctionData<NLAggregateUpdateData>(state, input, fold);
     body->emplaceStmt(&NLExecutor::runAggregateUpdate, data);
@@ -266,15 +268,15 @@ NLAggregateState* NLTranslator::aggregateStateFor(mlir::Value handle) const {
 
 // The value-reduction sibling of selectCountForChunkType: a type-erased column of tagged
 // cells is folded cell by cell, every other one through the value type it shares.
-NLAggregateFoldFunction NLTranslator::selectAggregateFoldForChunkType(AggregateKind kind, mlir::Type chunkType) {
+NLAggregateFoldFunction NLTranslator::selectAggregateFoldForChunkType(AggregateKind kind, mlir::Type chunkType, bool owns) {
     const auto chunk = mlir::cast<nl::ChunkType>(chunkType);
     const mlir::Type elementType = chunk.getElementType();
 
     if (mlir::isa<storage::AnyType>(elementType)) {
-        return NLExecutor::selectTaggedAggregateFold(kind);
+        return NLExecutor::selectTaggedAggregateFold(kind, owns);
     }
 
-    return NLExecutor::selectAggregateFold(kind, nullableChunkValueType(chunkType));
+    return NLExecutor::selectAggregateFold(kind, nullableChunkValueType(chunkType), owns);
 }
 
 NLCountFunction NLTranslator::selectCountForChunkType(mlir::Type chunkType) {

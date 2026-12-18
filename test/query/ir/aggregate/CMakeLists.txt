@@ -248,3 +248,7 @@ target_sources(test_query_ir_group_key_kept_views PRIVATE ${IR_TEST_DIR}/KeptVie
 # A collect keeps a stored value as it is and copies a built one.
 add_turing_test(test_query_ir_collect_value_kept_views CollectValueKeptViewsTest.cpp)
 target_sources(test_query_ir_collect_value_kept_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
+
+# A min, a max or a first keeps a stored value as it is and copies a built one.
+add_turing_test(test_query_ir_kept_value_views KeptValueViewsTest.cpp)
+target_sources(test_query_ir_kept_value_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)

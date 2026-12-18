@@ -266,7 +266,8 @@ private:
 };
 
 // The value a group keeps - its min, max or first - null until the group sees one. A string,
-// list or map keeps the store's copy of what it views.
+// list or map keeps the store's copy of what it views, or the view where what it views outlives
+// the group.
 template <typename Primitive>
 class NLKeptValue {
 public:
@@ -274,6 +275,8 @@ public:
     const Primitive& getValue() const { return *_value; }
 
     void keep(const Primitive& value, NLValueStore& values) { _value = values.ownElement(value); }
+    void keepAsIs(const Primitive& value) { _value = value; }
+
     void reown(NLValueStore& values) {
         if (isKept()) {
             keep(*_value, values);
@@ -332,9 +335,7 @@ public:
         }
     }
 
-    // Keep @param cell's bytes as they are, its value still viewing the chunk being folded,
-    // until ownViewed copies what it views into the store
-    void keepView(CellView cell) {
+    void keepAsIs(CellView cell) {
         const CellTag tag = cell.getTag();
 
         CellTagDispatcher {tag}.execute([&]<typename T>(CellView view) {
@@ -343,7 +344,12 @@ public:
             _bytes[0] = std::byte {static_cast<uint8_t>(tag)};
             std::memcpy(_bytes + 1, &value, sizeof(T));
         }, cell);
+    }
 
+    // Keep @param cell's bytes as they are, its value still viewing the chunk being folded,
+    // until ownViewed copies what it views into the store
+    void keepView(CellView cell) {
+        keepAsIs(cell);
         _viewed = true;
     }
 
