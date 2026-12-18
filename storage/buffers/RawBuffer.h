@@ -20,7 +20,8 @@ inline constexpr bool BUFFERS_KEEP_CHUNKS = true;
 
 // A linked list of chunks that never move, so a pointer into one stays valid until clear().
 // The first chunk holds N elements and each next one twice the last, up to 1 MiB, or the
-// reservation it is made for when that is larger. clear() keeps the chunks of up to 1 MiB,
+// reservation it is made for when that is larger; a chunk's capacity then fills the block the
+// chunk cache hands out for it. clear() keeps the chunks of up to 1 MiB,
 // MAX_KEPT_BYTES of them at most, and the next fills reuse them; it keeps none where
 // BUFFERS_KEEP_CHUNKS is false. A buffer holding no chunk points at BufferChunk::empty(),
 // which the first reservation replaces.
@@ -54,7 +55,7 @@ public:
 
 private:
     static constexpr size_t MAX_GROWN_CHUNK_BYTES = 1024 * 1024;
-    static constexpr size_t MAX_GROWN_CAPACITY = std::max(N, MAX_GROWN_CHUNK_BYTES / sizeof(T));
+    static constexpr size_t MAX_GROWN_CAPACITY = std::max(N, (MAX_GROWN_CHUNK_BYTES - sizeof(BufferChunk<T>)) / sizeof(T));
     static constexpr size_t MAX_KEPT_CAPACITY = std::max(N, MAX_KEPT_BYTES / sizeof(T));
 
     BufferChunk<T>* _first {nullptr};

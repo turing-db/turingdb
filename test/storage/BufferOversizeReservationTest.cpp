@@ -59,7 +59,7 @@ TEST_F(BufferOversizeReservationTest, aReservationFittingNoKeptChunkLeavesThemTo
     StringBuffer strings;
     strings.insert(_small);
     strings.insert(medium);
-    strings.insert(_small);
+    strings.insert(large);
     strings.clear();
 
     StringBuffer fresh;
