@@ -26,7 +26,7 @@ namespace {
 template <typename InputColumn, bool Distinct>
 void groupFoldDeviation(NLGroupStatePlaces places,
                         const Column* input,
-                        const std::vector<size_t>& groups,
+                        std::span<const size_t> groups,
                         size_t beginRow,
                         size_t endRow,
                         const NLGroupDistinctTally* distinct,
@@ -82,12 +82,12 @@ NLGroupAggregateFoldFunction selectGroupDeviationFold(ValueType inputType) {
 template <typename Primitive>
 void groupFoldSum(NLGroupStatePlaces places,
                   const Column* input,
-                  const std::vector<size_t>& groups,
+                  std::span<const size_t> groups,
                   size_t beginRow,
                   size_t endRow,
                   const NLGroupDistinctTally* distinct,
                   NLValueStore& values) {
-    const std::vector<Primitive>& inputValues = static_cast<const ColumnOptVector<Primitive>*>(input)->getValues();
+    const ChunkVector<Primitive>& inputValues = static_cast<const ColumnOptVector<Primitive>*>(input)->getValues();
 
     for (size_t row = beginRow; row < endRow; row++) {
         Primitive& running = places.getState<Primitive>(groups[row]);
@@ -101,7 +101,7 @@ void groupFoldSum(NLGroupStatePlaces places,
 template <typename Primitive>
 void groupFoldSumDistinct(NLGroupStatePlaces places,
                           const Column* input,
-                          const std::vector<size_t>& groups,
+                          std::span<const size_t> groups,
                           size_t beginRow,
                           size_t endRow,
                           const NLGroupDistinctTally* distinct,
@@ -129,7 +129,7 @@ void groupFoldSumDistinct(NLGroupStatePlaces places,
 template <bool Distinct, bool Averages>
 void groupFoldDurationTotal(NLGroupStatePlaces places,
                             const Column* input,
-                            const std::vector<size_t>& groups,
+                            std::span<const size_t> groups,
                             size_t beginRow,
                             size_t endRow,
                             const NLGroupDistinctTally* distinct,
@@ -167,12 +167,12 @@ void groupFoldDurationTotal(NLGroupStatePlaces places,
 template <bool Distinct, bool Averages>
 void groupFoldTaggedSum(NLGroupStatePlaces places,
                         const Column* input,
-                        const std::vector<size_t>& groups,
+                        std::span<const size_t> groups,
                         size_t beginRow,
                         size_t endRow,
                         const NLGroupDistinctTally* distinct,
                         NLValueStore& values) {
-    const std::vector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
+    const ChunkVector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
 
     for (size_t row = beginRow; row < endRow; row++) {
         const std::optional<CellView> value = presentCell(inputRaw[row]);
@@ -205,7 +205,7 @@ void groupFoldTaggedSum(NLGroupStatePlaces places,
 template <typename Primitive, bool IsMax, bool OWNS, typename InputColumn = ColumnOptVector<Primitive>>
 void groupFoldMinMax(NLGroupStatePlaces places,
                      const Column* input,
-                     const std::vector<size_t>& groups,
+                     std::span<const size_t> groups,
                      size_t beginRow,
                      size_t endRow,
                      const NLGroupDistinctTally* distinct,
@@ -226,7 +226,7 @@ void groupFoldMinMax(NLGroupStatePlaces places,
     };
 
     if constexpr (std::is_same_v<InputColumn, ColumnOptVector<Primitive>>) {
-        const std::vector<Primitive>& inputValues = typedInput->getValues();
+        const ChunkVector<Primitive>& inputValues = typedInput->getValues();
 
         typedInput->forEachPresentRun(beginRow, endRow, [&](size_t first, size_t last) {
             for (size_t row = first; row < last; row++) {
@@ -254,7 +254,7 @@ void groupFoldMinMax(NLGroupStatePlaces places,
 template <typename Primitive, bool OWNS, typename InputColumn = ColumnOptVector<Primitive>>
 void groupFoldFirst(NLGroupStatePlaces places,
                     const Column* input,
-                    const std::vector<size_t>& groups,
+                    std::span<const size_t> groups,
                     size_t beginRow,
                     size_t endRow,
                     const NLGroupDistinctTally* distinct,
@@ -338,7 +338,7 @@ NLGroupAggregateFoldFunction taggedGroupAggregateFoldFor(GroupAggregateKind kind
 template <typename Primitive>
 void groupFoldAvg(NLGroupStatePlaces places,
                   const Column* input,
-                  const std::vector<size_t>& groups,
+                  std::span<const size_t> groups,
                   size_t beginRow,
                   size_t endRow,
                   const NLGroupDistinctTally* distinct,
@@ -346,7 +346,7 @@ void groupFoldAvg(NLGroupStatePlaces places,
     using State = NLAverageState<AverageTotal<Primitive>>;
 
     const ColumnOptVector<Primitive>* typedInput = static_cast<const ColumnOptVector<Primitive>*>(input);
-    const std::vector<Primitive>& inputValues = typedInput->getValues();
+    const ChunkVector<Primitive>& inputValues = typedInput->getValues();
 
     typedInput->forEachPresentRun(beginRow, endRow, [&](size_t first, size_t last) {
         for (size_t row = first; row < last; row++) {
@@ -363,7 +363,7 @@ void groupFoldAvg(NLGroupStatePlaces places,
 template <typename Primitive>
 void groupFoldAvgDistinct(NLGroupStatePlaces places,
                           const Column* input,
-                          const std::vector<size_t>& groups,
+                          std::span<const size_t> groups,
                           size_t beginRow,
                           size_t endRow,
                           const NLGroupDistinctTally* distinct,
@@ -393,7 +393,7 @@ void groupFoldAvgDistinct(NLGroupStatePlaces places,
 // charges its group regardless of value, so the input values are never read.
 void groupFoldCountAll(NLGroupStatePlaces places,
                        const Column* input,
-                       const std::vector<size_t>& groups,
+                       std::span<const size_t> groups,
                        size_t beginRow,
                        size_t endRow,
                        const NLGroupDistinctTally* distinct,
@@ -408,7 +408,7 @@ void groupFoldCountAll(NLGroupStatePlaces places,
 template <typename Primitive>
 void groupFoldCountPresent(NLGroupStatePlaces places,
                            const Column* input,
-                           const std::vector<size_t>& groups,
+                           std::span<const size_t> groups,
                            size_t beginRow,
                            size_t endRow,
                            const NLGroupDistinctTally* distinct,
@@ -427,12 +427,12 @@ void groupFoldCountPresent(NLGroupStatePlaces places,
 template <typename ID>
 void groupFoldCountValidID(NLGroupStatePlaces places,
                            const Column* input,
-                           const std::vector<size_t>& groups,
+                           std::span<const size_t> groups,
                            size_t beginRow,
                            size_t endRow,
                            const NLGroupDistinctTally* distinct,
                            NLValueStore& values) {
-    const std::vector<ID>& inputRaw = static_cast<const ColumnVector<ID>*>(input)->getRaw();
+    const ChunkVector<ID>& inputRaw = static_cast<const ColumnVector<ID>*>(input)->getRaw();
 
     for (size_t row = beginRow; row < endRow; row++) {
         if (inputRaw[row].isValid()) {
@@ -443,12 +443,12 @@ void groupFoldCountValidID(NLGroupStatePlaces places,
 
 void groupFoldCountPresentPath(NLGroupStatePlaces places,
                                const Column* input,
-                               const std::vector<size_t>& groups,
+                               std::span<const size_t> groups,
                                size_t beginRow,
                                size_t endRow,
                                const NLGroupDistinctTally* distinct,
                                NLValueStore& values) {
-    const std::vector<GraphPath>& inputRaw = static_cast<const ColumnVector<GraphPath>*>(input)->getRaw();
+    const ChunkVector<GraphPath>& inputRaw = static_cast<const ColumnVector<GraphPath>*>(input)->getRaw();
 
     for (size_t row = beginRow; row < endRow; row++) {
         if (!inputRaw[row].isNull()) {
@@ -479,12 +479,12 @@ bool presentChunkRow(const GraphPath& path) {
 template <typename ElementType>
 void groupFoldCountDistinctChunk(NLGroupStatePlaces places,
                                  const Column* input,
-                                 const std::vector<size_t>& groups,
+                                 std::span<const size_t> groups,
                                  size_t beginRow,
                                  size_t endRow,
                                  const NLGroupDistinctTally* distinct,
                                  NLValueStore& values) {
-    const std::vector<ElementType>& inputRaw = static_cast<const ColumnVector<ElementType>*>(input)->getRaw();
+    const ChunkVector<ElementType>& inputRaw = static_cast<const ColumnVector<ElementType>*>(input)->getRaw();
 
     for (size_t row = beginRow; row < endRow; row++) {
         if (!presentChunkRow(inputRaw[row])) {
@@ -506,7 +506,7 @@ void groupFoldCountDistinctChunk(NLGroupStatePlaces places,
 template <typename Primitive>
 void groupFoldCountDistinctPresent(NLGroupStatePlaces places,
                                    const Column* input,
-                                   const std::vector<size_t>& groups,
+                                   std::span<const size_t> groups,
                                    size_t beginRow,
                                    size_t endRow,
                                    const NLGroupDistinctTally* distinct,
@@ -531,12 +531,12 @@ void groupFoldCountDistinctPresent(NLGroupStatePlaces places,
 // column would.
 void groupFoldCountPresentCell(NLGroupStatePlaces places,
                                const Column* input,
-                               const std::vector<size_t>& groups,
+                               std::span<const size_t> groups,
                                size_t beginRow,
                                size_t endRow,
                                const NLGroupDistinctTally* distinct,
                                NLValueStore& values) {
-    const std::vector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
+    const ChunkVector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
 
     for (size_t row = beginRow; row < endRow; row++) {
         if (presentCell(inputRaw[row])) {
@@ -550,12 +550,12 @@ void groupFoldCountPresentCell(NLGroupStatePlaces places,
 // apart the way a whole-row DISTINCT tells them apart.
 void groupFoldCountDistinctCell(NLGroupStatePlaces places,
                                 const Column* input,
-                                const std::vector<size_t>& groups,
+                                std::span<const size_t> groups,
                                 size_t beginRow,
                                 size_t endRow,
                                 const NLGroupDistinctTally* distinct,
                                 NLValueStore& values) {
-    const std::vector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
+    const ChunkVector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
 
     for (size_t row = beginRow; row < endRow; row++) {
         const std::optional<CellView> element = presentCell(inputRaw[row]);

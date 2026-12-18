@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,7 +35,7 @@ protected:
         }
     }
 
-    static void expectOwnedRuns(const std::vector<std::string_view>& rows) {
+    static void expectOwnedRuns(std::span<const std::string_view> rows) {
         ASSERT_EQ(rows.size(), 6);
 
         EXPECT_EQ(rows[0], "first");

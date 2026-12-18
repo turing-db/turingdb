@@ -159,7 +159,7 @@ public:
         const auto* values = dynamic_cast<const ColumnVector<CellView>*>(chunks[0]);
         ASSERT_NE(values, nullptr);
 
-        const std::vector<CellView>& raw = values->getRaw();
+        const ChunkVector<CellView>& raw = values->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             _values.push_back(renderCellView(raw[rowIndex]));
         }
@@ -187,8 +187,8 @@ public:
         ASSERT_NE(values, nullptr);
         ASSERT_EQ(nodeIDs->size(), values->size());
 
-        const std::vector<NodeID>& idRaw = nodeIDs->getRaw();
-        const std::vector<CellView>& valueRaw = values->getRaw();
+        const ChunkVector<NodeID>& idRaw = nodeIDs->getRaw();
+        const ChunkVector<CellView>& valueRaw = values->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             _rows.push_back({idRaw[rowIndex].getValue(), renderCellView(valueRaw[rowIndex])});
         }

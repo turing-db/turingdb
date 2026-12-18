@@ -29,7 +29,7 @@ public:
     // Takes the next @param chunkSize pairs, or what is left of them: the source row each
     // pair came from, and - for a source whose cells hold more than the element - which
     // element of its cell the pair took, which the emit handler reads.
-    void fillChunk(size_t chunkSize, std::vector<size_t>& rows, std::vector<size_t>* positions) {
+    void fillChunk(size_t chunkSize, ChunkVector<size_t>& rows, ChunkVector<size_t>* positions) {
         // How many pairs a step takes is known only once its rows are opened: the buffers
         // start at the size the last step left, double, and are cut to the pairs taken
         size_t room = std::min(chunkSize, std::max(rows.size(), MIN_ROOM));
@@ -94,7 +94,7 @@ private:
     size_t _elementIndex {0};
     size_t _rowElements {0};
 
-    static void resizeBuffers(size_t size, std::vector<size_t>& rows, std::vector<size_t>* positions) {
+    static void resizeBuffers(size_t size, ChunkVector<size_t>& rows, ChunkVector<size_t>* positions) {
         rows.resize(size);
 
         if (positions) {

@@ -75,7 +75,7 @@ public:
     // The slot of each row the last enter numbered, and the first row of each key the body
     // runs over, in the order they appear. A file numbers rows too, so the slots hold until
     // the next file.
-    const std::vector<size_t>& getRowSlots() const { return _keyTable.getRowGroups(); }
+    std::span<const size_t> getRowSlots() const { return _keyTable.getRowGroups(); }
     const std::vector<size_t>& getKeyRowsToCompute() const { return _keyRowsToCompute; }
 
     // The rows of the last enter whose key an earlier row numbered, in this chunk or an

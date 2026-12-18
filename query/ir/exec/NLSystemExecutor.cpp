@@ -210,7 +210,9 @@ void NLSystemExecutor::runListGraphs(NLExecutionContext* context, NLFunctionData
     NLViewColumn* const graphs = command->getGraphs();
     graphs->clear();
 
-    accessor.listGraphs(graphs->getRaw());
+    std::vector<std::string_view> names;
+    accessor.listGraphs(names);
+    graphs->getRaw().assign(names.begin(), names.end());
 }
 
 void NLSystemExecutor::runListAvailableGraphs(NLExecutionContext* context, NLFunctionData* data) {
@@ -653,6 +655,8 @@ void NLSystemExecutor::runExplain(NLExecutionContext* context, NLFunctionData* d
     NLViewColumn* const stages = command->getStages();
     NLViewColumn* const dumps = command->getDumps();
 
-    stages->getRaw() = command->getStageNames();
-    dumps->getRaw() = command->getStageDumps();
+    const std::vector<std::string_view>& stageNames = command->getStageNames();
+    const std::vector<std::string_view>& stageDumps = command->getStageDumps();
+    stages->getRaw().assign(stageNames.begin(), stageNames.end());
+    dumps->getRaw().assign(stageDumps.begin(), stageDumps.end());
 }

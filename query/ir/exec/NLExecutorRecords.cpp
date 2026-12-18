@@ -26,7 +26,7 @@ using namespace db;
 namespace {
 
 void plainHandleRows(const Column* handles, std::vector<size_t>& rows) {
-    const std::vector<uint64_t>& handlesRaw = static_cast<const ColumnVector<uint64_t>*>(handles)->getRaw();
+    const ChunkVector<uint64_t>& handlesRaw = static_cast<const ColumnVector<uint64_t>*>(handles)->getRaw();
 
     rows.resize(handlesRaw.size());
     std::copy(handlesRaw.begin(), handlesRaw.end(), rows.begin());
@@ -94,7 +94,7 @@ void mapFieldValidIDRead(const Column* maps, std::string_view key, Column* resul
     const MapColumn* typedMaps = static_cast<const MapColumn*>(maps);
     const size_t rowCount = typedMaps->size();
 
-    std::vector<IDType>& resultRaw = static_cast<ColumnVector<IDType>*>(result)->getRaw();
+    ChunkVector<IDType>& resultRaw = static_cast<ColumnVector<IDType>*>(result)->getRaw();
     resultRaw.resize(rowCount);
 
     constexpr CellTag expectedTag = TypeToCellTag<IDType>::Tag;
@@ -119,7 +119,7 @@ void mapFieldPathRead(const Column* maps, std::string_view key, Column* result) 
     const MapColumn* typedMaps = static_cast<const MapColumn*>(maps);
     const size_t rowCount = typedMaps->size();
 
-    std::vector<GraphPath>& resultRaw = static_cast<ColumnVector<GraphPath>*>(result)->getRaw();
+    ChunkVector<GraphPath>& resultRaw = static_cast<ColumnVector<GraphPath>*>(result)->getRaw();
     resultRaw.resize(rowCount);
 
     for (size_t row = 0; row < rowCount; row++) {
@@ -142,7 +142,7 @@ void mapFieldCellRead(const Column* maps, std::string_view key, Column* result) 
     const MapColumn* typedMaps = static_cast<const MapColumn*>(maps);
     const size_t rowCount = typedMaps->size();
 
-    std::vector<CellView>& resultRaw = static_cast<ColumnVector<CellView>*>(result)->getRaw();
+    ChunkVector<CellView>& resultRaw = static_cast<ColumnVector<CellView>*>(result)->getRaw();
     resultRaw.resize(rowCount);
 
     for (size_t row = 0; row < rowCount; row++) {
@@ -166,9 +166,9 @@ MapView buildRecordMap(const NLRecordToMapData* data, size_t tableRow, std::vect
 }
 
 void plainHandlesToMaps(const NLRecordToMapData* data) {
-    const std::vector<uint64_t>& handles = static_cast<const ColumnVector<uint64_t>*>(data->getRecords())->getRaw();
+    const ChunkVector<uint64_t>& handles = static_cast<const ColumnVector<uint64_t>*>(data->getRecords())->getRaw();
 
-    std::vector<MapView>& resultRaw = static_cast<ColumnVector<MapView>*>(data->getResult())->getRaw();
+    ChunkVector<MapView>& resultRaw = static_cast<ColumnVector<MapView>*>(data->getResult())->getRaw();
     resultRaw.resize(handles.size());
 
     std::vector<MapBuffer<>::MapKeyValuePair> entries;
@@ -241,9 +241,9 @@ ListView buildRecordMapList(const NLRecordToMapData* data, ListView handles, std
 }
 
 void plainHandleListsToMaps(const NLRecordToMapData* data) {
-    const std::vector<ListView>& lists = static_cast<const ColumnVector<ListView>*>(data->getRecords())->getRaw();
+    const ChunkVector<ListView>& lists = static_cast<const ColumnVector<ListView>*>(data->getRecords())->getRaw();
 
-    std::vector<ListView>& resultRaw = static_cast<ColumnVector<ListView>*>(data->getResult())->getRaw();
+    ChunkVector<ListView>& resultRaw = static_cast<ColumnVector<ListView>*>(data->getResult())->getRaw();
     resultRaw.resize(lists.size());
 
     std::vector<MapBuffer<>::MapKeyValuePair> entries;
@@ -288,7 +288,7 @@ void NLExecutor::runKeepRecords(NLExecutionContext*, NLFunctionData* data) {
         appendCollectedChunk(append, table->values());
     }
 
-    std::vector<uint64_t>& handles = keep->getHandles()->getRaw();
+    ChunkVector<uint64_t>& handles = keep->getHandles()->getRaw();
     handles.resize(table->getRowCount() - firstRow);
     std::iota(handles.begin(), handles.end(), firstRow);
 }

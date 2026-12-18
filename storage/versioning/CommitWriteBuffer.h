@@ -157,13 +157,13 @@ public:
      * @brief Adds NodeIDs contained in @param newDeletedNodes to the member @ref
      * _deletedNodes
      */
-    void addDeletedNodes(const std::vector<NodeID>& newDeletedNodes);
+    void addDeletedNodes(std::span<const NodeID> newDeletedNodes);
 
     /**
      * @brief Adds EdgeIDs contained in @param newDeletedEdges to the member @ref
      * _deletedEdges
      */
-    void addDeletedEdges(const std::vector<EdgeID>& newDeletedEdges);
+    void addDeletedEdges(std::span<const EdgeID> newDeletedEdges);
 
     /**
      * @brief Adds a single NodeID contained in @param newDeletedNode to the member @ref

@@ -155,7 +155,7 @@ public:
     // One list per row of the step, in row order, built into @param lists: the values that
     // row's body rows staged, and the empty list for a row the body produced none for. A
     // list views the cells the staging copied in, which stay until the next reset.
-    void buildLists(ListBuffer<>& listBuffer, std::vector<ListView>& lists);
+    void buildLists(ListBuffer<>& listBuffer, ChunkVector<ListView>& lists);
 
 private:
     size_t _rowCount {0};
@@ -328,7 +328,7 @@ public:
     void reset() override;
 
     void markMatched(size_t row) {
-        std::vector<CustomBool>& answers = _answers->getRaw();
+        ChunkVector<CustomBool>& answers = _answers->getRaw();
         bioassert(row < answers.size(), "Row tag {} is outside the {} rows of the step", row, answers.size());
         answers[row] = CustomBool {true};
     }

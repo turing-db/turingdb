@@ -587,7 +587,7 @@ void broadcastConstantPlainColumn(const Column* value, size_t rowCount, Column* 
 // The one row a computation over constants wrote, held as the constant it stands for
 template <typename Element>
 void readSingleRowAsConstant(Column* result, const Column* row) {
-    const std::vector<Element>& rowRaw = static_cast<const ColumnVector<Element>*>(row)->getRaw();
+    const ChunkVector<Element>& rowRaw = static_cast<const ColumnVector<Element>*>(row)->getRaw();
     bioassert(rowRaw.size() == 1, "A computation over constants did not write a single row.");
 
     static_cast<ColumnConst<Element>*>(result)->set(rowRaw.front());
@@ -625,7 +625,7 @@ NLUnaryFn selectOptRowConstantOf(const Column* row, LocalMemory* memory, Column*
 // so a kernel reading a nullable value column takes a column a procedure yielded.
 template <typename Primitive>
 void toNullableColumn(Column* result, const Column* operand) {
-    const std::vector<Primitive>& values = static_cast<const ColumnVector<Primitive>*>(operand)->getRaw();
+    const ChunkVector<Primitive>& values = static_cast<const ColumnVector<Primitive>*>(operand)->getRaw();
     ColumnOptVector<Primitive>* nullables = static_cast<ColumnOptVector<Primitive>*>(result);
 
     resetValidityForRowWrites(nullables, values.size());
@@ -637,7 +637,7 @@ void toNullableColumn(Column* result, const Column* operand) {
 // sibling of toNullableColumn, for the column family whose null is not an absent optional.
 template <typename ID>
 void entityToNullableColumn(Column* result, const Column* operand) {
-    const std::vector<ID>& ids = static_cast<const ColumnVector<ID>*>(operand)->getRaw();
+    const ChunkVector<ID>& ids = static_cast<const ColumnVector<ID>*>(operand)->getRaw();
     ColumnOptVector<types::UInt64::Primitive>* nullables = static_cast<ColumnOptVector<types::UInt64::Primitive>*>(result);
 
     const ID* idValues = ids.data();
@@ -666,8 +666,8 @@ ID checkedEntity(const CellView cell) {
 
 template <typename ID>
 void checkedCastColumn(Column* result, const Column* operand) {
-    const std::vector<CellView>& cells = static_cast<const ColumnVector<CellView>*>(operand)->getRaw();
-    std::vector<ID>& ids = static_cast<ColumnVector<ID>*>(result)->getRaw();
+    const ChunkVector<CellView>& cells = static_cast<const ColumnVector<CellView>*>(operand)->getRaw();
+    ChunkVector<ID>& ids = static_cast<ColumnVector<ID>*>(result)->getRaw();
 
     ids.resize(cells.size());
     std::transform(cells.begin(), cells.end(), ids.begin(), [](const CellView cell) {
@@ -713,8 +713,8 @@ NLUnaryFn selectToNullableOf(const Column* operand, LocalMemory* memory, Column*
 
 template <typename ElementType, bool TESTS_NULL>
 void applyNullTestOnVector(Column* result, const Column* operand) {
-    const std::vector<ElementType>& operandRaw = static_cast<const ColumnVector<ElementType>*>(operand)->getRaw();
-    std::vector<CustomBool>& resultRaw = static_cast<ColumnVector<CustomBool>*>(result)->getRaw();
+    const ChunkVector<ElementType>& operandRaw = static_cast<const ColumnVector<ElementType>*>(operand)->getRaw();
+    ChunkVector<CustomBool>& resultRaw = static_cast<ColumnVector<CustomBool>*>(result)->getRaw();
 
     resultRaw.resize(operandRaw.size());
     std::transform(operandRaw.begin(), operandRaw.end(), resultRaw.begin(), [](const ElementType& value) {
@@ -809,8 +809,8 @@ void caseScatterOptCells(Column* result, std::span<const size_t> rows, const Col
     const ColumnOptVector<Primitive>* input = static_cast<const ColumnOptVector<Primitive>*>(value);
     ColumnOptVector<Primitive>* output = static_cast<ColumnOptVector<Primitive>*>(result);
 
-    const std::vector<Primitive>& inputValues = input->getValues();
-    std::vector<Primitive>& outputValues = output->getValues();
+    const ChunkVector<Primitive>& inputValues = input->getValues();
+    ChunkVector<Primitive>& outputValues = output->getValues();
     bioassert(rows.size() <= inputValues.size(), "A CASE branch holds fewer values than the rows that took it");
 
     for (size_t index = 0; index < rows.size(); index++) {
@@ -831,7 +831,7 @@ void caseScatterOptCells(Column* result, std::span<const size_t> rows, const Col
 template <typename Primitive>
 void caseScatterPlainCells(Column* result, std::span<const size_t> rows, const Column* value) {
     const auto& inputValues = static_cast<const ColumnVector<Primitive>*>(value)->getRaw();
-    std::vector<Primitive>& outputValues = static_cast<ColumnOptVector<Primitive>*>(result)->getValues();
+    ChunkVector<Primitive>& outputValues = static_cast<ColumnOptVector<Primitive>*>(result)->getValues();
     bioassert(rows.size() <= inputValues.size(), "A CASE branch holds fewer values than the rows that took it");
 
     for (size_t index = 0; index < rows.size(); index++) {
@@ -897,16 +897,16 @@ void caseWriteNullTaggedCell(Column* result, size_t resultRow, const Column* val
 
 template <typename Element>
 void caseWriteOwnNullCell(Column* result, size_t resultRow, const Column* value, size_t valueRow) {
-    std::vector<Element>& results = static_cast<ColumnVector<Element>*>(result)->getRaw();
+    ChunkVector<Element>& results = static_cast<ColumnVector<Element>*>(result)->getRaw();
     results[resultRow] = static_cast<const ColumnVector<Element>*>(value)->getRaw()[valueRow];
 }
 
 template <typename Element>
 void fillNullRows(Column* result, const Column* value, const ColumnVector<CustomBool>* nullRows, const Column* fill) {
-    const std::vector<Element>& values = static_cast<const ColumnVector<Element>*>(value)->getRaw();
-    const std::vector<CustomBool>& nulls = nullRows->getRaw();
-    const std::vector<Element>& fills = static_cast<const ColumnVector<Element>*>(fill)->getRaw();
-    std::vector<Element>& results = static_cast<ColumnVector<Element>*>(result)->getRaw();
+    const ChunkVector<Element>& values = static_cast<const ColumnVector<Element>*>(value)->getRaw();
+    const ChunkVector<CustomBool>& nulls = nullRows->getRaw();
+    const ChunkVector<Element>& fills = static_cast<const ColumnVector<Element>*>(fill)->getRaw();
+    ChunkVector<Element>& results = static_cast<ColumnVector<Element>*>(result)->getRaw();
 
     bioassert(nulls.size() == values.size(), "A value's null rows are marked over other rows than its own.");
 
@@ -940,7 +940,7 @@ void fillNullRows(Column* result, const Column* value, const ColumnVector<Custom
 template <typename Element>
 void fillNullOptRows(Column* result, const Column* value, const ColumnVector<CustomBool>* nullRows, const Column* fill) {
     const ColumnOptVector<Element>* values = static_cast<const ColumnOptVector<Element>*>(value);
-    const std::vector<CustomBool>& nulls = nullRows->getRaw();
+    const ChunkVector<CustomBool>& nulls = nullRows->getRaw();
     const ColumnOptVector<Element>* fills = static_cast<const ColumnOptVector<Element>*>(fill);
     ColumnOptVector<Element>* results = static_cast<ColumnOptVector<Element>*>(result);
 
@@ -975,7 +975,7 @@ void fillNullOptRows(Column* result, const Column* value, const ColumnVector<Cus
 }
 
 void resetTaggedCells(Column* result, size_t rowCount) {
-    std::vector<CellView>& results = static_cast<ColumnVector<CellView>*>(result)->getRaw();
+    ChunkVector<CellView>& results = static_cast<ColumnVector<CellView>*>(result)->getRaw();
     results.assign(rowCount, CellView::nullElement());
 }
 
@@ -1153,7 +1153,7 @@ void NLExecutor::runToAny(NLExecutionContext*, NLFunctionData* data) {
     const NLListItemReadFunction read = toAny->getRead();
     const size_t rowCount = operand->size();
 
-    std::vector<CellView>& results = static_cast<ColumnVector<CellView>*>(toAny->getResult())->getRaw();
+    ChunkVector<CellView>& results = static_cast<ColumnVector<CellView>*>(toAny->getResult())->getRaw();
     results.resize(rowCount);
 
     // The cells live in this op's buffers, which the next step empties no later than it does

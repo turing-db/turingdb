@@ -61,7 +61,7 @@ public:
     ~NLNodeSetState();
 
     void reset();
-    void add(const std::vector<NodeID>& nodes);
+    void add(std::span<const NodeID> nodes);
 
     std::span<const NodeID> getNodes();
 
@@ -441,7 +441,7 @@ public:
     // (each at distance zero). Typed on the weight, so implemented by the templated impl; the
     // drain reaches the typed frontier through the impl's accessors.
     virtual void reset() = 0;
-    virtual void addSources(const std::vector<NodeID>& nodes) = 0;
+    virtual void addSources(std::span<const NodeID> nodes) = 0;
 
 protected:
     ValueType _valueType {ValueType::Invalid};
@@ -466,7 +466,7 @@ public:
         _targetNodes.clear();
     }
 
-    void addSources(const std::vector<NodeID>& nodes) override {
+    void addSources(std::span<const NodeID> nodes) override {
         for (const NodeID val : nodes) {
             const auto [slot, inserted] = _heapValueMap.insert({
                 val, {NodeID(), EdgeID(), 0}

@@ -30,7 +30,7 @@ namespace {
 using ValidityWord = NullableOperands::ValidityWord;
 
 // Appends the rows that hold true and are valid, a word of rows at a time
-void collectTrueRows(const CustomBool* values, const ValidityWord* validity, size_t rowCount, std::vector<size_t>& survivingRaw) {
+void collectTrueRows(const CustomBool* values, const ValidityWord* validity, size_t rowCount, ChunkVector<size_t>& survivingRaw) {
     constexpr size_t BITS_PER_WORD = NullableOperands::BITS_PER_WORD;
 
     const auto collectWord = [&] [[gnu::always_inline]] (size_t word, size_t count) {
@@ -57,7 +57,7 @@ void collectTrueRows(const CustomBool* values, const ValidityWord* validity, siz
 }
 
 void collectBooleanSurvivors(const Column* mask, ColumnVector<size_t>* indices) {
-    const std::vector<CustomBool>& maskRaw = static_cast<const ColumnVector<CustomBool>*>(mask)->getRaw();
+    const ChunkVector<CustomBool>& maskRaw = static_cast<const ColumnVector<CustomBool>*>(mask)->getRaw();
     collectTrueRows(maskRaw.data(), nullptr, maskRaw.size(), indices->getRaw());
 }
 
@@ -92,8 +92,8 @@ std::optional<bool> cellTruth(CellView cell) {
 }
 
 void collectTaggedCellSurvivors(const Column* mask, ColumnVector<size_t>* indices) {
-    const std::vector<CellView>& cells = static_cast<const ColumnVector<CellView>*>(mask)->getRaw();
-    std::vector<size_t>& survivingRaw = indices->getRaw();
+    const ChunkVector<CellView>& cells = static_cast<const ColumnVector<CellView>*>(mask)->getRaw();
+    ChunkVector<size_t>& survivingRaw = indices->getRaw();
 
     for (size_t row = 0; row < cells.size(); row++) {
         if (cellTruth(cells[row]).value_or(false)) {
@@ -103,8 +103,8 @@ void collectTaggedCellSurvivors(const Column* mask, ColumnVector<size_t>* indice
 }
 
 void applyNotOnBooleans(Column* result, const Column* operand) {
-    const std::vector<CustomBool>& operandRaw = static_cast<const ColumnVector<CustomBool>*>(operand)->getRaw();
-    std::vector<CustomBool>& resultRaw = static_cast<ColumnVector<CustomBool>*>(result)->getRaw();
+    const ChunkVector<CustomBool>& operandRaw = static_cast<const ColumnVector<CustomBool>*>(operand)->getRaw();
+    ChunkVector<CustomBool>& resultRaw = static_cast<ColumnVector<CustomBool>*>(result)->getRaw();
 
     resultRaw.resize(operandRaw.size());
     std::transform(operandRaw.begin(), operandRaw.end(), resultRaw.begin(), [](CustomBool value) {
@@ -127,7 +127,7 @@ std::optional<CustomBool> negatedTruth(const auto& cell) {
 }
 
 void applyNotOnTaggedCells(Column* result, const Column* operand) {
-    const std::vector<CellView>& operandRaw = static_cast<const ColumnVector<CellView>*>(operand)->getRaw();
+    const ChunkVector<CellView>& operandRaw = static_cast<const ColumnVector<CellView>*>(operand)->getRaw();
     ColumnOptVector<CustomBool>* typedResult = static_cast<ColumnOptVector<CustomBool>*>(result);
 
     const CellView* cells = operandRaw.data();
@@ -164,8 +164,8 @@ void applyIsNotTrueOnOptBooleans(Column* result, const Column* operand) {
 }
 
 void applyIsNotTrueOnTaggedCells(Column* result, const Column* operand) {
-    const std::vector<CellView>& operandRaw = static_cast<const ColumnVector<CellView>*>(operand)->getRaw();
-    std::vector<CustomBool>& resultRaw = static_cast<ColumnVector<CustomBool>*>(result)->getRaw();
+    const ChunkVector<CellView>& operandRaw = static_cast<const ColumnVector<CellView>*>(operand)->getRaw();
+    ChunkVector<CustomBool>& resultRaw = static_cast<ColumnVector<CustomBool>*>(result)->getRaw();
 
     resultRaw.resize(operandRaw.size());
     std::transform(operandRaw.begin(), operandRaw.end(), resultRaw.begin(), [](CellView cell) {

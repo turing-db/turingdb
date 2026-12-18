@@ -401,7 +401,7 @@ void NLExecutor::runMakeList(NLExecutionContext*, NLFunctionData* data) {
     bioassert(std::ranges::all_of(elements, isRowAligned),
               "Element columns of a list build are not row-aligned.");
 
-    std::vector<ListView>& outputRaw = static_cast<ColumnVector<ListView>*>(makeList->getResult())->getRaw();
+    ChunkVector<ListView>& outputRaw = static_cast<ColumnVector<ListView>*>(makeList->getResult())->getRaw();
     outputRaw.resize(rowCount);
 
     std::vector<ListBuffer<>::ListItemVariant> row;
@@ -599,7 +599,7 @@ void NLExecutor::runMakeMap(NLExecutionContext*, NLFunctionData* data) {
     bioassert(std::ranges::all_of(entries, isRowAligned),
               "Value columns of a map build are not row-aligned.");
 
-    std::vector<MapView>& outputRaw = static_cast<ColumnVector<MapView>*>(makeMap->getResult())->getRaw();
+    ChunkVector<MapView>& outputRaw = static_cast<ColumnVector<MapView>*>(makeMap->getResult())->getRaw();
     outputRaw.resize(rowCount);
 
     std::vector<MapBuffer<>::MapKeyValuePair> row;

@@ -110,8 +110,8 @@ void runElementBody(NLExecutionContext* context, NLElementBodyData* data, NLElem
 
         // The tag of an element is the row the pair came from: the body hands back the
         // tags of the elements its WHERE kept
-        const std::vector<size_t>& rowsRaw = rows->getRaw();
-        std::vector<uint64_t>& rowTagsRaw = rowTags->getRaw();
+        const ChunkVector<size_t>& rowsRaw = rows->getRaw();
+        ChunkVector<uint64_t>& rowTagsRaw = rowTags->getRaw();
         rowTagsRaw.assign(rowsRaw.begin(), rowsRaw.end());
 
         if (elementEmit) {
@@ -125,7 +125,7 @@ void runElementBody(NLExecutionContext* context, NLElementBodyData* data, NLElem
 
         runBody(context, body);
 
-        const std::vector<uint64_t>& yieldedRaw =
+        const ChunkVector<uint64_t>& yieldedRaw =
             static_cast<const ColumnVector<uint64_t>*>(data->getYieldedRowTags())->getRaw();
 
         bioassert(data->getValue()->size() == yieldedRaw.size(),
@@ -185,8 +185,8 @@ void foldElements(NLExecutionContext* context, NLFoldData* fold, TestStep testSt
         }
     }
 
-    std::vector<size_t>& rowsRaw = fold->getRows()->getRaw();
-    std::vector<size_t>& positionsRaw = fold->getPositions()->getRaw();
+    ChunkVector<size_t>& rowsRaw = fold->getRows()->getRaw();
+    ChunkVector<size_t>& positionsRaw = fold->getPositions()->getRaw();
 
     for (size_t position = 0; !reachingRows.empty(); position++) {
         for (size_t first = 0; first < reachingRows.size(); first += chunkSize) {
@@ -261,7 +261,7 @@ void NLExecutor::runListPredicate(NLExecutionContext* context, NLFunctionData* d
 
     const ListPredicateKind kind = predicate->getKind();
 
-    runElementBody(context, predicate, cursor, [&](const std::vector<uint64_t>& taggedRaw) {
+    runElementBody(context, predicate, cursor, [&](std::span<const uint64_t> taggedRaw) {
         for (size_t element = 0; element < taggedRaw.size(); element++) {
             const std::optional<bool> truth = truthRead(value, element);
             const size_t row = taggedRaw[element];
@@ -353,7 +353,7 @@ void NLExecutor::runListComprehension(NLExecutionContext* context, NLFunctionDat
         staged.erase(staged.begin(), staged.begin() + builtElements);
     };
 
-    runElementBody(context, comprehension, cursor, [&](const std::vector<uint64_t>& keptRaw) {
+    runElementBody(context, comprehension, cursor, [&](std::span<const uint64_t> keptRaw) {
         for (size_t element = 0; element < keptRaw.size(); element++) {
             staged.push_back(stagedValues.ownItem(valueRead(value, element, memory)));
             stagedCounts[keptRaw[element]]++;
@@ -396,7 +396,7 @@ void NLExecutor::runAllReduce(NLExecutionContext* context, NLFunctionData* data)
         accumulatorGather(accumulator, rows->getRaw(), testedAccumulator);
         runBody(context, predicate);
 
-        const std::vector<size_t>& rowsRaw = rows->getRaw();
+        const ChunkVector<size_t>& rowsRaw = rows->getRaw();
 
         bioassert(holds->size() == rowsRaw.size(),
                   "Yielded predicate of an nl.all_reduce is not row-aligned with its elements.");

@@ -216,7 +216,7 @@ private:
 // translation. heldGroups is empty, or names for each row an earlier group holding a value
 // equal to its own, whose copy the row's group shares when the two are one value, or NO_GROUP.
 using NLGroupKeyGatherFunction = void (*)(const Column* input,
-                                          const std::vector<size_t>& rows,
+                                          std::span<const size_t> rows,
                                           std::span<const size_t> heldGroups,
                                           Column* buffer,
                                           NLValueStore& values);
@@ -251,7 +251,7 @@ using NLGroupAggregateInitFunction = void (*)(NLGroupStatePlaces places, size_t 
 // row its tally marks new, and min, max and first copy the value they keep into values.
 using NLGroupAggregateFoldFunction = void (*)(NLGroupStatePlaces places,
                                               const Column* input,
-                                              const std::vector<size_t>& groups,
+                                              std::span<const size_t> groups,
                                               size_t beginRow,
                                               size_t endRow,
                                               const NLGroupDistinctTally* distinct,
@@ -467,7 +467,7 @@ public:
     void assign(size_t rowCount);
 
     const ColumnVector<size_t>* getRowGroupColumn() const { return _hashTable.getRowGroupColumn(); }
-    const std::vector<size_t>& getRowGroups() const { return _hashTable.getRowGroups(); }
+    std::span<const size_t> getRowGroups() const { return _hashTable.getRowGroups(); }
     size_t getGroupCount() const { return _hashTable.getGroupCount(); }
 
     // Slice the key values of groups [begin, begin + count) into the outputs
@@ -740,7 +740,7 @@ private:
 // selected during translation the way the fold families are.
 using NLCollectFoldFunction = void (*)(Column* values,
                                        const Column* input,
-                                       const std::vector<size_t>& groups,
+                                       std::span<const size_t> groups,
                                        NLCollectedGroups& valueGroups,
                                        const NLGroupDistinctTally* distinct,
                                        NLValueStore& store);

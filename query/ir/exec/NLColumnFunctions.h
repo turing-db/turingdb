@@ -162,6 +162,6 @@ using NLFillNullFunction = void (*)(Column* output, size_t rowCount);
 // Copy every view a column holds - or only those of @param rows - into @param values, so
 // the store they were copied into before can be emptied
 using NLReownFunction = void (*)(Column* column, NLValueStore& values);
-using NLReownRowsFunction = void (*)(Column* column, const std::vector<size_t>& rows, NLValueStore& values);
+using NLReownRowsFunction = void (*)(Column* column, std::span<const size_t> rows, NLValueStore& values);
 
 }

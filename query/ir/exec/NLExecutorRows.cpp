@@ -30,7 +30,7 @@ namespace {
 
 template <typename IDType>
 void collectNewIDRows(const Column* ids, NLDistinctState* state, std::vector<size_t>& newRows) {
-    const std::vector<IDType>& values = static_cast<const ColumnVector<IDType>*>(ids)->getRaw();
+    const ChunkVector<IDType>& values = static_cast<const ColumnVector<IDType>*>(ids)->getRaw();
     EntityIDSet& seen = state->getIDs();
 
     seen.insertRows(std::span<const IDType>(values), 0, newRows);
@@ -98,7 +98,7 @@ void NLExecutor::runEachRowLoop(NLExecutionContext* context, NLFunctionData* dat
     const NLStmtContainer* loopBody = loopData->getStmts();
     const NLEachRowLoopData::Columns& columns = loopData->columns();
     ColumnVector<size_t>* indices = loopData->getIndices();
-    std::vector<size_t>& indicesRaw = indices->getRaw();
+    ChunkVector<size_t>& indicesRaw = indices->getRaw();
 
     // A null limit leaves the loop unbounded, exactly as in runUnwindConstLoop.
     const NLLimitState* limit = loopData->getLimit();
@@ -204,7 +204,7 @@ void NLExecutor::runCall(NLExecutionContext* context, NLFunctionData* data) {
 
 void NLExecutor::runGather(NLExecutionContext* context, NLFunctionData* data) {
     NLGatherData* gather = static_cast<NLGatherData*>(data);
-    const std::vector<uint64_t>& positions = gather->getPositions()->getRaw();
+    const ChunkVector<uint64_t>& positions = gather->getPositions()->getRaw();
 
     std::vector<size_t>* indices = gather->getIndices();
     indices->assign(positions.begin(), positions.end());
@@ -283,8 +283,8 @@ void NLExecutor::runOutput(NLExecutionContext* context, NLFunctionData* data) {
 
         const PathTrie& trie = *output->getTrie();
         for (const NLOutputData::PathExpansion& expansion : expansions) {
-            const std::vector<PathRef>& paths = expansion._paths->getRaw();
-            std::vector<ListView>& lists = expansion._lists->getRaw();
+            const ChunkVector<PathRef>& paths = expansion._paths->getRaw();
+            ChunkVector<ListView>& lists = expansion._lists->getRaw();
 
             lists.resize(paths.size());
             for (size_t row = 0; row < paths.size(); row++) {
@@ -364,7 +364,7 @@ void NLExecutor::runSortLoop(NLExecutionContext* context, NLFunctionData* data) 
     // Sort the accumulated rows once: the permutation is the global row order the
     // emit chunks read in.
     state->sort();
-    const std::vector<size_t>& permutation = state->permutation().getRaw();
+    const ChunkVector<size_t>& permutation = state->permutation().getRaw();
     const size_t totalRows = permutation.size();
 
     const NLStmtContainer* loopBody = loopData->getStmts();

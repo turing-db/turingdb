@@ -29,7 +29,7 @@ void appendValue(T value, NLDependentBuffer::ConditionColumn& column) {
 
 template <typename T>
 void fillFromColumn(const Column* source, std::span<const size_t> rows, NLDependentBuffer::ConditionColumn& column) {
-    const std::vector<T>& values = static_cast<const ColumnVector<T>*>(source)->getRaw();
+    const ChunkVector<T>& values = static_cast<const ColumnVector<T>*>(source)->getRaw();
 
     for (const size_t row : rows) {
         appendValue(values[row], column);
@@ -41,7 +41,7 @@ void fillFromColumn(const Column* source, std::span<const size_t> rows, NLDepend
 template <typename T>
 void fillFromNullableColumn(const Column* source, std::span<const size_t> rows, NLDependentBuffer::ConditionColumn& column) {
     const ColumnOptVector<T>* nullable = static_cast<const ColumnOptVector<T>*>(source);
-    const std::vector<T>& values = nullable->getValues();
+    const ChunkVector<T>& values = nullable->getValues();
 
     for (const size_t row : rows) {
         appendValue(values[row], column);
@@ -94,7 +94,7 @@ void NLDependentBuffer::enter(std::span<const Column* const> keyColumns, size_t 
     _held.resize(slotCount, false);
     _batchPositions.resize(slotCount, NO_BATCH_POSITION);
 
-    const std::vector<size_t>& slots = _keyTable.getRowGroups();
+    const std::span<const size_t> slots = _keyTable.getRowGroups();
     _keyRowsToCompute.clear();
     _knownRowCount = rowCount - (slotCount - knownSlotCount);
     _keepsChunk = true;
@@ -125,7 +125,7 @@ void NLDependentBuffer::file(std::span<const Column* const> keyColumns, size_t r
     _keyTable.assign(keyColumns, rowCount);
     bioassert(_keyTable.getNewGroupRows().empty(), "A dependent factor's body files rows under keys an enter numbered");
 
-    const std::vector<size_t>& slots = _keyTable.getRowGroups();
+    const std::span<const size_t> slots = _keyTable.getRowGroups();
     for (size_t row = 0; row < rowCount; row++) {
         bioassert(_batchPositions[slots[row]] != NO_BATCH_POSITION, "A dependent factor's body files rows under the keys of the open batch");
     }

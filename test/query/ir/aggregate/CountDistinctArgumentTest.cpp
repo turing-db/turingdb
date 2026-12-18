@@ -82,12 +82,12 @@ public:
         _signedColumn = signedValues != nullptr;
 
         if (signedValues) {
-            const std::vector<int64_t>& raw = signedValues->getRaw();
+            const ChunkVector<int64_t>& raw = signedValues->getRaw();
             for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
                 _values.push_back(raw[rowIndex]);
             }
         } else {
-            const std::vector<uint64_t>& raw = unsignedValues->getRaw();
+            const ChunkVector<uint64_t>& raw = unsignedValues->getRaw();
             for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
                 _values.push_back(static_cast<int64_t>(raw[rowIndex]));
             }
@@ -123,8 +123,8 @@ public:
         ASSERT_NE(firsts, nullptr);
         ASSERT_NE(seconds, nullptr);
 
-        const std::vector<uint64_t>& firstRaw = firsts->getRaw();
-        const std::vector<uint64_t>& secondRaw = seconds->getRaw();
+        const ChunkVector<uint64_t>& firstRaw = firsts->getRaw();
+        const ChunkVector<uint64_t>& secondRaw = seconds->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             _rows.emplace_back(firstRaw[rowIndex], secondRaw[rowIndex]);
         }
@@ -150,7 +150,7 @@ public:
         ASSERT_NE(names, nullptr);
         ASSERT_NE(values, nullptr);
 
-        const std::vector<int64_t>& valueRaw = values->getRaw();
+        const ChunkVector<int64_t>& valueRaw = values->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             const std::optional<std::string> name = getOptionalString(names, rowIndex);
 
@@ -178,7 +178,7 @@ public:
         const auto* values = dynamic_cast<const ColumnVector<double>*>(chunks[0]);
         ASSERT_NE(values, nullptr);
 
-        const std::vector<double>& raw = values->getRaw();
+        const ChunkVector<double>& raw = values->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             _values.push_back(raw[rowIndex]);
         }
@@ -199,7 +199,7 @@ public:
         const auto* mask = dynamic_cast<const ColumnVector<CustomBool>*>(chunks[0]);
         ASSERT_NE(mask, nullptr);
 
-        const std::vector<CustomBool>& raw = mask->getRaw();
+        const ChunkVector<CustomBool>& raw = mask->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             _values.push_back(static_cast<bool>(raw[rowIndex]));
         }
@@ -262,7 +262,7 @@ public:
         const auto* lists = dynamic_cast<const ColumnVector<ListView>*>(chunks[0]);
         ASSERT_NE(lists, nullptr);
 
-        const std::vector<ListView>& raw = lists->getRaw();
+        const ChunkVector<ListView>& raw = lists->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             for (const CellView& element : raw[rowIndex]) {
                 _elements.push_back(element.getAs<int64_t>());
@@ -297,7 +297,7 @@ public:
         ASSERT_NE(names, nullptr);
         ASSERT_NE(counts, nullptr);
 
-        const std::vector<uint64_t>& countRaw = counts->getRaw();
+        const ChunkVector<uint64_t>& countRaw = counts->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             const std::optional<std::string> name = getOptionalString(names, rowIndex);
 

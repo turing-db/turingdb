@@ -30,10 +30,10 @@ void gatherOptColumn(const Column* input,
     ColumnOptVector<Element>* typedOutput = static_cast<ColumnOptVector<Element>*>(output);
 
     const size_t rowCount = indices.size();
-    const std::vector<Element>& inputValues = typedInput->getValues();
+    const ChunkVector<Element>& inputValues = typedInput->getValues();
 
     resetValidityForRowWrites(typedOutput, rowCount);
-    std::vector<Element>& outputValues = typedOutput->getValues();
+    ChunkVector<Element>& outputValues = typedOutput->getValues();
 
     for (size_t row = 0; row < rowCount; row++) {
         outputValues[row] = inputValues[indices[row]];
@@ -96,7 +96,7 @@ void blockRepeatOptColumn(const Column* input, size_t factor, size_t position, s
 
     const size_t inputSize = typedInput->size();
     resetValidityForRowWrites(typedOutput, rowCount);
-    std::vector<Element>& outputValues = typedOutput->getValues();
+    ChunkVector<Element>& outputValues = typedOutput->getValues();
 
     size_t outputRow = 0;
     size_t inputIndex = position / factor;
@@ -303,7 +303,7 @@ struct SwapSelector {
 };
 
 template <typename ColumnType>
-void reownColumnRows(Column* column, const std::vector<size_t>& rows, NLValueStore& values) {
+void reownColumnRows(Column* column, std::span<const size_t> rows, NLValueStore& values) {
     ColumnType* typedColumn = static_cast<ColumnType*>(column);
 
     for (const size_t row : rows) {

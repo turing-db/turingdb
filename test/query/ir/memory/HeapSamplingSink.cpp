@@ -8,12 +8,14 @@
 #include <malloc.h>
 #endif
 
+#include "buffers/ChunkCache.h"
+
 using namespace db;
 using namespace turing::test;
 
 namespace {
 
-size_t getHeapBytesInUse() {
+size_t getLibraryHeapBytesInUse() {
 #if defined(__APPLE__)
     malloc_statistics_t statistics;
     malloc_zone_statistics(nullptr, &statistics);
@@ -22,6 +24,13 @@ size_t getHeapBytesInUse() {
     const struct mallinfo2 info = mallinfo2();
     return info.uordblks + info.hblkhd;
 #endif
+}
+
+size_t getHeapBytesInUse() {
+    ChunkCacheStatistics statistics;
+    ChunkCache::getGlobal().getStatistics(statistics);
+
+    return getLibraryHeapBytesInUse() + statistics._bytesOut + statistics._largeBytesOut;
 }
 
 }

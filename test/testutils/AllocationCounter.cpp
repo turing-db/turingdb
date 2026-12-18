@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <new>
 
+#include "buffers/ChunkCache.h"
+
+using namespace db;
 using namespace turing::test;
 
 namespace {
@@ -52,7 +55,7 @@ void* allocateAligned(size_t size, std::align_val_t alignment) {
 }
 
 AllocationCounter::AllocationCounter()
-    : _start(allocationCount)
+    : _start(allocationCount + ChunkCache::getThreadBlockCount())
 {
 }
 
@@ -60,7 +63,7 @@ AllocationCounter::~AllocationCounter() {
 }
 
 size_t AllocationCounter::getCount() const {
-    return allocationCount - _start;
+    return allocationCount + ChunkCache::getThreadBlockCount() - _start;
 }
 
 void* operator new(size_t size) {
