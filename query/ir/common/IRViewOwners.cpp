@@ -172,6 +172,7 @@ mlir::Block* IRViewOwners::resolve(mlir::Value column, bool elements) {
     llvm::SmallVector<OwnerQuery> worklist {OwnerQuery {column, elements}};
     llvm::DenseSet<mlir::Value> expanded[2];
     ViewSource source;
+    source.setCallSites(&_callSites);
 
     while (!worklist.empty()) {
         const OwnerQuery query = worklist.back();
