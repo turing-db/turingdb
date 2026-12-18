@@ -934,9 +934,9 @@ public:
     static NLGroupKeyGatherFunction selectOptGroupKeyGather(NLChunkKind kind, bool owns);
 
     // The collect fold for a nullable column of this kind: appends each present value to
-    // its group's list in the flat value buffer.
-    static NLCollectFoldFunction selectCollectFold(NLChunkKind kind);
-    static NLCollectFoldFunction selectCollectDistinctFold(NLChunkKind kind);
+    // its group's list in the flat value buffer, copying the views into the store if @param owns.
+    static NLCollectFoldFunction selectCollectFold(NLChunkKind kind, bool owns);
+    static NLCollectFoldFunction selectCollectDistinctFold(NLChunkKind kind, bool owns);
 
     // The unwind value-emit / collect list-emit for a column of this kind: the drain-side
     // siblings of selectCollectFold, baked from the same kind.
@@ -1015,6 +1015,7 @@ public:
     // or an edge, whose invalid ID is the null an OPTIONAL MATCH left, or a scalar.
     static void selectCollectPlainHandlers(NLChunkKind kind,
                                            bool distinctValues,
+                                           bool owns,
                                            NLCollectFoldFunction& fold,
                                            NLCollectListEmitFunction& listEmit);
 
@@ -1022,23 +1023,27 @@ public:
     // ListView or a MapView: the cells nest into a list of lists or a list of maps.
     template <typename Container>
     static void selectCollectContainerHandlers(bool distinctValues,
+                                               bool owns,
                                                NLCollectFoldFunction& fold,
                                                NLCollectListEmitFunction& listEmit);
 
     // The handlers a collect of a type-erased column reads: each cell keeps the type its
     // tag names, and a cell tagged null is dropped as Cypher's collect drops a null.
     static void selectCollectTaggedHandlers(bool distinctValues,
+                                            bool owns,
                                             NLCollectFoldFunction& fold,
                                             NLCollectListEmitFunction& listEmit);
 
     template <typename Container>
     static void selectCollectOptContainerHandlers(bool distinctValues,
+                                                  bool owns,
                                                   NLCollectFoldFunction& fold,
                                                   NLCollectListEmitFunction& listEmit);
 
     // The handlers a collect of a path column reads: each path is buffered as a tagged cell,
     // and the null path is dropped as an invalid ID is.
     static void selectCollectPathHandlers(bool distinctValues,
+                                          bool owns,
                                           NLCollectFoldFunction& fold,
                                           NLCollectListEmitFunction& listEmit);
 

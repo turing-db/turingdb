@@ -323,7 +323,7 @@ TEST_F(NullableKeyReaderTest, gathersGroupKeysOntoAReusedBuffer) {
 
 // collect appends each present value once, in row order, under its row's group
 TEST_F(NullableKeyReaderTest, collectsPresentValuesUnderTheirGroups) {
-    const NLCollectFoldFunction fold = NLExecutor::selectCollectFold(NLChunkKind::Int64);
+    const NLCollectFoldFunction fold = NLExecutor::selectCollectFold(NLChunkKind::Int64, true);
 
     for (const size_t size : SIZES) {
         std::vector<std::set<size_t>> shapes;
@@ -365,7 +365,7 @@ TEST_F(NullableKeyReaderTest, collectsPresentValuesUnderTheirGroups) {
 }
 
 TEST_F(NullableKeyReaderTest, collectsDistinctValuesUnderTheirGroups) {
-    const NLCollectFoldFunction fold = NLExecutor::selectCollectDistinctFold(NLChunkKind::Int64);
+    const NLCollectFoldFunction fold = NLExecutor::selectCollectDistinctFold(NLChunkKind::Int64, true);
 
     NLGroupHashKey valueKey;
     valueKey._nullable = true;
@@ -414,8 +414,8 @@ TEST_F(NullableKeyReaderTest, collectsDistinctValuesUnderTheirGroups) {
 TEST_F(NullableKeyReaderTest, collectsPresentListsUnderTheirGroups) {
     NLCollectFoldFunction folds[2] {nullptr, nullptr};
     NLCollectListEmitFunction listEmit = nullptr;
-    NLExecutor::selectCollectOptContainerHandlers<ListView>(false, folds[0], listEmit);
-    NLExecutor::selectCollectOptContainerHandlers<ListView>(true, folds[1], listEmit);
+    NLExecutor::selectCollectOptContainerHandlers<ListView>(false, true, folds[0], listEmit);
+    NLExecutor::selectCollectOptContainerHandlers<ListView>(true, true, folds[1], listEmit);
 
     NLGroupHashKey valueKey;
     valueKey._nullable = true;
