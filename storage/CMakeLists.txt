@@ -12,6 +12,7 @@ set(storage_sources
         buffers/BufferChunk.cpp
         buffers/ChunkCache.cpp
         buffers/ChunkPages.cpp
+        buffers/ChunkVector.cpp
         buffers/RawBuffer.cpp
         buffers/SpanBuffer.cpp
         buffers/StringBuffer.cpp
