@@ -5,25 +5,31 @@
 #include <cstddef>
 #include <new>
 
+#include "ChunkCache.h"
 #include "CellView.h"
 #include "list/ListTable.h"
 #include "map/MapEntryView.h"
 
 using namespace db;
 
+// The chunk takes all of the block the cache hands out for it, so its capacity can exceed
+// @param capacity
 template <typename T>
 BufferChunk<T>* BufferChunk<T>::create(size_t capacity) {
     static_assert(sizeof(BufferChunk) % alignof(T) == 0);
 
-    void* memory = ::operator new(sizeof(BufferChunk) + capacity * sizeof(T));
+    const size_t blockBytes = ChunkCache::getBlockBytes(sizeof(BufferChunk) + capacity * sizeof(T));
+    const size_t fittedCapacity = (blockBytes - sizeof(BufferChunk)) / sizeof(T);
+    void* memory = ChunkCache::allocate(sizeof(BufferChunk) + fittedCapacity * sizeof(T));
 
-    return new (memory) BufferChunk(capacity);
+    return new (memory) BufferChunk(fittedCapacity);
 }
 
 template <typename T>
 void BufferChunk<T>::destroy(BufferChunk* chunk) {
+    const size_t bytes = sizeof(BufferChunk) + chunk->_capacity * sizeof(T);
     chunk->~BufferChunk();
-    ::operator delete(chunk);
+    ChunkCache::deallocate(chunk, bytes);
 }
 
 template <typename T>

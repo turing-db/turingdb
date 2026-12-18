@@ -57,6 +57,10 @@ public:
     static void* allocate(size_t bytes);
     static void deallocate(void* block, size_t bytes);
 
+    // The bytes of the block allocate(@param bytes) hands out: its class's where the classes
+    // serve it, @param bytes otherwise
+    static size_t getBlockBytes(size_t bytes);
+
     // The blocks allocate() handed the calling thread from the classes or as large blocks,
     // which operator new never sees
     static size_t getThreadBlockCount();
