@@ -291,7 +291,8 @@ void NLTranslator::translateUnwindCollectLoop(const IteratorConfig& config,
     _valueSlots[valueVariable] = valueOutput;
     unwound._output = valueOutput;
 
-    body->emplaceStmt(&NLExecutor::runUnwindCollectLoop, loopData);
+    const NLHandlerFunction runLoop = config._takesRowTags ? &NLExecutor::runTaggedUnwindCollectLoop : &NLExecutor::runUnwindCollectLoop;
+    body->emplaceStmt(runLoop, loopData);
 
     translateBlock(loopBody, loopData->getStmts());
 }
@@ -348,7 +349,8 @@ void NLTranslator::translateCollectLoop(const IteratorConfig& config,
         aggregates[aggregateIndex]._output = output;
     }
 
-    body->emplaceStmt(&NLExecutor::runCollectLoop, loopData);
+    const NLHandlerFunction runLoop = config._takesRowTags ? &NLExecutor::runTaggedCollectLoop : &NLExecutor::runCollectLoop;
+    body->emplaceStmt(runLoop, loopData);
 
     translateBlock(loopBody, loopData->getStmts());
 }

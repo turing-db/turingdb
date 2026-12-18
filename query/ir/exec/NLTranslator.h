@@ -120,6 +120,10 @@ private:
         // The accumulator an UnwindCollect / Collect iterator drains; null otherwise.
         NLCollectState* _collectState {nullptr};
 
+        // Whether the accumulator a GroupAggregate, UnwindCollect or Collect iterator drains
+        // takes row tags, so its groups move to the order the tags make them in first
+        bool _takesRowTags {false};
+
         NLShortestPathState* _shortestPathState {nullptr};
 
         // The accumulator an OptionalDrain iterator drains; null for the other kinds.

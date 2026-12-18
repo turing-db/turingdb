@@ -461,7 +461,8 @@ mlir::Value DBLowering::lowerGroupAggregateBuffer(mlir::db::GroupAggregate group
     _builder.setInsertionPointToStart(_rootBlock);
     nl::GroupAggregateBuffer bufferOp = _builder.create<nl::GroupAggregateBuffer>(_builder.getUnknownLoc(),
                                                                                  groupAggregate.getKeyCount(),
-                                                                                 groupAggregate.getKindsAttr());
+                                                                                 groupAggregate.getKindsAttr(),
+                                                                                 false);
     return bufferOp.getState();
 }
 
@@ -514,7 +515,7 @@ nl::GroupAggregateUpdate DBLowering::lowerGroupAggregateUpdate(mlir::db::GroupAg
     // and the per-group folds stay row-aligned.
     const mlir::Value representative = chunks.front();
     setInsertionInto(ownerBlock(representative));
-    return _builder.create<nl::GroupAggregateUpdate>(_builder.getUnknownLoc(), state, chunks);
+    return _builder.create<nl::GroupAggregateUpdate>(_builder.getUnknownLoc(), state, mlir::Value(), chunks);
 }
 
 void DBLowering::lowerGroupAggregateDrain(mlir::db::GroupAggregate groupAggregate, mlir::Value state, nl::GroupAggregateUpdate update) {

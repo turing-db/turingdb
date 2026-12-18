@@ -244,7 +244,7 @@ def AggregateResult : NLOp<"aggregate_result", []> {
 // NOT Pure: each nl.group_aggregate_buffer is a distinct accumulator, so two must
 // never be CSE'd into one, and an unread one must not be DCE'd - resetting its
 // group table is a side effect (like nl.sort_buffer).
-def GroupAggregateBuffer : NLOp<"group_aggregate_buffer", []> {
+def GroupAggregateBuffer : NLOp<"group_aggregate_buffer", [DeclareOpInterfaceMethods<RowTagStateOpInterface>]> {
   let summary = "Create (and reset) a per-group accumulator for one grouped aggregation";
   let description = [{
     Sits at the top of the scope it governs - function scope for a top-level
@@ -260,6 +260,13 @@ def GroupAggregateBuffer : NLOp<"group_aggregate_buffer", []> {
     the shape appears. The result type is buildable and omitted.
 
       %state = nl.group_aggregate_buffer keys 1 aggregates [sum]
+
+    `tagged` makes each update name the row tag of its rows. A step's rows may then come out
+    of the order of their tags, and nl.restore_step_order ends the step: the drain emits the
+    groups the step made in the order of the first tag each took, the order they would have
+    been made in had the rows come in tag order.
+
+      %state = nl.group_aggregate_buffer keys 1 aggregates [count] tagged
   }];
 
   // keyCount is how many collected columns are grouping keys; kinds names each
@@ -267,10 +274,10 @@ def GroupAggregateBuffer : NLOp<"group_aggregate_buffer", []> {
   // partition the collected columns (checked during translation, where the column
   // count is known). kinds prints as its GroupAggregateKind keywords through the
   // shared custom<GroupAggregateKinds> directive (`[sum]`, not `[1]`).
-  let arguments = (ins UI64Attr:$keyCount, DenseI64ArrayAttr:$kinds);
+  let arguments = (ins UI64Attr:$keyCount, DenseI64ArrayAttr:$kinds, UnitAttr:$tagged);
   let results   = (outs NLGroupAggregateState:$state);
 
-  let assemblyFormat = "`keys` $keyCount `aggregates` custom<GroupAggregateKinds>($kinds) attr-dict";
+  let assemblyFormat = "`keys` $keyCount `aggregates` custom<GroupAggregateKinds>($kinds) (`tagged` $tagged^)? attr-dict";
   let hasVerifier = 1;
 }
 
@@ -280,7 +287,7 @@ def GroupAggregateBuffer : NLOp<"group_aggregate_buffer", []> {
 // NOT Pure: it folds the current chunk into the handle's group table, so it must
 // run exactly where it sits, once per producing-loop step, and must not be
 // hoisted, CSE'd or eliminated. The grouped sibling of nl.sort_collect.
-def GroupAggregateUpdate : NLOp<"group_aggregate_update", []> {
+def GroupAggregateUpdate : NLOp<"group_aggregate_update", [AttrSizedOperandSegments]> {
   let summary = "Fold this step's chunk of every column into a grouped accumulator";
   let description = [{
     Runs in the producing loop body, once per step. Assigns each row to its group
@@ -295,12 +302,18 @@ def GroupAggregateUpdate : NLOp<"group_aggregate_update", []> {
     so only the column chunk types are spelled here, after the colon.
 
       nl.group_aggregate_update %state, (%city, %score) : !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.nullable<i64>>
+
+    An update of a `tagged` buffer names the row tag of its rows, as the branch left it:
+
+      nl.group_aggregate_update %state, tag %tag, (%city, %score) : !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.nullable<i64>>
   }];
 
-  let arguments = (ins NLGroupAggregateStateHandle:$state, Variadic<NLChunk>:$columns);
+  let arguments = (ins NLGroupAggregateStateHandle:$state,
+                       Optional<NLUInt64Chunk>:$tag,
+                       Variadic<NLChunk>:$columns);
 
   let assemblyFormat = [{
-    $state `,` `(` $columns `)` attr-dict `:` qualified(type($columns))
+    $state `,` (`tag` $tag^ `,`)? `(` $columns `)` attr-dict `:` qualified(type($columns))
   }];
   let hasVerifier = 1;
 }
@@ -362,7 +375,8 @@ def CollectBuffer : NLOp<"collect_buffer", [DeclareOpInterfaceMethods<RowTagStat
 
     `tagged` makes each update name the row tag of the rows it appends. The branches of a WHEN
     each feed the collect the rows they take, so a step's rows come out of the order of their
-    input rows; nl.restore_step_order puts back that order at the end of the step.
+    input rows; nl.restore_step_order puts back that order at the end of the step, for the
+    values of each group and for the groups the step made, as nl.group_aggregate_buffer does.
 
       %buf = nl.collect_buffer keys 1 tagged
   }];
@@ -425,7 +439,8 @@ def RestoreStepOrder : NLOp<"restore_step_order", []> {
     may come out of the order of the tags, as the branches of a WHEN each feed the sink the
     rows they take. A collect then lists the values of the step in the order of their tags,
     the values of one tag in the order they came, as nl.row_drain hands on the rows of a row
-    buffer.
+    buffer, and a grouped sink emits the groups the step made in the order of the first tag
+    each took.
 
       nl.restore_step_order(%buf) : !nl.collect_state
   }];

@@ -355,6 +355,13 @@ public:
     // variables and runs the body (the nl.output) per chunk.
     static void runGroupAggregateLoop(NLExecutionContext* context, NLFunctionData* data);
 
+    // The reset and the update of a grouped aggregation taking the row tags, the end of a step
+    // of one, and its drain, which first moves the groups to the order the tags make them in
+    static void runTaggedGroupAggregateReset(NLExecutionContext* context, NLFunctionData* data);
+    static void runTaggedGroupAggregateUpdate(NLExecutionContext* context, NLFunctionData* data);
+    static void runGroupAggregateRestoreStepOrder(NLExecutionContext* context, NLFunctionData* data);
+    static void runTaggedGroupAggregateLoop(NLExecutionContext* context, NLFunctionData* data);
+
     // Empty a collect accumulator's group table, key buffers, value buffer and
     // per-group positions; runs each time its block runs.
     static void runCollectReset(NLExecutionContext* context, NLFunctionData* data);
@@ -378,6 +385,11 @@ public:
     // (the key values sliced, then a list cell spanning the group's elements) chunk by
     // chunk and running the body over each.
     static void runCollectLoop(NLExecutionContext* context, NLFunctionData* data);
+
+    // The drains of a collect taking the row tags, which first move the groups to the order the
+    // tags make them in
+    static void runTaggedUnwindCollectLoop(NLExecutionContext* context, NLFunctionData* data);
+    static void runTaggedCollectLoop(NLExecutionContext* context, NLFunctionData* data);
 
     static void runShortestPathReset(NLExecutionContext* context, NLFunctionData* data);
 
