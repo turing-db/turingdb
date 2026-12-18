@@ -114,6 +114,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         const mlir::Type element = mlir::cast<nl::ChunkType>(column.getType()).getElementType();
 
         const bool isDistinct = llvm::is_contained(distinctValues, static_cast<int64_t>(valueIndex));
+        const bool owns = !updatesOutliveBuffer(updateState, keyCount + valueIndex);
 
         NLCollectState::ValueColumn value;
         value._input = getColumn(column);
@@ -126,7 +127,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         if (isNullableList(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectOptContainerHandlers<ListView>(isDistinct, fold, listEmit);
+            NLExecutor::selectCollectOptContainerHandlers<ListView>(isDistinct, owns, fold, listEmit);
 
             value._buffer = allocListColumn();
             value._fold = fold;
@@ -134,7 +135,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         } else if (isNullableMap(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectOptContainerHandlers<MapView>(isDistinct, fold, listEmit);
+            NLExecutor::selectCollectOptContainerHandlers<MapView>(isDistinct, owns, fold, listEmit);
 
             value._buffer = allocColumnForKind(NLChunkKind::Map);
             value._fold = fold;
@@ -143,14 +144,14 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
             const NLChunkKind kind = getNullableChunkKind(column.getType());
 
             value._buffer = allocColumnForKind(kind);
-            value._fold = isDistinct ? NLExecutor::selectCollectDistinctFold(kind)
-                                     : NLExecutor::selectCollectFold(kind);
+            value._fold = isDistinct ? NLExecutor::selectCollectDistinctFold(kind, owns)
+                                     : NLExecutor::selectCollectFold(kind, owns);
             value._unwindCollectEmit = NLExecutor::selectUnwindCollectValueEmit(kind);
             value._listEmit = NLExecutor::selectCollectListEmit(kind);
         } else if (mlir::isa<storage::ListType>(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectContainerHandlers<ListView>(isDistinct, fold, listEmit);
+            NLExecutor::selectCollectContainerHandlers<ListView>(isDistinct, owns, fold, listEmit);
 
             value._buffer = allocListColumn();
             value._fold = fold;
@@ -158,7 +159,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         } else if (storage::namesAMap(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectContainerHandlers<MapView>(isDistinct, fold, listEmit);
+            NLExecutor::selectCollectContainerHandlers<MapView>(isDistinct, owns, fold, listEmit);
 
             value._buffer = allocColumnForKind(NLChunkKind::Map);
             value._fold = fold;
@@ -166,7 +167,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         } else if (mlir::isa<storage::AnyType>(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectTaggedHandlers(isDistinct, fold, listEmit);
+            NLExecutor::selectCollectTaggedHandlers(isDistinct, owns, fold, listEmit);
 
             value._buffer = allocCellColumn();
             value._fold = fold;
@@ -174,7 +175,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         } else if (mlir::isa<storage::PathType>(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectPathHandlers(isDistinct, fold, listEmit);
+            NLExecutor::selectCollectPathHandlers(isDistinct, owns, fold, listEmit);
 
             value._buffer = allocCellColumn();
             value._fold = fold;
@@ -184,7 +185,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
 
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectPlainHandlers(kind, isDistinct, fold, listEmit);
+            NLExecutor::selectCollectPlainHandlers(kind, isDistinct, owns, fold, listEmit);
 
             value._buffer = allocColumnForKind(kind);
             value._fold = fold;
