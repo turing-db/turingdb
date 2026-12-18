@@ -45,6 +45,44 @@ Aggregate producingAggregate(Value state) {
     return state.getDefiningOp<Aggregate>();
 }
 
+// Whether the kernel of @param kind gives one answer whatever the order its values of type
+// @param valueType come in. A double's -0.0 and 0.0 are equal and differ, a cell holds 1 and
+// 1.0 as equal values, and an average or a deviation rounds as it goes.
+bool foldsInAnyOrder(storage::GroupAggregateKind kind, Type valueType) {
+    const bool sumsExactly = llvm::isa_and_present<IntegerType, storage::DurationType>(valueType);
+    const bool equalValuesAreOne = sumsExactly || llvm::isa_and_present<storage::StringType, storage::DateTimeType>(valueType);
+
+    switch (kind) {
+        case storage::GroupAggregateKind::Count:
+        case storage::GroupAggregateKind::CountRows:
+        case storage::GroupAggregateKind::CountDistinct:
+            return true;
+        break;
+
+        case storage::GroupAggregateKind::Sum:
+        case storage::GroupAggregateKind::SumDistinct:
+            return sumsExactly;
+        break;
+
+        case storage::GroupAggregateKind::Min:
+        case storage::GroupAggregateKind::Max:
+            return equalValuesAreOne;
+        break;
+
+        case storage::GroupAggregateKind::Avg:
+        case storage::GroupAggregateKind::AvgDistinct:
+        case storage::GroupAggregateKind::StDev:
+        case storage::GroupAggregateKind::StDevP:
+        case storage::GroupAggregateKind::StDevDistinct:
+        case storage::GroupAggregateKind::StDevPDistinct:
+        case storage::GroupAggregateKind::First:
+            return false;
+        break;
+    }
+
+    return false;
+}
+
 }
 
 // A count read off the graph's node counts is the same single unsigned tally
@@ -237,6 +275,13 @@ LogicalResult CollectUpdate::verify() {
         return emitOpError("state must come from an nl.collect_buffer");
     }
 
+    const bool tagged = buffer.getTagged();
+    if (tagged && !getTag()) {
+        return emitOpError("must name the row tag of its rows: its nl.collect_buffer is tagged");
+    } else if (!tagged && getTag()) {
+        return emitOpError("names a row tag, but its nl.collect_buffer is not tagged");
+    }
+
     // Bound keyCount by the real column count first: summing keyCount + aggregateCount
     // could wrap in unsigned 64-bit and let a pathological keyCount slip past into
     // out-of-bounds translation.
@@ -257,6 +302,23 @@ LogicalResult CollectUpdate::verify() {
 
     const size_t valueCount = columnCount - keyCount - aggregateCount;
 
+    if (tagged) {
+        const llvm::ArrayRef<int64_t> kinds = buffer.getKinds().value_or(llvm::ArrayRef<int64_t> {});
+        const OperandRange aggregateInputs = columns.take_back(aggregateCount);
+
+        for (const auto [kind, input] : llvm::zip_equal(kinds, aggregateInputs)) {
+            const storage::GroupAggregateKind aggregateKind = static_cast<storage::GroupAggregateKind>(kind);
+            const Type valueType = aggregateValueType(input.getType());
+
+            if (!foldsInAnyOrder(aggregateKind, valueType)) {
+                return emitOpError("takes row tags, but its ") << storage::stringifyGroupAggregateKind(aggregateKind)
+                                                               << " of "
+                                                               << valueType
+                                                               << " depends on the order its rows come in";
+            }
+        }
+    }
+
     // Every deduplicating value names one of the collected columns.
     if (const std::optional<llvm::ArrayRef<int64_t>> distinctValues = buffer.getDistinctValues()) {
         for (const int64_t valueIndex : *distinctValues) {
@@ -267,6 +329,27 @@ LogicalResult CollectUpdate::verify() {
                                                             << " collected columns";
             }
         }
+    }
+
+    return success();
+}
+
+LogicalResult CollectBuffer::verify() {
+    if (getTagged() && getDistinctValues()) {
+        return emitOpError("cannot take row tags and dedupe its values: the value it keeps depends on the order the rows come in");
+    }
+
+    return success();
+}
+
+bool CollectBuffer::takesRowTags() {
+    return getTagged();
+}
+
+LogicalResult RestoreStepOrder::verify() {
+    RowTagStateOpInterface state = getState().getDefiningOp<RowTagStateOpInterface>();
+    if (!state || !state.takesRowTags()) {
+        return emitOpError("requires the state of a sink whose updates name the row tags");
     }
 
     return success();

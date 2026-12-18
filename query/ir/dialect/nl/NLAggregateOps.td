@@ -343,7 +343,7 @@ def GroupAggregate : NLOp<"group_aggregate", [Pure, DeclareOpInterfaceMethods<Vi
 * CollectBuffer
 */
 // NOT Pure: a distinct accumulator (no CSE); resetting its group table is a side effect.
-def CollectBuffer : NLOp<"collect_buffer", []> {
+def CollectBuffer : NLOp<"collect_buffer", [DeclareOpInterfaceMethods<RowTagStateOpInterface>]> {
   let summary = "Create (and reset) a per-group value-list accumulator for one collect";
   let description = [{
     Hoisted above the loops; produces the !nl.collect_state handle nl.collect_update
@@ -359,6 +359,12 @@ def CollectBuffer : NLOp<"collect_buffer", []> {
     key count is: the update carries no spec of its own.
 
       %buf = nl.collect_buffer keys 0 distinct [1]
+
+    `tagged` makes each update name the row tag of the rows it appends. The branches of a WHEN
+    each feed the collect the rows they take, so a step's rows come out of the order of their
+    input rows; nl.restore_step_order puts back that order at the end of the step.
+
+      %buf = nl.collect_buffer keys 1 tagged
   }];
 
   // keyCount is unsigned; 0 is a valid ungrouped collect, so nothing to verify here
@@ -367,20 +373,22 @@ def CollectBuffer : NLOp<"collect_buffer", []> {
   // after the value columns, and is absent when the collect reduces nothing beside it.
   let arguments = (ins UI64Attr:$keyCount,
                        OptionalAttr<DenseI64ArrayAttr>:$kinds,
-                       OptionalAttr<DenseI64ArrayAttr>:$distinctValues);
+                       OptionalAttr<DenseI64ArrayAttr>:$distinctValues,
+                       UnitAttr:$tagged);
   let results   = (outs NLCollectState:$state);
 
   let assemblyFormat = [{
     `keys` $keyCount (`aggregates` custom<GroupAggregateKinds>($kinds)^)?
-    (`distinct` custom<ColumnIndices>($distinctValues)^)? attr-dict
+    (`distinct` custom<ColumnIndices>($distinctValues)^)? (`tagged` $tagged^)? attr-dict
   }];
+  let hasVerifier = 1;
 }
 
 /**
 * CollectUpdate
 */
 // NOT Pure: appends to the per-group lists; must run where it sits, once per step.
-def CollectUpdate : NLOp<"collect_update", []> {
+def CollectUpdate : NLOp<"collect_update", [AttrSizedOperandSegments]> {
   let summary = "Append this step's rows to the per-group value lists";
   let description = [{
     Assigns each row to its group by the grouping-key tuple and appends its values to
@@ -388,14 +396,43 @@ def CollectUpdate : NLOp<"collect_update", []> {
     buffer's `keys`; nulls are dropped (Cypher collect ignores them).
 
       nl.collect_update %buf, (%city, %name) : !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.nullable<!storage.string>>
+
+    An update of a `tagged` buffer names the row tag of its rows, as the branch left it:
+
+      nl.collect_update %buf, tag %tag, (%city, %name) : !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.nullable<!storage.string>>
   }];
 
-  let arguments = (ins NLCollectStateHandle:$state, Variadic<NLChunk>:$columns);
+  let arguments = (ins NLCollectStateHandle:$state,
+                       Optional<NLUInt64Chunk>:$tag,
+                       Variadic<NLChunk>:$columns);
 
   let assemblyFormat = [{
-    $state `,` `(` $columns `)` attr-dict `:` qualified(type($columns))
+    $state `,` (`tag` $tag^ `,`)? `(` $columns `)` attr-dict `:` qualified(type($columns))
   }];
 
+  let hasVerifier = 1;
+}
+
+/**
+* RestoreStepOrder
+*/
+// NOT Pure: it reorders what the state holds, so it must run where it sits, once per step.
+def RestoreStepOrder : NLOp<"restore_step_order", []> {
+  let summary = "Put the rows a sink took in a step back in the order of their row tags";
+  let description = [{
+    Ends a step of a sink whose updates name the row tag of each row, the state coming from
+    an op implementing RowTagStateOpInterface whose updates take the tags. A step's updates
+    may come out of the order of the tags, as the branches of a WHEN each feed the sink the
+    rows they take. A collect then lists the values of the step in the order of their tags,
+    the values of one tag in the order they came, as nl.row_drain hands on the rows of a row
+    buffer.
+
+      nl.restore_step_order(%buf) : !nl.collect_state
+  }];
+
+  let arguments = (ins AnyType:$state);
+
+  let assemblyFormat = "`(` $state `)` attr-dict `:` qualified(type($state))";
   let hasVerifier = 1;
 }
 

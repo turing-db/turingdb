@@ -17,5 +17,7 @@
 #include "IRRowAlignment.h"
 #include "IRViewSource.h"
 
+#include "NLInterfaces.h.inc"
+
 #define GET_OP_CLASSES
 #include "NLOps.h.inc"

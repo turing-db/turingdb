@@ -624,6 +624,8 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             translateCollectBuffer(collectBuffer, body);
         } else if (nl::CollectUpdate collectUpdate = mlir::dyn_cast<nl::CollectUpdate>(operation)) {
             translateCollectUpdate(collectUpdate, body);
+        } else if (nl::RestoreStepOrder restore = mlir::dyn_cast<nl::RestoreStepOrder>(operation)) {
+            translateRestoreStepOrder(restore, body);
         } else if (nl::NodeSetBuffer nodeSetBuffer = mlir::dyn_cast<nl::NodeSetBuffer>(operation)) {
             translateNodeSetBuffer(nodeSetBuffer, body);
         } else if (nl::NodeSetCollect nodeSetCollect = mlir::dyn_cast<nl::NodeSetCollect>(operation)) {
