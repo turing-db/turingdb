@@ -18,6 +18,9 @@ public:
 
     size_t getThreadID() const { return _threadID; }
 
+    // Called each time the worker wakes, with work or without, at least once a second
+    virtual void onWake() {}
+
 private:
     size_t _threadID {0};
 

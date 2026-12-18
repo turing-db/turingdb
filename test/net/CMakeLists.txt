@@ -81,6 +81,7 @@ add_turing_test(test_net_protocol_error_response ProtocolErrorResponseTest.cpp)
 add_turing_test(test_net_server_buffer_limit ServerBufferLimitTest.cpp)
 
 add_turing_test(test_net_tcp_server_bound_port TCPServerBoundPortTest.cpp)
+add_turing_test(test_net_tcp_server_wake TCPServerWakeTest.cpp)
 
 add_turing_test(test_net_server_descriptor_zero ServerDescriptorZeroTest.cpp)
 

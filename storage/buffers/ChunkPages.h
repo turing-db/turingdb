@@ -15,6 +15,11 @@ public:
     // one reads zeros
     static void purge(void* begin, size_t bytes);
 
+    // Lets the kernel take the pages wholly inside a range when it needs memory; until then a
+    // page keeps its bytes. The cache never reads a free block, so a block that comes back
+    // holding old bytes or zeros is the same to it.
+    static void freeLazily(void* begin, size_t bytes);
+
     static void release(void* begin, size_t bytes);
 
     static size_t getPageSize();

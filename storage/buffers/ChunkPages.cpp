@@ -18,6 +18,23 @@ constexpr int RESERVE_FLAGS = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
 constexpr int RESERVE_FLAGS = MAP_PRIVATE | MAP_ANONYMOUS;
 #endif
 
+// Blocks are carved at multiples of 32 KiB, so under pages of 64 KiB a block may start or
+// end inside a page another block shares: only the pages wholly inside the range are its own
+bool findWholePages(void* begin, size_t bytes, void*& pages, size_t& pageBytes) {
+    static const size_t pageSize = ChunkPages::getPageSize();
+    const uintptr_t start = reinterpret_cast<uintptr_t>(begin);
+    const uintptr_t firstPage = (start + pageSize - 1) & ~(pageSize - 1);
+    const uintptr_t endPage = (start + bytes) & ~(pageSize - 1);
+    if (firstPage >= endPage) {
+        return false;
+    }
+
+    pages = reinterpret_cast<void*>(firstPage);
+    pageBytes = endPage - firstPage;
+
+    return true;
+}
+
 }
 
 void* ChunkPages::reserve(size_t bytes) {
@@ -30,18 +47,11 @@ void* ChunkPages::reserve(size_t bytes) {
 }
 
 void ChunkPages::purge(void* begin, size_t bytes) {
-    // Blocks are carved at multiples of 32 KiB, so under pages of 64 KiB a block may start or
-    // end inside a page another block shares: only the pages wholly inside the range go
-    static const size_t pageSize = getPageSize();
-    const uintptr_t start = reinterpret_cast<uintptr_t>(begin);
-    const uintptr_t firstPage = (start + pageSize - 1) & ~(pageSize - 1);
-    const uintptr_t endPage = (start + bytes) & ~(pageSize - 1);
-    if (firstPage >= endPage) {
+    void* pages = nullptr;
+    size_t pageBytes = 0;
+    if (!findWholePages(begin, bytes, pages, pageBytes)) {
         return;
     }
-
-    void* const pages = reinterpret_cast<void*>(firstPage);
-    const size_t pageBytes = endPage - firstPage;
 
 #if defined(__APPLE__)
     void* const replaced = mmap(pages, pageBytes, PROT_READ | PROT_WRITE, RESERVE_FLAGS | MAP_FIXED, -1, 0);
@@ -50,6 +60,17 @@ void ChunkPages::purge(void* begin, size_t bytes) {
     const int status = madvise(pages, pageBytes, MADV_DONTNEED);
     bioassert(status == 0, "ChunkPages::purge: madvise failed");
 #endif
+}
+
+void ChunkPages::freeLazily(void* begin, size_t bytes) {
+    void* pages = nullptr;
+    size_t pageBytes = 0;
+    if (!findWholePages(begin, bytes, pages, pageBytes)) {
+        return;
+    }
+
+    const int status = madvise(pages, pageBytes, MADV_FREE);
+    bioassert(status == 0, "ChunkPages::freeLazily: madvise failed");
 }
 
 void ChunkPages::release(void* begin, size_t bytes) {
