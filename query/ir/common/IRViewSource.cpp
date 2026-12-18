@@ -2,6 +2,37 @@
 
 using namespace db;
 
+ViewSourceCallSites::ViewSourceCallSites()
+{
+}
+
+ViewSourceCallSites::~ViewSourceCallSites() {
+}
+
+void ViewSourceCallSites::clear() {
+    _calls.clear();
+    _function = nullptr;
+    _knowsCalls = false;
+}
+
+void ViewSourceCallSites::markFilled(mlir::Operation* function, bool knowsCalls) {
+    _function = function;
+    _knowsCalls = knowsCalls;
+}
+
+void ViewSourceCallSites::addCall(mlir::Operation* body, mlir::Operation* call) {
+    _calls[body].push_back(call);
+}
+
+llvm::ArrayRef<mlir::Operation*> ViewSourceCallSites::getCalls(mlir::Operation* body) const {
+    const auto calls = _calls.find(body);
+    if (calls == _calls.end()) {
+        return {};
+    }
+
+    return calls->second;
+}
+
 ViewSource::ViewSource()
 {
 }

@@ -88,15 +88,10 @@ void setAppendedSource(Value state, size_t chunk, db::ViewSource& source) {
     }
 }
 
-// The calls that run the body of @param subroutine: those of its handle, and those of the
-// argument of a body a call binds it to, through as many bodies as pass it on. False where a
-// handle goes anywhere but a call.
-bool collectCallsOf(Subroutine subroutine, llvm::SmallVectorImpl<Call>& calls) {
-    Operation* const function = subroutine->getParentOfType<func::FuncOp>();
-    if (!function) {
-        return false;
-    }
-
+// The calls that run each subroutine body of @param function: those of its handle, and those of
+// the argument of a body a call binds it to, through as many bodies as pass it on. No call is
+// known where a handle goes anywhere but a call.
+void fillCallSites(Operation* function, db::ViewSourceCallSites& callSites) {
     llvm::SmallVector<Call> functionCalls;
     llvm::DenseMap<Value, llvm::SmallVector<Operation*, 2>> bodies;
     bool usedElsewhere = false;
@@ -105,6 +100,8 @@ bool collectCallsOf(Subroutine subroutine, llvm::SmallVectorImpl<Call>& calls) {
         return llvm::all_of(handle.getUsers(), [](Operation* user) { return isa<Call>(user); });
     };
 
+    callSites.clear();
+    callSites.countWalk();
     function->walk([&](Operation* op) {
         if (Call call = dyn_cast<Call>(op)) {
             functionCalls.push_back(call);
@@ -120,7 +117,8 @@ bool collectCallsOf(Subroutine subroutine, llvm::SmallVectorImpl<Call>& calls) {
     });
 
     if (usedElsewhere) {
-        return false;
+        callSites.markFilled(function, false);
+        return;
     }
 
     bool changed = true;
@@ -153,14 +151,13 @@ bool collectCallsOf(Subroutine subroutine, llvm::SmallVectorImpl<Call>& calls) {
         }
     }
 
-    Operation* const self = subroutine.getOperation();
     for (Call call : functionCalls) {
-        if (llvm::is_contained(bodies.lookup(call.getSubroutine()), self)) {
-            calls.push_back(call);
+        for (Operation* const body : bodies.lookup(call.getSubroutine())) {
+            callSites.addCall(body, call.getOperation());
         }
     }
 
-    return true;
+    callSites.markFilled(function, true);
 }
 
 }
@@ -352,15 +349,25 @@ void For::getViewSource(Value value, db::ViewSource& source) {
 
 void Subroutine::getViewSource(Value value, db::ViewSource& source) {
     const BlockArgument argument = dyn_cast<BlockArgument>(value);
-    llvm::SmallVector<Call> calls;
-    if (!argument || !collectCallsOf(*this, calls)) {
+    db::ViewSourceCallSites* const callSites = source.getCallSites();
+    Operation* const function = getOperation()->getParentOfType<func::FuncOp>();
+    if (!argument || !callSites || !function) {
+        source.setItself();
+        return;
+    }
+
+    if (!callSites->isFilledFor(function)) {
+        fillCallSites(function, *callSites);
+    }
+
+    if (!callSites->knowsCalls()) {
         source.setItself();
         return;
     }
 
     source.setCallers();
-    for (Call call : calls) {
-        source.addValue(call.getArguments()[argument.getArgNumber()]);
+    for (Operation* const call : callSites->getCalls(getOperation())) {
+        source.addValue(cast<Call>(call).getArguments()[argument.getArgNumber()]);
     }
 }
 
