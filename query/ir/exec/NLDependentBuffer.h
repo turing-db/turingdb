@@ -8,6 +8,7 @@
 
 #include "NLGroupHashTable.h"
 #include "NLValueStore.h"
+#include "buffers/ChunkVector.h"
 
 namespace db {
 
@@ -34,9 +35,9 @@ public:
     struct ConditionColumn {
         size_t _column {0};
         ConditionColumnFill _fill {nullptr};
-        std::vector<int64_t> _integers;
-        std::vector<uint8_t> _flags;
-        std::vector<uint8_t> _valid;
+        ChunkVector<int64_t> _integers;
+        ChunkVector<uint8_t> _flags;
+        ChunkVector<uint8_t> _valid;
     };
 
     NLDependentBuffer();
@@ -76,7 +77,7 @@ public:
     // runs over, in the order they appear. A file numbers rows too, so the slots hold until
     // the next file.
     std::span<const size_t> getRowSlots() const { return _keyTable.getRowGroups(); }
-    const std::vector<size_t>& getKeyRowsToCompute() const { return _keyRowsToCompute; }
+    const ChunkVector<size_t>& getKeyRowsToCompute() const { return _keyRowsToCompute; }
 
     // The rows of the last enter whose key an earlier row numbered, in this chunk or an
     // earlier one: the rows whose body the table saves once it keeps their keys
@@ -105,7 +106,7 @@ public:
     Run getRun(size_t slot) const { return _runs[slot]; }
 
     // The rows of the column buffers, in run order
-    const std::vector<size_t>& getRowOrder() const { return _rowOrder; }
+    const ChunkVector<size_t>& getRowOrder() const { return _rowOrder; }
 
     // The rows the column buffers hold: sealed, filed under the open batch, or left by a batch
     // abandoned partway
@@ -121,9 +122,9 @@ private:
     NLValueStore _values;
 
     std::vector<Run> _runs;
-    std::vector<size_t> _rowOrder;
+    ChunkVector<size_t> _rowOrder;
     std::vector<bool> _held;
-    std::vector<size_t> _keyRowsToCompute;
+    ChunkVector<size_t> _keyRowsToCompute;
     size_t _knownRowCount {0};
     size_t _bufferRowCount {0};
     bool _keepsChunk {false};
@@ -131,12 +132,12 @@ private:
 
     // The open batch: its slots, the position of each slot in it, and the slot of each row
     // filed since it opened
-    std::vector<size_t> _batchSlots;
-    std::vector<size_t> _batchPositions;
-    std::vector<size_t> _pendingSlots;
+    ChunkVector<size_t> _batchSlots;
+    ChunkVector<size_t> _batchPositions;
+    ChunkVector<size_t> _pendingSlots;
 
     // The rows each slot of the batch holds, then where its run begins, while it is sealed
-    std::vector<size_t> _slotPositions;
+    ChunkVector<size_t> _slotPositions;
 };
 
 }

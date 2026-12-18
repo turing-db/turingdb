@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "NLSerializedKey.h"
+#include "buffers/ChunkVector.h"
 #include "buffers/StringBuffer.h"
 #include "columns/ColumnVector.h"
 
@@ -103,7 +104,7 @@ class NLGroupAssignment {
 public:
     static constexpr size_t NO_GROUP = std::numeric_limits<size_t>::max();
 
-    NLGroupAssignment(std::span<size_t> groups, std::vector<size_t>& newGroupRows, size_t& groupCount);
+    NLGroupAssignment(std::span<size_t> groups, ChunkVector<size_t>& newGroupRows, size_t& groupCount);
     ~NLGroupAssignment();
 
     size_t getRowCount() const { return _groups.size(); }
@@ -115,7 +116,7 @@ public:
 
 private:
     std::span<size_t> _groups;
-    std::vector<size_t>& _newGroupRows;
+    ChunkVector<size_t>& _newGroupRows;
     size_t& _groupCount;
 };
 
@@ -214,7 +215,7 @@ private:
 
     NLPackedKeyBatch<Key, NullAside> _batch;
     std::vector<uint64_t> _batchHashes;
-    std::vector<Cell> _cells;
+    ChunkVector<Cell> _cells;
     size_t _filledCells {0};
     size_t _nullGroup {NLGroupAssignment::NO_GROUP};
 
@@ -256,7 +257,7 @@ private:
         bool isEmpty() const { return _value == NO_VALUE; }
     };
 
-    std::vector<Cell> _cells;
+    ChunkVector<Cell> _cells;
     size_t _filledCells {0};
     StringBuffer _keys;
     NLSerializedKey _key {&_keys};
@@ -305,7 +306,7 @@ private:
     NLKeyAppendFunction _keyAppend {nullptr};
     NLByteKeyCells _numbers;
     size_t _numberCount {0};
-    std::vector<uint64_t> _rowNumbers;
+    ChunkVector<uint64_t> _rowNumbers;
 
     uint64_t numberOf(const Column* column, size_t row);
 };
@@ -354,7 +355,7 @@ public:
     // The group of each row the last assign mapped, and the rows that created a group, in order
     const ColumnVector<size_t>* getRowGroupColumn() const { return &_rowGroups; }
     std::span<const size_t> getRowGroups() const { return _rowGroups.getRaw(); }
-    const std::vector<size_t>& getNewGroupRows() const { return _newGroupRows; }
+    const ChunkVector<size_t>& getNewGroupRows() const { return _newGroupRows; }
 
     // Key a column of group indices, such as getRowGroupColumn's, in another table
     static void buildRowGroupKey(NLGroupHashKey& key);
@@ -396,7 +397,7 @@ private:
     Table _table;
     size_t _groupCount {0};
     ColumnVector<size_t> _rowGroups;
-    std::vector<size_t> _newGroupRows;
+    ChunkVector<size_t> _newGroupRows;
 
     template <typename PackedTable>
     void choosePackedTable(size_t bitmapBytes);

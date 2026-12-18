@@ -13,6 +13,7 @@
 
 #include "NLGroupHashTable.h"
 
+#include "buffers/ChunkVector.h"
 #include "columns/ColumnOptVector.h"
 
 #include "TuringTest.h"
@@ -90,7 +91,7 @@ protected:
             fillColumn(column, step, shapes[step]);
 
             std::vector<size_t> groups(ROW_COUNT, NLGroupAssignment::NO_GROUP);
-            std::vector<size_t> newGroupRows;
+            ChunkVector<size_t> newGroupRows;
             NLGroupAssignment assignment(groups, newGroupRows, groupCount);
 
             const Column* keyColumn = &column;
@@ -101,7 +102,7 @@ protected:
             reference.assign(column, expectedGroups, expectedNewGroupRows);
 
             EXPECT_EQ(groups, expectedGroups);
-            EXPECT_EQ(newGroupRows, expectedNewGroupRows);
+            EXPECT_EQ(std::vector<size_t>(newGroupRows.begin(), newGroupRows.end()), expectedNewGroupRows);
             EXPECT_EQ(groupCount, reference._groupOfKey.size());
         }
     }

@@ -59,9 +59,11 @@ void appendRowGroupKey(const Column* column, size_t row, NLSerializedKey& key) {
 }
 
 // Re-place every filled cell of a table, which is kept at most half full, into one twice its size
-template <typename Cell, typename CellHash>
-void growCells(std::vector<Cell>& cells, CellHash cellHash) {
-    std::vector<Cell> grown(cells.size() * 2);
+template <typename Cells, typename CellHash>
+void growCells(Cells& cells, CellHash cellHash) {
+    using Cell = typename Cells::value_type;
+
+    Cells grown(cells.size() * 2);
     const size_t mask = grown.size() - 1;
 
     for (const Cell& cell : cells) {
@@ -82,7 +84,7 @@ void growCells(std::vector<Cell>& cells, CellHash cellHash) {
 
 }
 
-NLGroupAssignment::NLGroupAssignment(std::span<size_t> groups, std::vector<size_t>& newGroupRows, size_t& groupCount)
+NLGroupAssignment::NLGroupAssignment(std::span<size_t> groups, ChunkVector<size_t>& newGroupRows, size_t& groupCount)
     : _groups(groups),
     _newGroupRows(newGroupRows),
     _groupCount(groupCount)

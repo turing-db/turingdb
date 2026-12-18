@@ -12,6 +12,7 @@
 #include "ID.h"
 #include "NLStepBuffers.h"
 #include "NLValueStore.h"
+#include "buffers/ChunkVector.h"
 #include "columns/ColumnVector.h"
 #include "list/ListBuffer.h"
 #include "list/ListView.h"
@@ -525,21 +526,21 @@ public:
     NLListItemReadFunction getValueRead() const { return _valueRead; }
     void setValueRead(NLListItemReadFunction valueRead) { _valueRead = valueRead; }
 
-    std::vector<ListBuffer<>::ListItemVariant>& stagedElements() { return _stagedElements; }
+    ChunkVector<ListBuffer<>::ListItemVariant>& stagedElements() { return _stagedElements; }
 
     // The copies of the staged elements, which the body's later runs would otherwise empty
     // the buffers of
     NLValueStore& stagedValues() { return _stagedValues; }
-    std::vector<size_t>& stagedCounts() { return _stagedCounts; }
+    ChunkVector<size_t>& stagedCounts() { return _stagedCounts; }
 
 private:
     Column* _result {nullptr};
     NLStepBuffers* _stepBuffers {nullptr};
     NLListItemReadFunction _valueRead {nullptr};
 
-    std::vector<ListBuffer<>::ListItemVariant> _stagedElements;
+    ChunkVector<ListBuffer<>::ListItemVariant> _stagedElements;
     NLValueStore _stagedValues;
-    std::vector<size_t> _stagedCounts;
+    ChunkVector<size_t> _stagedCounts;
 };
 
 // How many elements of a list a predicate must hold for; the interpreter-side
@@ -580,18 +581,18 @@ public:
     NLTruthReadFunction getTruthRead() const { return _truthRead; }
     void setTruthRead(NLTruthReadFunction truthRead) { _truthRead = truthRead; }
 
-    std::vector<size_t>& trueCounts() { return _trueCounts; }
-    std::vector<size_t>& falseCounts() { return _falseCounts; }
-    std::vector<size_t>& nullCounts() { return _nullCounts; }
+    ChunkVector<size_t>& trueCounts() { return _trueCounts; }
+    ChunkVector<size_t>& falseCounts() { return _falseCounts; }
+    ChunkVector<size_t>& nullCounts() { return _nullCounts; }
 
 private:
     Column* _result {nullptr};
     ListPredicateKind _kind {ListPredicateKind::All};
     NLTruthReadFunction _truthRead {nullptr};
 
-    std::vector<size_t> _trueCounts;
-    std::vector<size_t> _falseCounts;
-    std::vector<size_t> _nullCounts;
+    ChunkVector<size_t> _trueCounts;
+    ChunkVector<size_t> _falseCounts;
+    ChunkVector<size_t> _nullCounts;
 };
 
 // The per-row fold of `reduce(acc = init, x IN xs | f(acc, x))`, nl.reduce's data and
@@ -660,9 +661,9 @@ public:
     ColumnVector<size_t>* getRows() { return &_rows; }
     ColumnVector<size_t>* getPositions() { return &_positions; }
 
-    std::vector<size_t>& elementCounts() { return _elementCounts; }
-    std::vector<size_t>& reachingRows() { return _reachingRows; }
-    std::vector<size_t>& endedRows() { return _endedRows; }
+    ChunkVector<size_t>& elementCounts() { return _elementCounts; }
+    ChunkVector<size_t>& reachingRows() { return _reachingRows; }
+    ChunkVector<size_t>& endedRows() { return _endedRows; }
 
     NLStmtContainer* getStmts() { return &_stmts; }
     const NLStmtContainer* getStmts() const { return &_stmts; }
@@ -702,9 +703,9 @@ private:
 
     ColumnVector<size_t> _rows;
     ColumnVector<size_t> _positions;
-    std::vector<size_t> _elementCounts;
-    std::vector<size_t> _reachingRows;
-    std::vector<size_t> _endedRows;
+    ChunkVector<size_t> _elementCounts;
+    ChunkVector<size_t> _reachingRows;
+    ChunkVector<size_t> _endedRows;
 };
 
 // nl.all_reduce data: nl.reduce's fold, whose accumulator is a column of its own, the

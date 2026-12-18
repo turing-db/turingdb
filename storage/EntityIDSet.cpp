@@ -67,16 +67,16 @@ bool EntityIDSet::insert(uint64_t id) {
     return inserted;
 }
 
-void EntityIDSet::insertRows(std::span<const NodeID> ids, size_t firstRow, std::vector<size_t>& newRows) {
+void EntityIDSet::insertRows(std::span<const NodeID> ids, size_t firstRow, ChunkVector<size_t>& newRows) {
     insertRowsOf(ids, firstRow, newRows);
 }
 
-void EntityIDSet::insertRows(std::span<const EdgeID> ids, size_t firstRow, std::vector<size_t>& newRows) {
+void EntityIDSet::insertRows(std::span<const EdgeID> ids, size_t firstRow, ChunkVector<size_t>& newRows) {
     insertRowsOf(ids, firstRow, newRows);
 }
 
 template <typename IDType>
-void EntityIDSet::insertRowsOf(std::span<const IDType> ids, size_t firstRow, std::vector<size_t>& newRows) {
+void EntityIDSet::insertRowsOf(std::span<const IDType> ids, size_t firstRow, ChunkVector<size_t>& newRows) {
     const size_t idCount = ids.size();
 
     for (size_t index = 0; index < idCount; index++) {

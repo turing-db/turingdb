@@ -852,9 +852,9 @@ void mergeCaseBranchByBranch(NLCaseData* caseData) {
 
     caseData->getResetValid()(result, rowCount);
 
-    std::vector<size_t>& reaching = caseData->reachingRows();
-    std::vector<size_t>& taken = caseData->takenRows();
-    std::vector<size_t>& rest = caseData->restRows();
+    ChunkVector<size_t>& reaching = caseData->reachingRows();
+    ChunkVector<size_t>& taken = caseData->takenRows();
+    ChunkVector<size_t>& rest = caseData->restRows();
 
     // The three hold row numbers up to the row count and are overwritten before they are
     // read, so they only ever grow

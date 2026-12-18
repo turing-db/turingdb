@@ -67,3 +67,4 @@ target_sources(test_query_ir_record_table_kept_views PRIVATE ${IR_TEST_DIR}/Kept
 # Every kernel that makes a view of a path's row keeps the rows of a step, after a walk and after a sort.
 add_turing_test(test_query_ir_path_row_views PathRowViewsTest.cpp)
 target_sources(test_query_ir_path_row_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
+add_ir_tests(test_query_ir_executor_arrays_cache ExecutorArraysCacheTest.cpp)

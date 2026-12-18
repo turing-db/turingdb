@@ -8,6 +8,7 @@
 
 #include "Bitmask.h"
 #include "ID.h"
+#include "buffers/ChunkVector.h"
 
 namespace db {
 
@@ -29,8 +30,8 @@ public:
 
     // Insert the IDs of rows firstRow, firstRow + 1... and append to @param newRows the rows
     // whose ID was not in the set, in order
-    void insertRows(std::span<const NodeID> ids, size_t firstRow, std::vector<size_t>& newRows);
-    void insertRows(std::span<const EdgeID> ids, size_t firstRow, std::vector<size_t>& newRows);
+    void insertRows(std::span<const NodeID> ids, size_t firstRow, ChunkVector<size_t>& newRows);
+    void insertRows(std::span<const EdgeID> ids, size_t firstRow, ChunkVector<size_t>& newRows);
 
     bool contains(uint64_t id) const;
 
@@ -51,7 +52,7 @@ private:
     uint64_t _maxSpilledID {0};
 
     template <typename IDType>
-    void insertRowsOf(std::span<const IDType> ids, size_t firstRow, std::vector<size_t>& newRows);
+    void insertRowsOf(std::span<const IDType> ids, size_t firstRow, ChunkVector<size_t>& newRows);
 
     bool insertInBitmap(uint64_t id);
     bool insertPastBitmap(uint64_t id);

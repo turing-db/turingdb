@@ -408,7 +408,7 @@ void NLTranslator::bindProcedureResults(NLProcedureState* state, mlir::ValueRang
                           "names the same handle");
     }
 
-    const std::vector<size_t>& yieldIndices = state->yieldIndices();
+    const ChunkVector<size_t>& yieldIndices = state->yieldIndices();
     if (chunks.size() != yieldIndices.size()) {
         throw IRException(fmt::format("A procedure call produces {} chunks, but its nl.procedure "
                                       "yields {} return values",
