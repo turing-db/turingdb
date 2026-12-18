@@ -154,23 +154,46 @@ private:
         mlir::Operation* _update {nullptr};
     };
 
+    // An aggregate a sink folds: its kind over its input column
+    struct SinkFold {
+        mlir::storage::GroupAggregateKind _kind {};
+        mlir::Value _input;
+    };
+
     // The ops after the op starting a stream, such as the first dependent join of a stream,
     // which the paths of that op run: they are lowered once, in the tail each path calls. The
     // tail feeds the sinks among them, drained once after. It ends in a row buffer before _cut
     // where it cannot lower the rest, unless a column the rest reads holds for its step only:
     // then a join runs its chain alone. Ops making no rows, such as constants and the factors
     // of later joins, are lowered ahead.
+    //
+    // A WHEN tagging its rows hands a step's rows to its tail out of their order. Its tail
+    // streams the ops keeping each row in its place, and the sinks giving today's answer when
+    // fed by row tag, which takes _rowTag; its row buffer drains by the tag. Whether a sink
+    // does rests on the chunk types its tail reads, so the tail can be cut at a sink.
     struct RowStream {
         mlir::Operation* _start {nullptr};
         mlir::Block* _root {nullptr};
+        mlir::Block* _drainRoot {nullptr};
         mlir::Operation* _cut {nullptr};
         bool _runsTheChainAlone {false};
+        bool _restoresTagOrder {false};
         llvm::SmallVector<mlir::Operation*, 8> _ahead;
         llvm::DenseSet<mlir::Operation*> _streamed;
         llvm::SmallVector<StreamSink, 4> _sinks;
         mlir::Value _rowBuffer;
+        mlir::Value _rowTag;
         llvm::SmallVector<mlir::Value, 8> _crossing;
         mlir::nl::RowCollect _rowCollect;
+    };
+
+    // Where the branches of a union or a WHEN hand on the rows they yield: the row buffer
+    // drained after them, or the tail of the row stream they start, which each branch calls
+    struct BranchFeed {
+        mlir::Value _rowBuffer;
+        mlir::nl::Subroutine _tail;
+        llvm::SmallVector<mlir::nl::RowCollect, 4> _collects;
+        llvm::SmallVector<mlir::nl::Call, 4> _calls;
     };
 
     class FoldInsertionRecorder : public mlir::OpBuilder::Listener {
@@ -735,6 +758,13 @@ private:
     void lowerStreamSink(StreamSink& sink);
     void closeRowStream(RowStream& stream);
 
+    // Ends the tail of @param stream in a row buffer before @param cut, a sink it matched
+    void cutRowStream(RowStream& stream, mlir::Operation* cut);
+
+    // The columns of @param streamedValues the ops from the cut of @param stream on read, in
+    // the order they first read them
+    static void collectCrossingColumns(RowStream& stream, const llvm::SmallPtrSetImpl<mlir::Value>& streamedValues);
+
     // Lowers the body of @param factor over @param newKeys, rooted in @param rootBlock, and
     // files the rows it yields in the table @param state. Fills @param factorTypes with the
     // types of the columns the factor adds.
@@ -777,6 +807,29 @@ private:
     // branch was taken for, and each branch over the rows it is taken for
     void lowerConditional(mlir::db::Conditional conditional);
 
+    // The ops after @param start, a union or a WHEN with results, its branches feed through
+    // one tail. False where the tail would hold none of them, and the branches fill a row
+    // buffer drained after them.
+    bool matchBranchStream(mlir::Operation* start, bool restoresTagOrder, RowStream& stream);
+
+    // Gives the tail of @param feed the columns the branches' calls hand it, the row tag first
+    // where @param tagsRows, then the results of @param start, and lowers its stream in it
+    void lowerBranchTail(mlir::Operation* start, BranchFeed& feed, bool tagsRows);
+
+    // Whether @param sink gives the answer it gives fed in order when a step's rows come out
+    // of the order of their tags: its kernels give one answer in any order over the chunks its
+    // tail reads, and the tags put back the order of a collect's lists and of the groups it makes
+    bool takesRowsByTag(mlir::Operation* sink) const;
+
+    // Whether @param sink can take rows by tag, judged by the types its columns are declared.
+    // A column declared none, which the db program could not type, is judged by its chunk when
+    // the tail lowers the sink; a column declared any holds tagged cells in its chunk too.
+    static bool mayTakeRowsByTag(mlir::Operation* sink);
+
+    // The aggregates @param sink folds, into @param folds. False where it takes no rows by tag
+    // whatever their types: a sort, or a collect of distinct values.
+    static bool collectSinkFolds(mlir::Operation* sink, llvm::SmallVectorImpl<SinkFold>& folds);
+
     // The values @param region reads the rows it is handed through: its arguments where
     // the WHEN hands it its rows, the columns then the row tag of a branch that takes one,
     // and @param readColumns themselves where it reads them where they are bound
@@ -802,18 +855,16 @@ private:
                                 bool carriesScope,
                                 llvm::ArrayRef<mlir::Value> readColumns,
                                 llvm::ArrayRef<mlir::Value> taken,
-                                mlir::Value state,
-                                llvm::SmallVectorImpl<mlir::nl::RowCollect>& collects);
+                                BranchFeed& feed);
 
-    // Lowers one branch of a union or a WHEN rooted in @param root, collecting what it
-    // yields into @param state when it yields anything. @param rows is a chunk of the rows
-    // the branch takes where it runs over all of them at once, and null where the loop
-    // @param root is the body of binds them one at a time
+    // Lowers one branch of a union or a WHEN rooted in @param root, handing what it yields
+    // to @param feed when it yields anything. @param rows is a chunk of the rows the branch
+    // takes where it runs over all of them at once, and null where the loop @param root is
+    // the body of binds them one at a time
     void lowerCollectedBranch(mlir::Region& branch,
                               mlir::Block* root,
                               mlir::Value rows,
-                              mlir::Value state,
-                              llvm::SmallVectorImpl<mlir::nl::RowCollect>& collects);
+                              BranchFeed& feed);
 
     void drainCollectedBranches(llvm::ArrayRef<mlir::nl::RowCollect> collects,
                                 mlir::Value state,
