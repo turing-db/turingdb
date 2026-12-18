@@ -135,6 +135,7 @@ void NLTranslator::translateGroupAggregateBuffer(nl::GroupAggregateBuffer buffer
 
 void NLTranslator::buildGroupAggregate(mlir::storage::GroupAggregateKind mlirKind,
                                        mlir::Value column,
+                                       bool owns,
                                        NLGroupAggregates::Aggregate& aggregate) {
     const GroupAggregateKind kind = toRuntimeGroupAggregateKind(mlirKind);
     const mlir::Type chunkType = column.getType();
@@ -260,9 +261,13 @@ void NLTranslator::buildGroupAggregate(mlir::storage::GroupAggregateKind mlirKin
             }
 
             if (reducesTaggedCells) {
-                aggregate._fold = NLExecutor::selectTaggedGroupAggregateFold(kind);
+                aggregate._fold = NLExecutor::selectTaggedGroupAggregateFold(kind, owns);
             } else {
-                aggregate._fold = NLExecutor::selectGroupAggregateFold(kind, inputType);
+                aggregate._fold = NLExecutor::selectGroupAggregateFold(kind, inputType, owns);
+            }
+
+            if (!owns) {
+                aggregate._stateType._reown = nullptr;
             }
         }
         break;
@@ -366,7 +371,8 @@ void NLTranslator::translateGroupAggregateUpdate(nl::GroupAggregateUpdate update
         const auto kind = static_cast<storage::GroupAggregateKind>(kinds[aggregateIndex]);
 
         NLGroupAggregates::Aggregate aggregate;
-        buildGroupAggregate(kind, columns[keyCount + aggregateIndex], aggregate);
+        const size_t columnIndex = keyCount + aggregateIndex;
+        buildGroupAggregate(kind, columns[columnIndex], !updatesOutliveBuffer(updateState, columnIndex), aggregate);
 
         aggregates.add(aggregate);
     }
