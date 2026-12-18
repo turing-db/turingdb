@@ -357,7 +357,7 @@ public:
             frame._candidateCount = 0;
         }
 
-        std::vector<size_t>& seedRows = _seedRows.getRaw();
+        ChunkVector<size_t>& seedRows = _seedRows.getRaw();
         size_t fillFrame = 0;
         size_t survivorFrame = 0;
         size_t kept = 0;
@@ -599,7 +599,7 @@ const PathTargetIndex* targetIndexFor(const GraphView& view,
                                       NLExplorePathsLoopData* loopData,
                                       uint64_t maxHops,
                                       const PathDistanceIndex::SeedExpansion& expansion) {
-    const std::vector<NodeID>& endNodes = loopData->getEndNodes()->getRaw();
+    const ChunkVector<NodeID>& endNodes = loopData->getEndNodes()->getRaw();
 
     std::vector<NodeID> targets(endNodes.begin(), endNodes.end());
     std::sort(targets.begin(), targets.end());
@@ -829,8 +829,8 @@ void NLExecutor::runExplorePathsLoop(NLExecutionContext* context, NLFunctionData
 
 void NLExecutor::runExpandPath(NLExecutionContext* context, NLFunctionData* data) {
     const NLExpandPathData* expand = static_cast<NLExpandPathData*>(data);
-    const std::vector<PathRef>& paths = expand->getPaths()->getRaw();
-    std::vector<ListView>& lists = expand->getOutput()->getRaw();
+    const ChunkVector<PathRef>& paths = expand->getPaths()->getRaw();
+    ChunkVector<ListView>& lists = expand->getOutput()->getRaw();
     const PathTrie& trie = *expand->getTrie();
     QueryListBuffer& listBuffer = *expand->getListBuffer();
     listBuffer.clear();
@@ -863,7 +863,7 @@ void NLExecutor::runExpandPath(NLExecutionContext* context, NLFunctionData* data
         break;
 
         case PathExpansionKind::Nodes: {
-            const std::vector<NodeID>& seeds = expand->getSeeds()->getRaw();
+            const ChunkVector<NodeID>& seeds = expand->getSeeds()->getRaw();
             for (size_t row = 0; row < paths.size(); row++) {
                 lists[row] = trie.expandNodes(paths[row], seeds[row], listBuffer, reversed);
             }
@@ -874,8 +874,8 @@ void NLExecutor::runExpandPath(NLExecutionContext* context, NLFunctionData* data
 
 void NLExecutor::runPathLength(NLExecutionContext* context, NLFunctionData* data) {
     const NLPathLengthData* length = static_cast<NLPathLengthData*>(data);
-    const std::vector<PathRef>& paths = length->getPaths()->getRaw();
-    std::vector<uint64_t>& lengths = length->getOutput()->getRaw();
+    const ChunkVector<PathRef>& paths = length->getPaths()->getRaw();
+    ChunkVector<uint64_t>& lengths = length->getOutput()->getRaw();
     const PathTrie& trie = *length->getTrie();
     const size_t steps = length->getSteps();
     const uint64_t seed = length->countsNodes() ? 1 : 0;
@@ -900,7 +900,7 @@ void NLExecutor::runPathElements(NLExecutionContext* context, NLFunctionData* da
 void NLExecutor::runMakePath(NLExecutionContext* context, NLFunctionData* data) {
     const NLMakePathData* make = static_cast<NLMakePathData*>(data);
     const NLMakePathData::PathSteps& steps = make->steps();
-    std::vector<GraphPath>& paths = make->getOutput()->getRaw();
+    ChunkVector<GraphPath>& paths = make->getOutput()->getRaw();
     const PathTrie& trie = *make->getTrie();
 
     bioassert(!steps.empty(), "nl.make_path builds a path out of at least one node");
@@ -926,7 +926,7 @@ void NLExecutor::runMakePath(NLExecutionContext* context, NLFunctionData* data) 
     for (const NLPathStep& step : steps) {
         switch (step._kind) {
             case NLPathStep::Kind::Start: {
-                const std::vector<NodeID>& nodes = step._nodes->getRaw();
+                const ChunkVector<NodeID>& nodes = step._nodes->getRaw();
                 for (size_t row = 0; row < rowCount; row++) {
                     paths[row].start(nodes[row]);
                 }
@@ -934,8 +934,8 @@ void NLExecutor::runMakePath(NLExecutionContext* context, NLFunctionData* data) 
             break;
 
             case NLPathStep::Kind::Hop: {
-                const std::vector<EdgeID>& edges = step._edges->getRaw();
-                const std::vector<NodeID>& nodes = step._nodes->getRaw();
+                const ChunkVector<EdgeID>& edges = step._edges->getRaw();
+                const ChunkVector<NodeID>& nodes = step._nodes->getRaw();
                 for (size_t row = 0; row < rowCount; row++) {
                     paths[row].addHop(edges[row], nodes[row]);
                 }
@@ -943,7 +943,7 @@ void NLExecutor::runMakePath(NLExecutionContext* context, NLFunctionData* data) 
             break;
 
             case NLPathStep::Kind::Walk: {
-                const std::vector<PathRef>& walks = step._walks->getRaw();
+                const ChunkVector<PathRef>& walks = step._walks->getRaw();
                 for (size_t row = 0; row < rowCount; row++) {
                     trie.appendHops(walks[row], paths[row]);
                 }
@@ -951,8 +951,8 @@ void NLExecutor::runMakePath(NLExecutionContext* context, NLFunctionData* data) 
             break;
 
             case NLPathStep::Kind::ReversedWalk: {
-                const std::vector<PathRef>& walks = step._walks->getRaw();
-                const std::vector<NodeID>& seeds = step._nodes->getRaw();
+                const ChunkVector<PathRef>& walks = step._walks->getRaw();
+                const ChunkVector<NodeID>& seeds = step._nodes->getRaw();
                 for (size_t row = 0; row < rowCount; row++) {
                     trie.appendReversedHops(walks[row], seeds[row], paths[row]);
                 }
@@ -983,7 +983,7 @@ void NLExecutor::runShortestPathUpdate(NLExecutionContext* context, NLFunctionDa
     NLShortestPathUpdateData* update = static_cast<NLShortestPathUpdateData*>(data);
     NLShortestPathState* state = update->getState();
 
-    const std::vector<NodeID>& nodes = update->getNodes()->getRaw();
+    const ChunkVector<NodeID>& nodes = update->getNodes()->getRaw();
 
     // A target only needs to be a member; a source seeds the frontier at distance zero, so it
     // goes through the typed accumulator.

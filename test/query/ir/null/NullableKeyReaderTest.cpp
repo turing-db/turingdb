@@ -358,7 +358,7 @@ TEST_F(NullableKeyReaderTest, collectsPresentValuesUnderTheirGroups) {
                 }
             }
 
-            EXPECT_EQ(collected.getRaw(), expectedValues) << "size " << size;
+            EXPECT_EQ(std::vector<int64_t>(collected.begin(), collected.end()), expectedValues) << "size " << size;
             EXPECT_EQ(groupPositions, expectedPositions) << "size " << size;
         }
     }
@@ -403,7 +403,7 @@ TEST_F(NullableKeyReaderTest, collectsDistinctValuesUnderTheirGroups) {
             expectedCollect(size, nullRows, groups, true, 1, expectedValues, expectedPositions);
             expectedValues.insert(expectedValues.begin(), -1);
 
-            EXPECT_EQ(collected.getRaw(), expectedValues) << "size " << size;
+            EXPECT_EQ(std::vector<int64_t>(collected.begin(), collected.end()), expectedValues) << "size " << size;
             EXPECT_EQ(groupPositions, expectedPositions) << "size " << size;
         }
     }

@@ -215,7 +215,7 @@ std::vector<OptInt> rowsOf(NullShape shape, size_t rowCount, int64_t offset) {
 
 // The IDs of an entity column, an OPTIONAL MATCH's invalid ID where the shape holds a null
 void fillEntities(NodeIDColumn& column, NullShape shape, size_t rowCount, size_t divisor) {
-    std::vector<NodeID>& ids = column.getRaw();
+    ChunkVector<NodeID>& ids = column.getRaw();
     ids.assign(rowCount, NodeID {});
 
     for (size_t row = 0; row < rowCount; row++) {
@@ -513,7 +513,7 @@ TEST_F(NullableBulkWriteTest, survivorsOfANullableMask) {
                 indices.push_back(SENTINEL);
                 survivors(&mask, &indices);
 
-                EXPECT_EQ(indices.getRaw(), expected) << rowCount << " rows";
+                EXPECT_EQ(std::vector<size_t>(indices.begin(), indices.end()), expected) << rowCount << " rows";
             }
         }
     }
@@ -538,7 +538,7 @@ TEST_F(NullableBulkWriteTest, survivorsOfABooleanMask) {
             ColumnVector<size_t> indices;
             survivors(&mask, &indices);
 
-            EXPECT_EQ(indices.getRaw(), expected) << rowCount << " rows";
+            EXPECT_EQ(std::vector<size_t>(indices.begin(), indices.end()), expected) << rowCount << " rows";
         }
     }
 }

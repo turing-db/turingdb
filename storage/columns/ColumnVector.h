@@ -5,6 +5,7 @@
 
 #include "Column.h"
 #include "OptionalTraits.h"
+#include "buffers/ChunkVector.h"
 
 #include "DebugDump.h"
 #include "BioAssert.h"
@@ -16,10 +17,10 @@ template <typename T>
 class ColumnVector : public Column {
 public:
     using ValueType = T;
-    using Iterator = std::vector<T>::iterator;
-    using ConstIterator = std::vector<T>::const_iterator;
-    using ReverseIterator = std::vector<T>::reverse_iterator;
-    using ConstReverseIterator = std::vector<T>::const_reverse_iterator;
+    using Iterator = ChunkVector<T>::iterator;
+    using ConstIterator = ChunkVector<T>::const_iterator;
+    using ReverseIterator = ChunkVector<T>::reverse_iterator;
+    using ConstReverseIterator = ChunkVector<T>::const_reverse_iterator;
     using UnwrappedType = T;
 
     static_assert(!OptionalTraits::is_optional_v<T>, "A column of nullable values is a ColumnOptVector");
@@ -43,13 +44,7 @@ public:
 
     explicit ColumnVector(const std::vector<T>& vec)
         : Column(_staticKind),
-        _data(vec)
-    {
-    }
-
-    explicit ColumnVector(std::vector<T>&& vec) noexcept
-        : Column(_staticKind),
-        _data(std::move(vec))
+        _data(vec.begin(), vec.end())
     {
     }
 
@@ -166,8 +161,8 @@ public:
     const T& front() const { return _data.front(); }
     T& front() { return _data.front(); }
 
-    std::vector<T>& getRaw() { return _data; }
-    const std::vector<T>& getRaw() const { return _data; }
+    ChunkVector<T>& getRaw() { return _data; }
+    const ChunkVector<T>& getRaw() const { return _data; }
 
     static consteval auto staticKind() { return _staticKind; }
 
@@ -177,7 +172,7 @@ public:
     std::string_view getTypeName() const override { return NameOf<ColumnVector<T>>::get(); }
 
 private:
-    std::vector<T> _data;
+    ChunkVector<T> _data;
 
     static constexpr auto _staticKind = ColumnKind::code<ColumnVector<T>>();
 };

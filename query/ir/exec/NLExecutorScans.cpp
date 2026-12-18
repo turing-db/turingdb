@@ -194,8 +194,8 @@ std::optional<IDType> namedEntity(const Cell& cell) {
 template <typename Cell>
 void fetchNamedNodes(const Column* ids, const NLExecutionContext* context, ColumnVector<size_t>* indices, ColumnNodeIDs* nodes) {
     const ColumnVectorOf<Cell>* cells = static_cast<const ColumnVectorOf<Cell>*>(ids);
-    std::vector<size_t>& rows = indices->getRaw();
-    std::vector<NodeID>& fetched = nodes->getRaw();
+    ChunkVector<size_t>& rows = indices->getRaw();
+    ChunkVector<NodeID>& fetched = nodes->getRaw();
 
     const ScannedNodes scanned(*context->getView(), context->getWriteBuffer());
 
@@ -244,7 +244,7 @@ void writeEdgeRows(std::span<const EdgeRecord> rows,
 template <typename Cell>
 void fetchNamedEdges(const NLExecutionContext* context, NLFetchEdgesData* fetch) {
     const ColumnVectorOf<Cell>* cells = static_cast<const ColumnVectorOf<Cell>*>(fetch->getIDs());
-    std::vector<size_t>& indices = fetch->getIndices()->getRaw();
+    ChunkVector<size_t>& indices = fetch->getIndices()->getRaw();
     const bool undirected = fetch->isUndirected();
 
     const ScannedEdges scanned(*context->getView(), context->getWriteBuffer());
@@ -485,14 +485,15 @@ void NLExecutor::runConstScanNodesLoop(NLExecutionContext* context, NLFunctionDa
         const size_t remaining = totalCount - cursor;
         const size_t rows = std::min(stepRows, remaining);
 
-        std::vector<NodeID>& raw = nodeIDs->getRaw();
+        ChunkVector<NodeID>& raw = nodeIDs->getRaw();
         raw.assign(constNodeIDs.begin() + cursor, constNodeIDs.begin() + cursor + rows);
 
         cursor += rows;
 
         // The IDs were checked when the loop started, before any DELETE of this query ran
         if (view->hasDeletedNodes()) {
-            std::erase_if(raw, [view](NodeID node) { return view->isDeleted(node); });
+            const auto deleted = std::ranges::remove_if(raw, [view](NodeID node) { return view->isDeleted(node); });
+            raw.erase(deleted.begin(), deleted.end());
         }
 
         if (raw.empty()) {

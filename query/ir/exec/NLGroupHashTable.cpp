@@ -44,7 +44,7 @@ uint64_t hashPackedKey(const NLPackedKey<Words>& key) {
 
 template <size_t Width>
 void packRowGroupColumn(const Column* column, size_t beginRow, size_t endRow, const NLKeyPackTarget& target) {
-    const std::vector<size_t>& raw = static_cast<const ColumnVector<size_t>*>(column)->getRaw();
+    const ChunkVector<size_t>& raw = static_cast<const ColumnVector<size_t>*>(column)->getRaw();
     std::byte* value = target._values;
 
     for (size_t row = beginRow; row < endRow; row++) {
@@ -54,7 +54,7 @@ void packRowGroupColumn(const Column* column, size_t beginRow, size_t endRow, co
 }
 
 void appendRowGroupKey(const Column* column, size_t row, NLSerializedKey& key) {
-    const std::vector<size_t>& raw = static_cast<const ColumnVector<size_t>*>(column)->getRaw();
+    const ChunkVector<size_t>& raw = static_cast<const ColumnVector<size_t>*>(column)->getRaw();
     key.append(reinterpret_cast<const char*>(&raw[row]), sizeof(size_t));
 }
 
@@ -82,7 +82,7 @@ void growCells(std::vector<Cell>& cells, CellHash cellHash) {
 
 }
 
-NLGroupAssignment::NLGroupAssignment(std::vector<size_t>& groups, std::vector<size_t>& newGroupRows, size_t& groupCount)
+NLGroupAssignment::NLGroupAssignment(std::span<size_t> groups, std::vector<size_t>& newGroupRows, size_t& groupCount)
     : _groups(groups),
     _newGroupRows(newGroupRows),
     _groupCount(groupCount)
@@ -446,7 +446,7 @@ void NLStringGroupHashTable<Element>::assign(std::span<const Column* const> keyC
             assignment.setGroup(row, group);
         }
     } else {
-        const std::vector<std::string_view>& values = input->getValues();
+        const ChunkVector<std::string_view>& values = input->getValues();
         size_t nullFirst = 0;
 
         input->forEachPresentRun(0, rowCount, [&](size_t first, size_t last) {
@@ -486,7 +486,7 @@ void NLStringGroupHashTable<Element>::assignNullGroup(size_t row, NLGroupAssignm
 template <typename Element>
 void NLStringGroupHashTable<Element>::appendCreatedKeyValues(Column* buffer) const {
     if constexpr (std::same_as<Element, std::string_view>) {
-        std::vector<std::string_view>& bufferRaw = static_cast<ColumnVector<std::string_view>*>(buffer)->getRaw();
+        ChunkVector<std::string_view>& bufferRaw = static_cast<ColumnVector<std::string_view>*>(buffer)->getRaw();
         bufferRaw.insert(bufferRaw.end(), _createdKeys.begin(), _createdKeys.end());
     } else {
         ColumnOptVector<std::string_view>* typedBuffer = static_cast<ColumnOptVector<std::string_view>*>(buffer);
@@ -494,7 +494,7 @@ void NLStringGroupHashTable<Element>::appendCreatedKeyValues(Column* buffer) con
         const size_t createdCount = _createdKeys.size();
 
         typedBuffer->resizeValid(base + createdCount);
-        std::vector<std::string_view>& bufferValues = typedBuffer->getValues();
+        ChunkVector<std::string_view>& bufferValues = typedBuffer->getValues();
 
         for (size_t index = 0; index < createdCount; index++) {
             if (_createdKeys[index]) {
@@ -715,7 +715,7 @@ NLGroupHashTableKind NLGroupHashTable::getKind() const {
 }
 
 void NLGroupHashTable::assign(std::span<const Column* const> keyColumns, size_t rowCount) {
-    std::vector<size_t>& rowGroups = _rowGroups.getRaw();
+    ChunkVector<size_t>& rowGroups = _rowGroups.getRaw();
     rowGroups.resize(rowCount);
     _newGroupRows.clear();
 

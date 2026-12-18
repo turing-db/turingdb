@@ -39,6 +39,11 @@ void enter(NLDependentBuffer& buffer, std::initializer_list<uint64_t> ids, Colum
     buffer.enter(std::span<const Column* const> {keys}, column.size());
 }
 
+void expectRowSlots(const NLDependentBuffer& buffer, const std::vector<size_t>& expected) {
+    const std::span<const size_t> slots = buffer.getRowSlots();
+    EXPECT_EQ(std::vector<size_t>(slots.begin(), slots.end()), expected);
+}
+
 void file(NLDependentBuffer& buffer, std::initializer_list<uint64_t> ids, ColumnVector<NodeID>& column) {
     fillNodes(ids, column);
     const Column* keys[] = {&column};
@@ -66,7 +71,7 @@ TEST(NLDependentBufferTest, numbersEachKeyOnceInTheOrderItFirstAppears) {
     ColumnVector<NodeID> keys;
     enter(buffer, {7, 3, 7, 7, 5}, keys);
 
-    EXPECT_EQ(buffer.getRowSlots(), (std::vector<size_t> {0, 1, 0, 0, 2}));
+    expectRowSlots(buffer, {0, 1, 0, 0, 2});
     EXPECT_EQ(buffer.getKeyRowsToCompute(), (std::vector<size_t> {0, 1, 4}));
     EXPECT_EQ(buffer.getSlotCount(), 3);
 }
@@ -82,7 +87,7 @@ TEST(NLDependentBufferTest, entersNoNewKeyForKeysSeenInAnEarlierChunk) {
 
     enter(buffer, {3, 9, 7}, keys);
 
-    EXPECT_EQ(buffer.getRowSlots(), (std::vector<size_t> {1, 2, 0}));
+    expectRowSlots(buffer, {1, 2, 0});
     EXPECT_EQ(buffer.getKeyRowsToCompute(), (std::vector<size_t> {1}));
 }
 
@@ -113,7 +118,7 @@ TEST(NLDependentBufferTest, computesAgainTheKeysOfAnAbandonedBatch) {
 
     enter(buffer, {3, 9, 7}, keys);
 
-    EXPECT_EQ(buffer.getRowSlots(), (std::vector<size_t> {1, 2, 0}));
+    expectRowSlots(buffer, {1, 2, 0});
     EXPECT_EQ(buffer.getKeyRowsToCompute(), (std::vector<size_t> {0, 1, 2}));
     EXPECT_EQ(buffer.getKnownRowCount(), 2u);
 
@@ -203,7 +208,7 @@ TEST(NLDependentBufferTest, forgetsEveryKeyAndRowWhenReset) {
     buffer.reset();
     enter(buffer, {3}, keys);
 
-    EXPECT_EQ(buffer.getRowSlots(), (std::vector<size_t> {0}));
+    expectRowSlots(buffer, {0});
     EXPECT_EQ(buffer.getKeyRowsToCompute(), (std::vector<size_t> {0}));
     EXPECT_EQ(buffer.getRowCount(), 0);
 }

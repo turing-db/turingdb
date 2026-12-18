@@ -458,7 +458,7 @@ void NLExecutor::runStaticMapKey(NLExecutionContext* context, NLFunctionData* da
         return;
     }
 
-    std::vector<CellView>& outputRaw = static_cast<ColumnVector<CellView>*>(result)->getRaw();
+    ChunkVector<CellView>& outputRaw = static_cast<ColumnVector<CellView>*>(result)->getRaw();
     const size_t rowCount = input->size();
 
     outputRaw.resize(rowCount);
@@ -506,7 +506,7 @@ void NLExecutor::runDynamicMapKey(NLExecutionContext* context, NLFunctionData* d
 
     const size_t rowCount = pairedRowCount(input, keyColumn);
 
-    std::vector<CellView>& outputRaw = static_cast<ColumnVector<CellView>*>(result)->getRaw();
+    ChunkVector<CellView>& outputRaw = static_cast<ColumnVector<CellView>*>(result)->getRaw();
 
     outputRaw.resize(rowCount);
 

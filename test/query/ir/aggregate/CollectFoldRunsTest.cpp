@@ -133,7 +133,7 @@ TEST(CollectFoldRunsTest, sharesTheCopyOfAViewConsecutiveRowsRepeatWithinAChunk)
     first.assign(first.size(), '#');
     fold(&collected, &input, groups, valueGroups, nullptr, store);
 
-    const std::vector<std::string_view>& values = collected.getRaw();
+    const ChunkVector<std::string_view>& values = collected.getRaw();
     ASSERT_EQ(values.size(), 8u);
     EXPECT_EQ(values[0].data(), values[1].data());
     EXPECT_EQ(values[0], "a first value longer than any small-string buffer");

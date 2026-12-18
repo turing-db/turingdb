@@ -73,7 +73,7 @@ PyObj toPy(const std::optional<T>& v) {
     return toPy(*v);
 }
 
-// Moves the source std::vector onto the heap and lets numpy own it. The
+// Moves the source vector onto the heap and lets numpy own it. The
 // storage pointer (`vec->data()`) stays valid because the heap-allocated
 // vector itself isn't destroyed — only its contents were moved out of the
 // source. The capsule's deleter destroys the heap vector once Python is done,
@@ -82,23 +82,26 @@ PyObj toPy(const std::optional<T>& v) {
 //
 // numpy reads each T as an Element, for a T that only names its Element: a
 // DateTime as its int64 microseconds, a LabelID as its uint64.
-template <typename Element, typename T>
-nb::object wrapVectorAsNdarrayOf(std::vector<T>&& src) {
+template <typename Element, typename Vector>
+    requires (!std::is_reference_v<Vector>)
+nb::object wrapVectorAsNdarrayOf(Vector&& src) {
+    using T = typename Vector::value_type;
     static_assert(sizeof(Element) == sizeof(T) && std::is_trivially_copyable_v<T>,
                   "numpy reads the bytes of each value as its element");
 
-    auto* vec = new std::vector<T>(std::move(src));
+    Vector* vec = new Vector(std::move(src));
     nb::capsule owner(vec, [](void* p) noexcept {
-        delete static_cast<std::vector<T>*>(p);
+        delete static_cast<Vector*>(p);
     });
     size_t shape[1] = {vec->size()};
     Element* elements = reinterpret_cast<Element*>(vec->data());
     return nb::cast(nb::ndarray<nb::numpy, Element, nb::ndim<1>>(elements, 1, shape, owner));
 }
 
-template <typename T>
-nb::object wrapVectorAsNdarray(std::vector<T>&& src) {
-    return wrapVectorAsNdarrayOf<T>(std::move(src));
+template <typename Vector>
+    requires (!std::is_reference_v<Vector>)
+nb::object wrapVectorAsNdarray(Vector&& src) {
+    return wrapVectorAsNdarrayOf<typename Vector::value_type>(std::move(src));
 }
 
 // A numpy masked array over values, True in nullMask where a row is null. numpy

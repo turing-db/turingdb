@@ -86,7 +86,7 @@ public:
         const ColumnNodeIDs* const nodeIDs = static_cast<const ColumnNodeIDs*>(chunks[0]);
         const EmbeddingColumn* const values = static_cast<const EmbeddingColumn*>(chunks[1]);
 
-        const std::vector<NodeID>& rawIDs = nodeIDs->getRaw();
+        const ChunkVector<NodeID>& rawIDs = nodeIDs->getRaw();
 
         for (size_t row = offset; row < offset + rowCount; row++) {
             std::optional<std::vector<float>> value;

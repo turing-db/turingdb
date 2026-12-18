@@ -185,7 +185,7 @@ void packKeyColumn(const Column* column, size_t beginRow, size_t endRow, const N
 template <typename Primitive>
 void packOptKeyColumn(const Column* column, size_t beginRow, size_t endRow, const NLKeyPackTarget& target) {
     const ColumnOptVector<Primitive>* typedColumn = static_cast<const ColumnOptVector<Primitive>*>(column);
-    const std::vector<Primitive>& values = typedColumn->getValues();
+    const ChunkVector<Primitive>& values = typedColumn->getValues();
     const std::byte nullMask {static_cast<uint8_t>(1u << (target._nullBit % 8))};
 
     const auto markNulls = [&](size_t first, size_t last) {
@@ -462,7 +462,7 @@ void distinctKeyAppendMapColumn(const Column* column, size_t row, NLSerializedKe
 }
 
 void distinctKeyAppendPathColumn(const Column* column, size_t row, NLSerializedKey& key) {
-    const std::vector<GraphPath>& raw = static_cast<const ColumnVector<GraphPath>*>(column)->getRaw();
+    const ChunkVector<GraphPath>& raw = static_cast<const ColumnVector<GraphPath>*>(column)->getRaw();
     const GraphPath& path = raw[row];
 
     if (path.isNull()) {
@@ -543,7 +543,7 @@ private:
 // creation order.
 template <typename ElementType, bool OWNS>
 void groupGatherAppendColumn(const Column* input,
-                             const std::vector<size_t>& rows,
+                             std::span<const size_t> rows,
                              std::span<const size_t> heldGroups,
                              Column* buffer,
                              NLValueStore& values) {
@@ -573,18 +573,18 @@ void groupGatherAppendColumn(const Column* input,
 
 template <typename Element, bool OWNS>
 void groupGatherAppendOptColumn(const Column* input,
-                                const std::vector<size_t>& rows,
+                                std::span<const size_t> rows,
                                 std::span<const size_t> heldGroups,
                                 Column* buffer,
                                 NLValueStore& values) {
     const ColumnOptVector<Element>* typedInput = static_cast<const ColumnOptVector<Element>*>(input);
     ColumnOptVector<Element>* typedBuffer = static_cast<ColumnOptVector<Element>*>(buffer);
-    const std::vector<Element>& inputValues = typedInput->getValues();
+    const ChunkVector<Element>& inputValues = typedInput->getValues();
 
     const size_t base = typedBuffer->size();
     const size_t rowCount = rows.size();
     typedBuffer->resizeValid(base + rowCount);
-    std::vector<Element>& bufferValues = typedBuffer->getValues();
+    ChunkVector<Element>& bufferValues = typedBuffer->getValues();
 
     HeldCopyRun<Element> heldCopies;
 

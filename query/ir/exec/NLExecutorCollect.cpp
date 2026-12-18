@@ -25,7 +25,7 @@ using namespace db;
 namespace {
 
 template <typename Element, bool OWNS>
-void appendRun(std::vector<Element>& valuesRaw,
+void appendRun(ChunkVector<Element>& valuesRaw,
                std::span<const Element> rows,
                NLValueStore::OwnedRun<Element>& ownedRun,
                NLValueStore& store) {
@@ -78,7 +78,7 @@ void writeGroupLists(const NLCollectedGroups& valueGroups,
                      size_t begin,
                      size_t count,
                      ListView region,
-                     std::vector<ListView>& outputRaw,
+                     ChunkVector<ListView>& outputRaw,
                      WriteValue&& writeValue) {
     outputRaw.resize(count);
 
@@ -102,13 +102,13 @@ void writeGroupLists(const NLCollectedGroups& valueGroups,
 template <typename Primitive, bool OWNS, bool ROW_TAGS>
 void collectFold(Column* values,
                  const Column* input,
-                 const std::vector<size_t>& groups,
+                 std::span<const size_t> groups,
                  NLCollectedGroups& valueGroups,
                  const NLGroupDistinctTally* distinct,
                  NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Primitive>*>(values)->getRaw();
     const ColumnOptVector<Primitive>* typedInput = static_cast<const ColumnOptVector<Primitive>*>(input);
-    const std::vector<Primitive>& inputValues = typedInput->getValues();
+    const ChunkVector<Primitive>& inputValues = typedInput->getValues();
     const std::span<const size_t> rowGroups {groups};
     NLValueStore::OwnedRun<Primitive> ownedRun;
 
@@ -126,13 +126,13 @@ void collectFold(Column* values,
 template <typename Primitive, bool OWNS>
 void collectFoldDistinct(Column* values,
                          const Column* input,
-                         const std::vector<size_t>& groups,
+                         std::span<const size_t> groups,
                          NLCollectedGroups& valueGroups,
                          const NLGroupDistinctTally* distinct,
                          NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Primitive>*>(values)->getRaw();
     const ColumnOptVector<Primitive>* typedInput = static_cast<const ColumnOptVector<Primitive>*>(input);
-    const std::vector<Primitive>& inputValues = typedInput->getValues();
+    const ChunkVector<Primitive>& inputValues = typedInput->getValues();
     NLValueStore::OwnedRun<Primitive> ownedRun;
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
@@ -151,7 +151,7 @@ void collectFoldDistinct(Column* values,
 template <typename Cell, bool OWNS, bool ROW_TAGS>
 void collectCellFold(Column* values,
                      const Column* input,
-                     const std::vector<size_t>& groups,
+                     std::span<const size_t> groups,
                      NLCollectedGroups& valueGroups,
                      const NLGroupDistinctTally* distinct,
                      NLValueStore& store) {
@@ -169,7 +169,7 @@ void collectCellFold(Column* values,
 template <typename IDType, bool ROW_TAGS>
 void collectValidIDFold(Column* values,
                         const Column* input,
-                        const std::vector<size_t>& groups,
+                        std::span<const size_t> groups,
                         NLCollectedGroups& valueGroups,
                         const NLGroupDistinctTally* distinct,
                         NLValueStore& store) {
@@ -198,7 +198,7 @@ void collectValidIDFold(Column* values,
 template <typename IDType>
 void collectValidIDFoldDistinct(Column* values,
                                 const Column* input,
-                                const std::vector<size_t>& groups,
+                                std::span<const size_t> groups,
                                 NLCollectedGroups& valueGroups,
                                 const NLGroupDistinctTally* distinct,
                                 NLValueStore& store) {
@@ -226,12 +226,12 @@ void collectValidIDFoldDistinct(Column* values,
 template <bool OWNS, bool ROW_TAGS>
 void collectPathFold(Column* values,
                      const Column* input,
-                     const std::vector<size_t>& groups,
+                     std::span<const size_t> groups,
                      NLCollectedGroups& valueGroups,
                      const NLGroupDistinctTally* distinct,
                      NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
-    const std::vector<GraphPath>& inputRaw = static_cast<const ColumnVector<GraphPath>*>(input)->getRaw();
+    const ChunkVector<GraphPath>& inputRaw = static_cast<const ColumnVector<GraphPath>*>(input)->getRaw();
 
     for (size_t row = 0; row < inputRaw.size(); row++) {
         const GraphPath& path = inputRaw[row];
@@ -247,12 +247,12 @@ void collectPathFold(Column* values,
 template <bool OWNS>
 void collectPathFoldDistinct(Column* values,
                              const Column* input,
-                             const std::vector<size_t>& groups,
+                             std::span<const size_t> groups,
                              NLCollectedGroups& valueGroups,
                              const NLGroupDistinctTally* distinct,
                              NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
-    const std::vector<GraphPath>& inputRaw = static_cast<const ColumnVector<GraphPath>*>(input)->getRaw();
+    const ChunkVector<GraphPath>& inputRaw = static_cast<const ColumnVector<GraphPath>*>(input)->getRaw();
 
     for (size_t row = 0; row < inputRaw.size(); row++) {
         const GraphPath& path = inputRaw[row];
@@ -276,12 +276,12 @@ void collectPathFoldDistinct(Column* values,
 template <bool OWNS, bool ROW_TAGS>
 void collectTaggedFold(Column* values,
                        const Column* input,
-                       const std::vector<size_t>& groups,
+                       std::span<const size_t> groups,
                        NLCollectedGroups& valueGroups,
                        const NLGroupDistinctTally* distinct,
                        NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
-    const std::vector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
+    const ChunkVector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
     NLValueStore::OwnedRun<CellView> ownedRun;
 
     for (size_t row = 0; row < inputRaw.size(); row++) {
@@ -299,12 +299,12 @@ void collectTaggedFold(Column* values,
 template <bool OWNS>
 void collectTaggedFoldDistinct(Column* values,
                                const Column* input,
-                               const std::vector<size_t>& groups,
+                               std::span<const size_t> groups,
                                NLCollectedGroups& valueGroups,
                                const NLGroupDistinctTally* distinct,
                                NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<CellView>*>(values)->getRaw();
-    const std::vector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
+    const ChunkVector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
     NLValueStore::OwnedRun<CellView> ownedRun;
 
     for (size_t row = 0; row < inputRaw.size(); row++) {
@@ -349,7 +349,7 @@ void collectTaggedListEmit(const Column* values,
 template <typename Container, bool OWNS>
 void collectContainerFoldDistinct(Column* values,
                                   const Column* input,
-                                  const std::vector<size_t>& groups,
+                                  std::span<const size_t> groups,
                                   NLCollectedGroups& valueGroups,
                                   const NLGroupDistinctTally* distinct,
                                   NLValueStore& store) {
@@ -374,13 +374,13 @@ void collectContainerFoldDistinct(Column* values,
 template <typename Container, bool OWNS, bool ROW_TAGS>
 void collectOptContainerFold(Column* values,
                              const Column* input,
-                             const std::vector<size_t>& groups,
+                             std::span<const size_t> groups,
                              NLCollectedGroups& valueGroups,
                              const NLGroupDistinctTally* distinct,
                              NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Container>*>(values)->getRaw();
     const ColumnOptVector<Container>* typedInput = static_cast<const ColumnOptVector<Container>*>(input);
-    const std::vector<Container>& inputValues = typedInput->getValues();
+    const ChunkVector<Container>& inputValues = typedInput->getValues();
     const std::span<const size_t> rowGroups {groups};
     NLValueStore::OwnedRun<Container> ownedRun;
 
@@ -395,13 +395,13 @@ void collectOptContainerFold(Column* values,
 template <typename Container, bool OWNS>
 void collectOptContainerFoldDistinct(Column* values,
                                      const Column* input,
-                                     const std::vector<size_t>& groups,
+                                     std::span<const size_t> groups,
                                      NLCollectedGroups& valueGroups,
                                      const NLGroupDistinctTally* distinct,
                                      NLValueStore& store) {
     auto& valuesRaw = static_cast<ColumnVector<Container>*>(values)->getRaw();
     const ColumnOptVector<Container>* typedInput = static_cast<const ColumnOptVector<Container>*>(input);
-    const std::vector<Container>& inputValues = typedInput->getValues();
+    const ChunkVector<Container>& inputValues = typedInput->getValues();
     NLValueStore::OwnedRun<Container> ownedRun;
 
     typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
@@ -427,7 +427,7 @@ void unwindCollectValueEmit(const Column* values,
     const auto& positionsRaw = positions->getRaw();
 
     resetValidityForRowWrites(typedOutput, positionsRaw.size());
-    std::vector<Primitive>& outputRaw = typedOutput->getValues();
+    ChunkVector<Primitive>& outputRaw = typedOutput->getValues();
 
     for (size_t row = 0; row < positionsRaw.size(); row++) {
         outputRaw[row] = valuesRaw[positionsRaw[row]];
@@ -672,7 +672,7 @@ void NLExecutor::runCollectUpdate(NLExecutionContext* context, NLFunctionData* d
 
     const size_t groupCount = groupTable.getGroupCount();
     const ColumnVector<size_t>* rowGroups = groupTable.getRowGroupColumn();
-    const std::vector<size_t>& groupIndices = rowGroups->getRaw();
+    const ChunkVector<size_t>& groupIndices = rowGroups->getRaw();
 
     // Append this step's present values, each with its group.
     for (NLCollectState::ValueColumn& valueColumn : valueColumns) {
@@ -833,8 +833,8 @@ void NLExecutor::runUnwindCollectLoop(NLExecutionContext* context, NLFunctionDat
 
     ColumnVector<size_t>* groupIndices = loopData->getGroupIndices();
     ColumnVector<size_t>* positions = loopData->getPositions();
-    std::vector<size_t>& groupIndicesRaw = groupIndices->getRaw();
-    std::vector<size_t>& positionsRaw = positions->getRaw();
+    ChunkVector<size_t>& groupIndicesRaw = groupIndices->getRaw();
+    ChunkVector<size_t>& positionsRaw = positions->getRaw();
 
     // Walk every (group, element) pair in group order. currentGroup / indexInGroup is
     // the cursor into that flattened sequence; an empty group (all values null) is a run

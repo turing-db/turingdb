@@ -60,7 +60,7 @@ TEST_F(OwnedViewAcrossChunksTest, sharesTheCopyOfAStringTheLastRowHolds) {
     append(&firstChunk, &buffer, values);
     append(&secondChunk, &buffer, values);
 
-    const std::vector<std::string_view>& rows = buffer.getRaw();
+    const ChunkVector<std::string_view>& rows = buffer.getRaw();
     ASSERT_EQ(rows.size(), 5u);
 
     EXPECT_EQ(values.getValueCount(), 2u);
@@ -89,7 +89,7 @@ TEST_F(OwnedViewAcrossChunksTest, sharesTheCopyOfAListTheLastRowHolds) {
     append(&firstChunk, &buffer, values);
     append(&secondChunk, &buffer, values);
 
-    const std::vector<ListView>& rows = buffer.getRaw();
+    const ChunkVector<ListView>& rows = buffer.getRaw();
     ASSERT_EQ(rows.size(), 6u);
 
     EXPECT_EQ(values.getValueCount(), 1u);
@@ -119,7 +119,7 @@ TEST_F(OwnedViewAcrossChunksTest, copiesAListEqualToTheLastRowsAndOfAnotherKind)
     append(&firstChunk, &buffer, values);
     append(&secondChunk, &buffer, values);
 
-    const std::vector<ListView>& rows = buffer.getRaw();
+    const ChunkVector<ListView>& rows = buffer.getRaw();
     ASSERT_EQ(rows.size(), 4u);
 
     EXPECT_EQ(values.getValueCount(), 2u);

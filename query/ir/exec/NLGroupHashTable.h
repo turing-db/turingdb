@@ -103,7 +103,7 @@ class NLGroupAssignment {
 public:
     static constexpr size_t NO_GROUP = std::numeric_limits<size_t>::max();
 
-    NLGroupAssignment(std::vector<size_t>& groups, std::vector<size_t>& newGroupRows, size_t& groupCount);
+    NLGroupAssignment(std::span<size_t> groups, std::vector<size_t>& newGroupRows, size_t& groupCount);
     ~NLGroupAssignment();
 
     size_t getRowCount() const { return _groups.size(); }
@@ -114,7 +114,7 @@ public:
     void assignNullGroup(size_t row, size_t* nullGroup);
 
 private:
-    std::vector<size_t>& _groups;
+    std::span<size_t> _groups;
     std::vector<size_t>& _newGroupRows;
     size_t& _groupCount;
 };
@@ -353,7 +353,7 @@ public:
 
     // The group of each row the last assign mapped, and the rows that created a group, in order
     const ColumnVector<size_t>* getRowGroupColumn() const { return &_rowGroups; }
-    const std::vector<size_t>& getRowGroups() const { return _rowGroups.getRaw(); }
+    std::span<const size_t> getRowGroups() const { return _rowGroups.getRaw(); }
     const std::vector<size_t>& getNewGroupRows() const { return _newGroupRows; }
 
     // Key a column of group indices, such as getRowGroupColumn's, in another table

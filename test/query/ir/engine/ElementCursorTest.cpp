@@ -26,9 +26,9 @@ void expectedPairs(const std::vector<size_t>& counts, Pairs& pairs) {
     }
 }
 
-void walk(const std::vector<size_t>& counts, size_t chunkSize, bool withPositions, std::vector<size_t>& rows, std::vector<size_t>& positions, Pairs& pairs) {
+void walk(const std::vector<size_t>& counts, size_t chunkSize, bool withPositions, ChunkVector<size_t>& rows, ChunkVector<size_t>& positions, Pairs& pairs) {
     ColumnVector<size_t> source;
-    source.getRaw() = counts;
+    source.getRaw().assign(counts.begin(), counts.end());
 
     NLElementCursor cursor(&source, &countAt);
 
@@ -64,8 +64,8 @@ TEST_F(ElementCursorTest, takesEveryPairInRowOrderAtEveryChunkSize) {
     expectedPairs(_counts, expected);
 
     for (const size_t chunkSize : _chunkSizes) {
-        std::vector<size_t> rows;
-        std::vector<size_t> positions;
+        ChunkVector<size_t> rows;
+        ChunkVector<size_t> positions;
         Pairs pairs;
         walk(_counts, chunkSize, true, rows, positions, pairs);
 
@@ -81,8 +81,8 @@ TEST_F(ElementCursorTest, takesTheRowsAloneWhereNothingReadsThePositions) {
     }
 
     for (const size_t chunkSize : _chunkSizes) {
-        std::vector<size_t> rows;
-        std::vector<size_t> positions;
+        ChunkVector<size_t> rows;
+        ChunkVector<size_t> positions;
         Pairs pairs;
         walk(_counts, chunkSize, false, rows, positions, pairs);
 
@@ -96,8 +96,8 @@ TEST_F(ElementCursorTest, takesTheRowsAloneWhereNothingReadsThePositions) {
 TEST_F(ElementCursorTest, aWalkReadsNothingAnEarlierOneLeftInTheBuffers) {
     const std::vector<std::vector<size_t>> walks {{70000}, {2, 0, 1}, {0, 0}, {40000, 3}, {1}};
 
-    std::vector<size_t> rows;
-    std::vector<size_t> positions;
+    ChunkVector<size_t> rows;
+    ChunkVector<size_t> positions;
 
     for (const size_t chunkSize : {size_t {5}, size_t {65536}}) {
         for (const std::vector<size_t>& counts : walks) {
@@ -127,23 +127,23 @@ TEST_F(ElementCursorTest, skipRowDropsWhatIsLeftOfTheOpenRow) {
 
     NLElementCursor cursor(&source, &countAt);
 
-    std::vector<size_t> rows;
-    std::vector<size_t> positions;
+    ChunkVector<size_t> rows;
+    ChunkVector<size_t> positions;
 
     cursor.fillChunk(2, rows, &positions);
-    EXPECT_EQ(rows, (std::vector<size_t> {0, 0}));
-    EXPECT_EQ(positions, (std::vector<size_t> {0, 1}));
+    EXPECT_EQ(rows, (ChunkVector<size_t> {0, 0}));
+    EXPECT_EQ(positions, (ChunkVector<size_t> {0, 1}));
     EXPECT_EQ(cursor.getRow(), 0u);
 
     cursor.skipRow();
     EXPECT_EQ(cursor.getRow(), 2u);
 
     cursor.fillChunk(4, rows, &positions);
-    EXPECT_EQ(rows, (std::vector<size_t> {2, 2, 2, 3}));
-    EXPECT_EQ(positions, (std::vector<size_t> {0, 1, 2, 0}));
+    EXPECT_EQ(rows, (ChunkVector<size_t> {2, 2, 2, 3}));
+    EXPECT_EQ(positions, (ChunkVector<size_t> {0, 1, 2, 0}));
 
     cursor.fillChunk(4, rows, &positions);
-    EXPECT_EQ(rows, (std::vector<size_t> {3}));
-    EXPECT_EQ(positions, (std::vector<size_t> {1}));
+    EXPECT_EQ(rows, (ChunkVector<size_t> {3}));
+    EXPECT_EQ(positions, (ChunkVector<size_t> {1}));
     EXPECT_TRUE(cursor.exhausted());
 }

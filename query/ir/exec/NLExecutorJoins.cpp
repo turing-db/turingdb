@@ -245,7 +245,7 @@ template <typename Primitive>
 void hashOptKeyColumn(const Column* column, std::vector<uint64_t>& hashes) {
     const ColumnOptVector<Primitive>* typedColumn = static_cast<const ColumnOptVector<Primitive>*>(column);
 
-    const std::vector<Primitive>& values = typedColumn->getValues();
+    const ChunkVector<Primitive>& values = typedColumn->getValues();
     const size_t rowCount = values.size();
     hashes.resize(rowCount);
 
@@ -454,8 +454,8 @@ void NLExecutor::runDependentEnter(NLExecutionContext* context, NLFunctionData* 
         return;
     }
 
-    const std::vector<size_t>& rowSlots = buffer->getRowSlots();
-    std::vector<uint64_t>& slots = enter->getSlots()->getRaw();
+    const std::span<const size_t> rowSlots = buffer->getRowSlots();
+    ChunkVector<uint64_t>& slots = enter->getSlots()->getRaw();
     slots.resize(rowCount);
     std::copy_n(rowSlots.begin(), rowCount, slots.begin());
 
@@ -502,8 +502,8 @@ void NLExecutor::runDependentProbeLoop(NLExecutionContext* context, NLFunctionDa
     const NLLimitState* limit = probe->getLimit();
     const NLStmtContainer* loopBody = probe->getStmts();
 
-    std::vector<size_t>& probeRaw = probe->getProbeIndices()->getRaw();
-    std::vector<size_t>& tableRaw = probe->getTableIndices()->getRaw();
+    ChunkVector<size_t>& probeRaw = probe->getProbeIndices()->getRaw();
+    ChunkVector<size_t>& tableRaw = probe->getTableIndices()->getRaw();
     probeRaw.resize(chunkSize);
     tableRaw.resize(chunkSize);
 
