@@ -811,6 +811,13 @@ void NLGroupTable::gatherKeys(const ColumnVector<size_t>* groups) {
     }
 }
 
+void NLGroupTable::permuteGroups(std::span<const size_t> order) {
+    for (const KeyColumn& key : _keyColumns) {
+        key._gather(key._buffer, order, key._output);
+        key._emitCopy(key._output, 0, order.size(), key._buffer);
+    }
+}
+
 void NLGroupTable::clear() {
     _hashTable.clear();
     _keyValues.clear();
@@ -885,6 +892,18 @@ void NLGroupAggregates::emit(size_t begin, size_t count, NLStepBuffers* stepBuff
     }
 }
 
+void NLGroupAggregates::permuteGroups(std::span<const size_t> order) {
+    bioassert(order.size() == _groupCount, "A permutation of the groups moves the block of every group");
+
+    _permutedBlocks.resize(_blocks.size());
+    for (size_t place = 0; place < order.size(); place++) {
+        const auto block = _blocks.begin() + static_cast<ptrdiff_t>(order[place] * _stride);
+        std::copy_n(block, _stride, _permutedBlocks.begin() + static_cast<ptrdiff_t>(place * _stride));
+    }
+
+    _blocks.swap(_permutedBlocks);
+}
+
 void NLGroupAggregates::compactValues() {
     size_t liveCount = 0;
     for (const Aggregate& aggregate : _aggregates) {
@@ -940,6 +959,97 @@ void NLGroupAggregateState::bindInputs(std::span<const Column* const> inputs) {
 void NLGroupAggregateState::reset() {
     _groupTable.clear();
     _aggregates.clear();
+}
+
+void NLGroupAggregateState::clearRowTags() {
+    _emissionOrder.clear();
+}
+
+void NLGroupAggregateState::noteRowTags(const ColumnVector<uint64_t>* rowTags) {
+    const std::vector<uint64_t>& tags = rowTags->getRaw();
+    if (tags.empty()) {
+        return;
+    }
+
+    const std::vector<size_t>& rowGroups = _groupTable.getRowGroups();
+    bioassert(rowGroups.size() == tags.size(), "A sink fed by row tag takes one tag per row");
+
+    _emissionOrder.noteRows(rowGroups, tags.data(), _groupTable.getGroupCount());
+}
+
+void NLGroupAggregateState::restoreStepOrder() {
+    _emissionOrder.endStep(_groupTable.getGroupCount());
+}
+
+void NLGroupAggregateState::applyEmissionOrder() {
+    const size_t groupCount = _groupTable.getGroupCount();
+    _emissionOrder.endStep(groupCount);
+
+    if (_emissionOrder.reorders()) {
+        const std::vector<size_t>& order = _emissionOrder.getOrder();
+        _groupTable.permuteGroups(order);
+        _aggregates.grow(groupCount);
+        _aggregates.permuteGroups(order);
+    }
+
+    _emissionOrder.settle();
+}
+
+NLGroupEmissionOrder::NLGroupEmissionOrder() {
+}
+
+NLGroupEmissionOrder::~NLGroupEmissionOrder() {
+}
+
+void NLGroupEmissionOrder::noteRows(std::span<const size_t> rowGroups, const uint64_t* rowTags, size_t groupCount) {
+    bioassert(!_settled, "A sink fed by row tag takes no row once its groups were moved for its drain");
+
+    _firstTags.resize(groupCount - _stepStart, std::numeric_limits<uint64_t>::max());
+
+    for (size_t row = 0; row < rowGroups.size(); row++) {
+        const size_t group = rowGroups[row];
+        if (group >= _stepStart) {
+            uint64_t& firstTag = _firstTags[group - _stepStart];
+            firstTag = std::min(firstTag, rowTags[row]);
+        }
+    }
+}
+
+void NLGroupEmissionOrder::endStep(size_t groupCount) {
+    _firstTags.resize(groupCount - _stepStart, std::numeric_limits<uint64_t>::max());
+    _order.resize(groupCount);
+
+    const std::span<size_t> stepOrder = std::span {_order}.subspan(_stepStart);
+    std::iota(stepOrder.begin(), stepOrder.end(), _stepStart);
+
+    const size_t stepStart = _stepStart;
+    const std::vector<uint64_t>& firstTags = _firstTags;
+    std::ranges::stable_sort(stepOrder, {}, [stepStart, &firstTags](size_t group) { return firstTags[group - stepStart]; });
+
+    _reorders = _reorders || !std::ranges::is_sorted(stepOrder);
+    _firstTags.clear();
+    _stepStart = groupCount;
+}
+
+void NLGroupEmissionOrder::invert(std::vector<size_t>& places) const {
+    places.resize(_order.size());
+    for (size_t place = 0; place < _order.size(); place++) {
+        places[_order[place]] = place;
+    }
+}
+
+void NLGroupEmissionOrder::settle() {
+    std::iota(_order.begin(), _order.end(), 0);
+    _reorders = false;
+    _settled = true;
+}
+
+void NLGroupEmissionOrder::clear() {
+    _order.clear();
+    _firstTags.clear();
+    _stepStart = 0;
+    _reorders = false;
+    _settled = false;
 }
 
 NLCollectedGroups::NLCollectedGroups() {
@@ -1014,6 +1124,14 @@ void NLCollectedGroups::clearRowTags() {
     _stepStart = 0;
 }
 
+void NLCollectedGroups::renumberGroups(std::span<const size_t> places) {
+    for (size_t& group : _valueGroups) {
+        group = places[group];
+    }
+
+    _sorted = false;
+}
+
 void NLCollectedGroups::setTakesRowTags(bool takesRowTags) {
     _takesRowTags = takesRowTags;
     if (takesRowTags) {
@@ -1071,12 +1189,47 @@ void NLCollectState::clearRowTags() {
     for (ValueColumn& valueColumn : _valueColumns) {
         valueColumn._groups.clearRowTags();
     }
+
+    _emissionOrder.clear();
+}
+
+void NLCollectState::noteRowTags(const ColumnVector<uint64_t>* rowTags) {
+    const std::vector<uint64_t>& tags = rowTags->getRaw();
+    if (tags.empty()) {
+        return;
+    }
+
+    const std::vector<size_t>& rowGroups = _groupTable.getRowGroups();
+    bioassert(rowGroups.size() == tags.size(), "A sink fed by row tag takes one tag per row");
+
+    _emissionOrder.noteRows(rowGroups, tags.data(), _groupTable.getGroupCount());
 }
 
 void NLCollectState::restoreStepOrder() {
     for (ValueColumn& valueColumn : _valueColumns) {
         valueColumn._groups.restoreStepOrder();
     }
+
+    _emissionOrder.endStep(_groupTable.getGroupCount());
+}
+
+void NLCollectState::applyEmissionOrder() {
+    const size_t groupCount = _groupTable.getGroupCount();
+    _emissionOrder.endStep(groupCount);
+
+    if (_emissionOrder.reorders()) {
+        const std::vector<size_t>& order = _emissionOrder.getOrder();
+        _groupTable.permuteGroups(order);
+        _aggregates.grow(groupCount);
+        _aggregates.permuteGroups(order);
+
+        _emissionOrder.invert(_groupPlaces);
+        for (ValueColumn& valueColumn : _valueColumns) {
+            valueColumn._groups.renumberGroups(_groupPlaces);
+        }
+    }
+
+    _emissionOrder.settle();
 }
 
 NLCollectState::ValueColumn& NLCollectState::unwoundColumn() {
