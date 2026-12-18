@@ -6,6 +6,8 @@
 #include <initializer_list>
 #include <optional>
 
+#include "ParameterMap.h"
+#include "ParameterValue.h"
 #include "QueryInterpreterV3.h"
 #include "QueryStatus.h"
 
@@ -159,6 +161,34 @@ void JourneyTest::keepUnbeatenLegsFromOxford(std::string& query) {
     query += "WITH ";
     query += KEEP_UNBEATEN_LEGS;
     query += " AS OTTlist ";
+}
+
+void JourneyTest::writePrunedLegs(std::string& query, size_t legs) {
+    query += FIRST_LEG;
+    query += PRUNE;
+
+    for (size_t leg = 1; leg < legs; leg++) {
+        query += NEXT_LEG;
+        query += PRUNE;
+    }
+}
+
+void JourneyTest::setParameters(int64_t departFrom, int64_t departBefore, ParameterMap& parameters) {
+    ParameterValue origin;
+    origin.setString("OXF");
+    parameters.set("origin", origin);
+
+    ParameterValue destination;
+    destination.setString("PAD");
+    parameters.set("destination", destination);
+
+    ParameterValue from;
+    from.setInt64(departFrom);
+    parameters.set("depart_from", from);
+
+    ParameterValue before;
+    before.setInt64(departBefore);
+    parameters.set("depart_before", before);
 }
 
 void JourneyTest::setChunkSize(size_t chunkSize) {

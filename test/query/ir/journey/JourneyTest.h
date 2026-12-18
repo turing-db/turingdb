@@ -82,10 +82,69 @@ protected:
 
     // Writes the search for the legs from Oxford toward Paddington that board between
     // @param departFrom and @param departBefore, up to FIND_LEGS
+    static constexpr std::string_view FIRST_LEG =
+        "MATCH (o:STATION {crs: $origin}), (d:STATION {crs: $destination}) "
+        "WITH o, d, ['DID', 'RDG', 'PAD'] AS interchanges "
+        "MATCH (o)-[:WED]->(firstStop:MODE) "
+        "WHERE CASE WHEN firstStop:FIXED "
+        "THEN ($depart_before > firstStop.start AND $depart_from < firstStop.end) "
+        "ELSE $depart_before >= firstStop.depart >= $depart_from "
+        "END "
+        "MATCH leg=(firstStop)-[:NEXT]->{0,99}(lastStop:MODE)-[t1:ARRIVE]->(inter:STATION) "
+        "WHERE inter.crs IN interchanges "
+        "AND NOT EXISTS {(lastStop)-[:NEXT|ARRIVE]->{2,20}(d)} "
+        "AND (firstStop:FIXED OR firstStop.depart < t1.time) "
+        "WITH *, CASE WHEN firstStop.start > $depart_from THEN firstStop.start ELSE $depart_from END AS fixedFrom, "
+        "CASE WHEN firstStop.end < $depart_before THEN firstStop.end ELSE $depart_before END AS fixedBefore "
+        "RETURN o, d, interchanges, firstStop.depart AS departure, (inter = d) AS arrived, inter AS prevCalling, "
+        "[o] + nodes(leg) AS path, "
+        "coalesce(lastStop.arrive, fixedFrom + lastStop.duration) + inter.minInterchange AS departAfter, "
+        "coalesce(lastStop.arrive, fixedBefore + lastStop.duration) + inter.maxInterchange + 40 AS departBefore, "
+        "coalesce(lastStop.arrive, fixedFrom + lastStop.duration) AS arrival, "
+        "lastStop.nlc AS nlc ";
+
+    static constexpr std::string_view NEXT_LEG =
+        "NEXT "
+        "WHEN NOT arrived THEN { "
+        "MATCH (prevCalling)-[:WED]->(firstStop:MODE) "
+        "WHERE CASE WHEN firstStop:FIXED "
+        "THEN (departBefore > firstStop.start AND departAfter < firstStop.end) "
+        "ELSE departBefore >= firstStop.depart >= departAfter "
+        "END "
+        "MATCH leg=(firstStop)((l:MODE)-[:NEXT]->(r:MODE)){0,99}(lastStop:MODE)-[t1:ARRIVE]->(inter:STATION) "
+        "WHERE inter.crs IN interchanges "
+        "AND (firstStop:FIXED OR firstStop.depart < t1.time) "
+        "AND NOT EXISTS {(lastStop)-[:NEXT|ARRIVE]->{2,20}(d)} "
+        "WITH *, CASE WHEN firstStop.start > arrival THEN firstStop.start ELSE arrival END AS fixedFrom "
+        "RETURN o, d, interchanges, departure, (inter = d) AS arrived, inter AS prevCalling, "
+        "path + nodes(leg) AS path, "
+        "CASE WHEN lastStop:FIXED THEN fixedFrom + lastStop.duration ELSE lastStop.arrive END AS arrival, "
+        "CASE WHEN lastStop:FIXED THEN fixedFrom + lastStop.duration + inter.minInterchange "
+        "ELSE lastStop.arrive + inter.minInterchange END AS departAfter, "
+        "CASE WHEN lastStop:FIXED THEN fixedFrom + lastStop.duration + inter.maxInterchange "
+        "ELSE lastStop.arrive + inter.maxInterchange + 40 END AS departBefore, "
+        "lastStop.nlc AS nlc "
+        "} "
+        "ELSE { "
+        "RETURN o, d, interchanges, departure, arrived, prevCalling, path, arrival, departAfter, departBefore, nlc "
+        "} ";
+
+    static constexpr std::string_view PRUNE =
+        "NEXT "
+        "WITH o, d, interchanges, departure, arrived, prevCalling, min(arrival) AS best, "
+        "collect({path: path, arrival: arrival, departAfter: departAfter, departBefore: departBefore, nlc: nlc}) AS rows "
+        "UNWIND [x IN rows WHERE x.arrival = best][..1] AS x "
+        "RETURN o, d, interchanges, departure, arrived, prevCalling, x.path AS path, x.arrival AS arrival, "
+        "x.departAfter AS departAfter, x.departBefore AS departBefore, x.nlc AS nlc ";
+
     void findLegsFromOxford(std::string& query, std::string_view interchanges, int64_t departFrom, int64_t departBefore);
 
     // Writes the search, the legs as OTTlist and the reduce, leaving the kept legs as OTTlist
     void keepUnbeatenLegsFromOxford(std::string& query);
+
+    void writePrunedLegs(std::string& query, size_t legs);
+
+    static void setParameters(int64_t departFrom, int64_t departBefore, db::ParameterMap& parameters);
 
     void setChunkSize(size_t chunkSize);
 
