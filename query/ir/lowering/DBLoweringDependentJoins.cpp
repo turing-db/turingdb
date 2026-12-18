@@ -33,12 +33,12 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
     mlir::db::DependentFactor factor = join.getFactorOp();
     const mlir::Value state = dependentBufferOf(factor);
 
-    DependentStream* const outerStream = _dependentStream;
+    RowStream* const outerStream = _rowStream;
     const bool startsAStream = !outerStream || !outerStream->_streamed.contains(join.getOperation());
 
-    DependentStream stream;
+    RowStream stream;
     if (startsAStream) {
-        matchDependentStream(join, stream);
+        matchRowStream(join.getOperation(), stream);
     }
 
     const size_t keyCount = join.getKeys().size();
@@ -62,8 +62,8 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
     }
 
     if (startsAStream) {
-        openDependentStream(stream);
-        _dependentStream = &stream;
+        openRowStream(stream);
+        _rowStream = &stream;
     }
 
     setInsertionInto(deepestOwnerBlock(probeChunks, _rootBlock));
@@ -103,8 +103,8 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
     _joinsTestedByTheirProbe.erase(join.getOperation());
 
     if (startsAStream) {
-        _dependentStream = outerStream;
-        closeDependentStream(stream);
+        _rowStream = outerStream;
+        closeRowStream(stream);
     }
 }
 
@@ -805,19 +805,19 @@ mlir::Value DBLowering::dependentBufferOf(mlir::db::DependentFactor factor) {
     return buffer.getState();
 }
 
-void DBLowering::matchDependentStream(mlir::db::DependentJoin join, DependentStream& stream) {
-    stream._start = join.getOperation();
+void DBLowering::matchRowStream(mlir::Operation* start, RowStream& stream) {
+    stream._start = start;
     stream._root = _rootBlock;
 
-    const bool lowersTheBlock = _blockLowering && _blockLowering->_block == join->getBlock();
+    const bool lowersTheBlock = _blockLowering && _blockLowering->_block == start->getBlock();
 
     llvm::SmallPtrSet<mlir::Value, 32> streamedValues;
     llvm::SmallPtrSet<mlir::Value, 8> drainedValues;
-    for (const mlir::Value result : join->getResults()) {
+    for (const mlir::Value result : start->getResults()) {
         streamedValues.insert(result);
     }
 
-    mlir::Operation* operation = join->getNextNode();
+    mlir::Operation* operation = start->getNextNode();
 
     for (; lowersTheBlock && operation; operation = operation->getNextNode()) {
         llvm::SmallVector<mlir::Value, 8> reads;
@@ -875,7 +875,7 @@ void DBLowering::matchDependentStream(mlir::db::DependentJoin join, DependentStr
     }
 
     if (!lowersTheBlock) {
-        operation = join->getNextNode();
+        operation = start->getNextNode();
     }
 
     stream._cut = operation && !operation->hasTrait<mlir::OpTrait::IsTerminator>() ? operation : nullptr;
@@ -905,13 +905,13 @@ void DBLowering::matchDependentStream(mlir::db::DependentJoin join, DependentStr
 
     // A row the rest of the block reads no column of still counts, once per row
     if (stream._crossing.empty()) {
-        stream._crossing.push_back(join->getResult(0));
+        stream._crossing.push_back(start->getResult(0));
     }
 
     stream._runsTheChainAlone = llvm::any_of(stream._crossing, mlir::db::isStepScopedColumn);
 }
 
-void DBLowering::openDependentStream(DependentStream& stream) {
+void DBLowering::openRowStream(RowStream& stream) {
     for (mlir::Operation* const operation : stream._ahead) {
         lowerStreamOperation(*operation);
         _loweredAhead.insert(operation);
@@ -931,7 +931,7 @@ void DBLowering::openDependentStream(DependentStream& stream) {
 }
 
 void DBLowering::lowerStreamFrom(mlir::Operation* operation) {
-    DependentStream& stream = *_dependentStream;
+    RowStream& stream = *_rowStream;
 
     for (; operation != stream._cut; operation = operation->getNextNode()) {
         if (!stream._streamed.contains(operation)) {
@@ -977,7 +977,7 @@ void DBLowering::lowerStreamSink(StreamSink& sink) {
     mlir::Operation* const operation = sink._sink;
 
     const auto withStreamRoot = [this, tailRoot](auto makeBuffer) {
-        _rootBlock = _dependentStream->_root;
+        _rootBlock = _rowStream->_root;
         makeBuffer();
         _rootBlock = tailRoot;
     };
@@ -1007,7 +1007,7 @@ void DBLowering::lowerStreamSink(StreamSink& sink) {
     }
 }
 
-void DBLowering::closeDependentStream(DependentStream& stream) {
+void DBLowering::closeRowStream(RowStream& stream) {
     for (StreamSink& sink : stream._sinks) {
         mlir::Operation* const operation = sink._sink;
         mlir::Operation* const update = sink._update;
