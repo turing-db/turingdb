@@ -172,6 +172,23 @@ func.func @main() {
 }
 )mlir";
 
+// Paths the loop makes, kept by a row buffer of the function and drained after the loop
+constexpr std::string_view PATHS_OF_A_BUFFER = R"mlir(
+func.func @main() {
+  %state = nl.row_buffer
+  %people = nl.scan_nodes_by_label(["Person"])
+  nl.for %p in %people : !nl.iter<!nl.chunk<!storage.node_id>> {
+    %path = nl.make_path(%p) : (!nl.chunk<!storage.node_id>) -> !nl.chunk<!storage.path>
+    nl.row_collect %state, (%path) : !nl.chunk<!storage.path>
+  }
+  %rows = nl.row_drain(%state) : !nl.iter<!nl.chunk<!storage.path>>
+  nl.for %kept in %rows : !nl.iter<!nl.chunk<!storage.path>> {
+    nl.output(%kept) : !nl.chunk<!storage.path>
+  }
+  func.return
+}
+)mlir";
+
 constexpr size_t CHAIN_LENGTH = 250000;
 
 class ViewOwnerTest : public TuringTest {
@@ -265,6 +282,26 @@ TEST_F(ViewOwnerTest, ownsTheRowsOfABufferForTheStepOfItsBlock) {
     EXPECT_TRUE(owners.outlives(columns[0], bodies[0]));
     EXPECT_FALSE(owners.outlives(columns[0], _functionBody));
     EXPECT_TRUE(owners.outlives(columns[0], bodies[1]));
+}
+
+// A path holds its IDs in its own row, so the drain's rows are owned by the drain's step, not by
+// the buffer or the loop that made the paths
+TEST_F(ViewOwnerTest, ownsThePathsOfADrainForTheDrainsStep) {
+    parse(PATHS_OF_A_BUFFER);
+
+    std::vector<mlir::Value> columns;
+    outputColumns(columns);
+
+    std::vector<mlir::Block*> bodies;
+    loopBodies(bodies);
+
+    ASSERT_EQ(columns.size(), 1u);
+    ASSERT_EQ(bodies.size(), 2u);
+
+    IRViewOwners owners(false);
+    EXPECT_EQ(owners.getOwner(columns[0]), bodies[1]);
+    EXPECT_EQ(owners.getElementsOwner(columns[0]), bodies[1]);
+    EXPECT_FALSE(owners.outlives(columns[0], _functionBody));
 }
 
 TEST_F(ViewOwnerTest, ownsWhatAnIfBuildsForTheStepOfItsBlock) {
