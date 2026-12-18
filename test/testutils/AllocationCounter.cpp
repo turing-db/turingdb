@@ -13,6 +13,13 @@ using namespace turing::test;
 namespace {
 
 thread_local size_t allocationCount = 0;
+thread_local size_t largeAllocationCount = 0;
+
+void countLarge(size_t size) {
+    if (size >= ChunkCache::MIN_BLOCK_BYTES) {
+        largeAllocationCount++;
+    }
+}
 
 void* tryAllocate(size_t size) {
     allocationCount++;
@@ -35,6 +42,8 @@ void* tryAllocateAligned(size_t size, std::align_val_t alignment) {
 }
 
 void* allocate(size_t size) {
+    countLarge(size);
+
     void* memory = tryAllocate(size);
     if (!memory) {
         throw std::bad_alloc();
@@ -44,6 +53,8 @@ void* allocate(size_t size) {
 }
 
 void* allocateAligned(size_t size, std::align_val_t alignment) {
+    countLarge(size);
+
     void* memory = tryAllocateAligned(size, alignment);
     if (!memory) {
         throw std::bad_alloc();
@@ -55,7 +66,8 @@ void* allocateAligned(size_t size, std::align_val_t alignment) {
 }
 
 AllocationCounter::AllocationCounter()
-    : _start(allocationCount + ChunkCache::getThreadBlockCount())
+    : _start(allocationCount + ChunkCache::getThreadBlockCount()),
+    _largeStart(largeAllocationCount)
 {
 }
 
@@ -64,6 +76,10 @@ AllocationCounter::~AllocationCounter() {
 
 size_t AllocationCounter::getCount() const {
     return allocationCount + ChunkCache::getThreadBlockCount() - _start;
+}
+
+size_t AllocationCounter::getLargeCount() const {
+    return largeAllocationCount - _largeStart;
 }
 
 void* operator new(size_t size) {

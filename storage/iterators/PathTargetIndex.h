@@ -12,6 +12,7 @@
 #include "datapart/EdgeRecord.h"
 #include "views/GraphView.h"
 #include "ID.h"
+#include "buffers/ChunkVector.h"
 
 namespace db {
 
@@ -42,7 +43,7 @@ public:
     bool canReachWithin(NodeID node, size_t bit, uint64_t hops) const {
         if (_dense) {
             const size_t last = _levels.size() - 1;
-            const std::vector<uint64_t>& reached = _levels[hops < last ? hops : last];
+            const ChunkVector<uint64_t>& reached = _levels[hops < last ? hops : last];
             const size_t index = node.getValue();
 
             return index < reached.size() && ((reached[index] >> bit) & 1) != 0;
@@ -61,7 +62,7 @@ public:
     bool canReachAnyWithin(NodeID node, uint64_t hops) const {
         if (_dense) {
             const size_t last = _levels.size() - 1;
-            const std::vector<uint64_t>& reached = _levels[hops < last ? hops : last];
+            const ChunkVector<uint64_t>& reached = _levels[hops < last ? hops : last];
             const size_t index = node.getValue();
 
             return index < reached.size() && reached[index] != 0;
@@ -97,14 +98,14 @@ private:
     bool _dense {false};
     size_t _count {0};
 
-    std::vector<std::vector<uint64_t>> _levels;
-    std::vector<uint8_t> _denseQueued;
+    std::vector<ChunkVector<uint64_t>> _levels;
+    ChunkVector<uint8_t> _denseQueued;
 
-    std::vector<uint64_t> _keys;
-    std::vector<uint64_t> _reached;
-    std::vector<uint8_t> _distances;
-    std::vector<uint8_t> _minDistances;
-    std::vector<uint8_t> _queued;
+    ChunkVector<uint64_t> _keys;
+    ChunkVector<uint64_t> _reached;
+    ChunkVector<uint8_t> _distances;
+    ChunkVector<uint8_t> _minDistances;
+    ChunkVector<uint8_t> _queued;
     uint64_t _mask {0};
 
     static uint64_t hashOf(uint64_t key) { return (key * 0x9E3779B97F4A7C15ull) >> 20; }
