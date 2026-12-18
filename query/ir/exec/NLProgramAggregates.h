@@ -10,6 +10,7 @@
 #include "NLGroupHashTable.h"
 #include "NLStepBuffers.h"
 #include "NLValueStore.h"
+#include "buffers/ChunkVector.h"
 #include "columns/ColumnVector.h"
 #include "list/ListBuffer.h"
 #include "metadata/LabelSet.h"
@@ -207,7 +208,7 @@ public:
 private:
     NLGroupHashTable _values;
     NLGroupHashTable _pairs;
-    std::vector<uint8_t> _newRows;
+    ChunkVector<uint8_t> _newRows;
     bool _keysPairs {false};
 };
 
@@ -328,8 +329,8 @@ public:
 
 private:
     std::vector<Aggregate> _aggregates;
-    std::vector<std::byte> _blocks;
-    std::vector<std::byte> _permutedBlocks;
+    ChunkVector<std::byte> _blocks;
+    ChunkVector<std::byte> _permutedBlocks;
     size_t _statesEnd {0};
     size_t _alignment {1};
     size_t _stride {0};
@@ -493,7 +494,7 @@ private:
 
     // For each key the hash table numbers, the first group holding each number's value
     std::vector<std::vector<size_t>> _numberGroups;
-    std::vector<size_t> _heldGroups;
+    ChunkVector<size_t> _heldGroups;
 
     void findHeldGroups(size_t keyIndex);
 };
@@ -516,10 +517,10 @@ public:
     bool reorders() const { return _reorders; }
 
     // Each group, by its place
-    const std::vector<size_t>& getOrder() const { return _order; }
+    const ChunkVector<size_t>& getOrder() const { return _order; }
 
     // Each place, by its group
-    void invert(std::vector<size_t>& places) const;
+    void invert(ChunkVector<size_t>& places) const;
 
     // The groups were moved to their places, so the order is now the order they hold
     void settle();
@@ -527,8 +528,8 @@ public:
     void clear();
 
 private:
-    std::vector<size_t> _order;
-    std::vector<uint64_t> _firstTags;
+    ChunkVector<size_t> _order;
+    ChunkVector<uint64_t> _firstTags;
     size_t _stepStart {0};
     bool _reorders {false};
     bool _settled {false};
@@ -715,19 +716,19 @@ public:
     void clear();
 
 private:
-    std::vector<size_t> _valueGroups;
-    std::vector<size_t> _groupStarts;
-    std::vector<size_t> _positions;
+    ChunkVector<size_t> _valueGroups;
+    ChunkVector<size_t> _groupStarts;
+    ChunkVector<size_t> _positions;
     size_t _valueCount {0};
     bool _keyless {false};
     bool _sorted {false};
 
     const uint64_t* _rowTags {nullptr};
-    std::vector<uint64_t> _stepTags;
-    std::vector<size_t> _orderedPositions;
-    std::vector<size_t> _tagStarts;
-    std::vector<size_t> _reorderedGroups;
-    std::vector<size_t> _reorderedPositions;
+    ChunkVector<uint64_t> _stepTags;
+    ChunkVector<size_t> _orderedPositions;
+    ChunkVector<size_t> _tagStarts;
+    ChunkVector<size_t> _reorderedGroups;
+    ChunkVector<size_t> _reorderedPositions;
     size_t _stepStart {0};
     bool _takesRowTags {false};
 
@@ -837,7 +838,7 @@ private:
     NLGroupAggregates _aggregates;
 
     NLGroupEmissionOrder _emissionOrder;
-    std::vector<size_t> _groupPlaces;
+    ChunkVector<size_t> _groupPlaces;
 };
 
 // nl.collect_buffer data: resets a collect accumulator to empty each time the block it

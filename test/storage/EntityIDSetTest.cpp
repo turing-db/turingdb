@@ -9,6 +9,7 @@
 
 #include "EntityIDSet.h"
 #include "ID.h"
+#include "buffers/ChunkVector.h"
 
 using namespace db;
 
@@ -83,22 +84,22 @@ TEST(EntityIDSetTest, clearForgetsEveryID) {
 
 TEST(EntityIDSetTest, insertsTheRowsOfAnIDColumnInOrder) {
     EntityIDSet set;
-    std::vector<size_t> newRows;
+    ChunkVector<size_t> newRows;
 
     const std::vector<NodeID> nodes {4, 9, 4, 4, 1, 9, 70000, 1};
     set.insertRows(std::span<const NodeID>(nodes), 10, newRows);
-    EXPECT_EQ(newRows, (std::vector<size_t> {10, 11, 14, 16}));
+    EXPECT_EQ(std::vector<size_t>(newRows.begin(), newRows.end()), (std::vector<size_t> {10, 11, 14, 16}));
 
     newRows.clear();
     const std::vector<NodeID> moreNodes {1, 2, 70000, 2, 3};
     set.insertRows(std::span<const NodeID>(moreNodes), 0, newRows);
-    EXPECT_EQ(newRows, (std::vector<size_t> {1, 4}));
+    EXPECT_EQ(std::vector<size_t>(newRows.begin(), newRows.end()), (std::vector<size_t> {1, 4}));
 
     EntityIDSet edgeSet;
     newRows.clear();
     const std::vector<EdgeID> edges {EdgeID(BEYOND_BITMAP), EdgeID(3), EdgeID(BEYOND_BITMAP), EdgeID(3), EdgeID(0)};
     edgeSet.insertRows(std::span<const EdgeID>(edges), 0, newRows);
-    EXPECT_EQ(newRows, (std::vector<size_t> {0, 1, 4}));
+    EXPECT_EQ(std::vector<size_t>(newRows.begin(), newRows.end()), (std::vector<size_t> {0, 1, 4}));
 }
 
 // Random IDs below and past the bitmap, the set cleared now and then, against a hash set

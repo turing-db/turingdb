@@ -25,14 +25,14 @@ using namespace db;
 
 namespace {
 
-void plainHandleRows(const Column* handles, std::vector<size_t>& rows) {
+void plainHandleRows(const Column* handles, ChunkVector<size_t>& rows) {
     const ChunkVector<uint64_t>& handlesRaw = static_cast<const ColumnVector<uint64_t>*>(handles)->getRaw();
 
     rows.resize(handlesRaw.size());
     std::copy(handlesRaw.begin(), handlesRaw.end(), rows.begin());
 }
 
-void nullableHandleRows(const Column* handles, std::vector<size_t>& rows) {
+void nullableHandleRows(const Column* handles, ChunkVector<size_t>& rows) {
     const ColumnOptVector<uint64_t>* nullableHandles = static_cast<const ColumnOptVector<uint64_t>*>(handles);
     const size_t rowCount = nullableHandles->size();
 
@@ -296,7 +296,7 @@ void NLExecutor::runKeepRecords(NLExecutionContext*, NLFunctionData* data) {
 void NLExecutor::runRecordField(NLExecutionContext*, NLFunctionData* data) {
     NLRecordFieldData* field = static_cast<NLRecordFieldData*>(data);
 
-    std::vector<size_t>& rows = field->rows();
+    ChunkVector<size_t>& rows = field->rows();
     field->getHandleRows()(field->getHandles(), rows);
 
     field->getGather()(field->getFieldColumn(), rows, field->getResult());

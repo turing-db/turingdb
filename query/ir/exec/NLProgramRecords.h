@@ -11,6 +11,7 @@
 #include "NLProgramLists.h"
 #include "NLProgramRows.h"
 #include "NLValueStore.h"
+#include "buffers/ChunkVector.h"
 
 namespace db {
 
@@ -84,7 +85,7 @@ private:
 
 // The rows of its table a chunk of handles names, a row holding no handle naming row 0. One
 // per column a chunk of handles rides, selected during translation.
-using NLHandleRowsFunction = void (*)(const Column* handles, std::vector<size_t>& rows);
+using NLHandleRowsFunction = void (*)(const Column* handles, ChunkVector<size_t>& rows);
 
 // nl.record_field data over handles: the field's column of the table, gathered at the rows
 // the handles name
@@ -102,7 +103,7 @@ public:
     const Column* getFieldColumn() const { return _fieldColumn; }
     NLGatherFunction getGather() const { return _gather; }
     Column* getResult() const { return _result; }
-    std::vector<size_t>& rows() { return _rows; }
+    ChunkVector<size_t>& rows() { return _rows; }
 
 private:
     const Column* _handles {nullptr};
@@ -110,7 +111,7 @@ private:
     const Column* _fieldColumn {nullptr};
     NLGatherFunction _gather {nullptr};
     Column* _result {nullptr};
-    std::vector<size_t> _rows;
+    ChunkVector<size_t> _rows;
 };
 
 // Writes, for every row of a chunk of maps, the value its map holds under @param key into

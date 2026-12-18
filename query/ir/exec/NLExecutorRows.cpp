@@ -29,7 +29,7 @@ using namespace db;
 namespace {
 
 template <typename IDType>
-void collectNewIDRows(const Column* ids, NLDistinctState* state, std::vector<size_t>& newRows) {
+void collectNewIDRows(const Column* ids, NLDistinctState* state, ChunkVector<size_t>& newRows) {
     const ChunkVector<IDType>& values = static_cast<const ColumnVector<IDType>*>(ids)->getRaw();
     EntityIDSet& seen = state->getIDs();
 
@@ -37,7 +37,7 @@ void collectNewIDRows(const Column* ids, NLDistinctState* state, std::vector<siz
 }
 
 template <typename IDType>
-void collectNewOptIDRows(const Column* ids, NLDistinctState* state, std::vector<size_t>& newRows) {
+void collectNewOptIDRows(const Column* ids, NLDistinctState* state, ChunkVector<size_t>& newRows) {
     const ColumnOptVector<IDType>* column = static_cast<const ColumnOptVector<IDType>*>(ids);
     const std::span<const IDType> values = column->getValues();
     EntityIDSet& seen = state->getIDs();
@@ -206,7 +206,7 @@ void NLExecutor::runGather(NLExecutionContext* context, NLFunctionData* data) {
     NLGatherData* gather = static_cast<NLGatherData*>(data);
     const ChunkVector<uint64_t>& positions = gather->getPositions()->getRaw();
 
-    std::vector<size_t>* indices = gather->getIndices();
+    ChunkVector<size_t>* indices = gather->getIndices();
     indices->assign(positions.begin(), positions.end());
 
     for (const NLGatherData::GatherColumn& column : gather->getColumns()) {
@@ -485,7 +485,7 @@ void NLExecutor::runDistinctFilter(NLExecutionContext* context, NLFunctionData* 
     NLGroupHashTable& hashTable = state->hashTable();
     hashTable.assign(filter->getKeyColumns(), rowCount);
 
-    const std::vector<size_t>& newGroupRows = hashTable.getNewGroupRows();
+    const ChunkVector<size_t>& newGroupRows = hashTable.getNewGroupRows();
 
     // Gather the survivors into the fresh output chunks, in first-seen order, so a
     // downstream consumer reads a genuinely deduped chunk.
@@ -498,7 +498,7 @@ void NLExecutor::runDistinctIDFilter(NLExecutionContext* context, NLFunctionData
     NLDistinctFilterData* filter = static_cast<NLDistinctFilterData*>(data);
     const NLDistinctFilterData::FilterColumn& column = filter->columns().front();
 
-    std::vector<size_t>& newRows = filter->getNewRows();
+    ChunkVector<size_t>& newRows = filter->getNewRows();
     newRows.clear();
 
     filter->getCollectIDs()(column._input, filter->getState(), newRows);

@@ -14,6 +14,7 @@
 #include "columns/ColumnConst.h"
 #include "columns/ColumnIDs.h"
 #include "columns/ColumnStringTable.h"
+#include "buffers/ChunkVector.h"
 #include "columns/ColumnVector.h"
 #include "list/ListView.h"
 #include "metadata/PropertyType.h"
@@ -281,7 +282,7 @@ public:
     // procedure writes a return value through the slot its declaration order names,
     // while the query reads the yields in the order it asked for them. Resolved once,
     // when the call is prepared, so the ops binding columns need no name lookup.
-    const std::vector<size_t>& yieldIndices() const { return _yieldIndices; }
+    const ChunkVector<size_t>& yieldIndices() const { return _yieldIndices; }
 
     void addYieldIndex(size_t returnIndex) { _yieldIndices.push_back(returnIndex); }
 
@@ -325,7 +326,7 @@ private:
     const Procedure* _procedure {nullptr};
     ProcedureData* _data {nullptr};
     ProcedureState _procedureState;
-    std::vector<size_t> _yieldIndices;
+    ChunkVector<size_t> _yieldIndices;
 
     // The query's procedure context, with the lists and strings a step builds kept in
     // buffers of this call's own, emptied at the next step

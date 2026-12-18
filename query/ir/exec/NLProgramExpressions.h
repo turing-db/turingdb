@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "NLStepBuffers.h"
+#include "buffers/ChunkVector.h"
 #include "columns/ColumnVector.h"
 #include "metadata/PropertyType.h"
 
@@ -261,9 +262,9 @@ public:
     NLCaseScatterFn getScatterNulls() const { return _scatterNulls; }
     bool scattersItsRows() const;
 
-    std::vector<size_t>& reachingRows() { return _reachingRows; }
-    std::vector<size_t>& takenRows() { return _takenRows; }
-    std::vector<size_t>& restRows() { return _restRows; }
+    ChunkVector<size_t>& reachingRows() { return _reachingRows; }
+    ChunkVector<size_t>& takenRows() { return _takenRows; }
+    ChunkVector<size_t>& restRows() { return _restRows; }
 
     void addBranch(const Branch& branch) {
         _branches.push_back(branch);
@@ -287,9 +288,9 @@ private:
     NLCellWrite _writeDefault;
     NLCaseResetFn _resetValid {nullptr};
     NLCaseScatterFn _scatterNulls {nullptr};
-    std::vector<size_t> _reachingRows;
-    std::vector<size_t> _takenRows;
-    std::vector<size_t> _restRows;
+    ChunkVector<size_t> _reachingRows;
+    ChunkVector<size_t> _takenRows;
+    ChunkVector<size_t> _restRows;
 };
 
 // Each row @param nullRows marks takes the next row of @param fill, every other row its own
