@@ -6,11 +6,13 @@
 
 #include "BufferChunk.h"
 
+#include "AddressSanitizer.h"
+
 namespace db {
 
 // Under ASan an emptied buffer frees its chunks, so a view read past the clear reads freed
 // memory and is reported, where a kept chunk would hand it the next fill's bytes
-#if defined(__SANITIZE_ADDRESS__)
+#if defined(TURING_ADDRESS_SANITIZER)
 inline constexpr bool BUFFERS_KEEP_CHUNKS = false;
 #else
 inline constexpr bool BUFFERS_KEEP_CHUNKS = true;
