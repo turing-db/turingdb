@@ -1,6 +1,7 @@
 
 set(server_sources
     AuthGate.cpp
+    DBThreadContext.cpp
     DBTransactionInfo.cpp
     TuringProtoQueryRequest.cpp
     TuringProtoServerNlSink.cpp

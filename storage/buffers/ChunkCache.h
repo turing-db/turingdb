@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include <array>
 #include <atomic>
@@ -12,13 +13,20 @@ namespace db {
 
 class ChunkThreadCache;
 
+struct ChunkFreeBlock {
+    void* _block {nullptr};
+    uint64_t _freedMilliseconds {0};
+};
+
 struct ChunkCacheStatistics {
     size_t _mappedBytes {0};
     size_t _carvedBytes {0};
     size_t _blocksOut {0};
     size_t _bytesOut {0};
     size_t _poolResidentBytes {0};
+    size_t _poolLazyBytes {0};
     size_t _poolPurgedBytes {0};
+    size_t _lazyFreeCount {0};
     size_t _purgeCount {0};
     size_t _largeBlocksOut {0};
     size_t _largeBytesOut {0};
@@ -28,12 +36,16 @@ struct ChunkCacheStatistics {
 // keeps the blocks it frees, most recently freed first, up to the thread cap; past it a
 // block goes to the pool every thread takes from, and past the pool's cap its pages are
 // given back. A block goes to the cache of the thread that frees it, wherever it came from.
+// A block left unused for the decay time is the kernel's to take, from a thread's next tick.
 class ChunkCache {
 public:
     static constexpr size_t MIN_BLOCK_BYTES = 64 * 1024;
     static constexpr size_t MAX_BLOCK_BYTES = 32 * 1024 * 1024;
     static constexpr size_t CLASS_COUNT = 19;
     static constexpr size_t EXTENT_BYTES = 64 * 1024 * 1024;
+    // jemalloc's default decay for its dirty pages
+    static constexpr uint64_t DECAY_MILLISECONDS = 10 * 1000;
+    static constexpr uint64_t TICK_MILLISECONDS = 1000;
 
     ChunkCache(size_t threadCapBytes, size_t poolCapBytes);
     ~ChunkCache();
@@ -65,8 +77,19 @@ public:
     // which operator new never sees
     static size_t getThreadBlockCount();
 
+    // The calling thread's tick, at most one a second: the global cache's time moves to
+    // @param nowMilliseconds, the thread's cache hands the pool the blocks freed a decay time
+    // before it, and the pool lets the kernel take their pages
+    static void decayIdleBlocks(uint64_t nowMilliseconds);
+    static uint64_t readClockMilliseconds();
+
     void* takeBlock(size_t classIndex);
-    void giveBlock(void* block, size_t classIndex);
+    void giveBlock(ChunkFreeBlock freeBlock, size_t classIndex);
+    void decayPool(uint64_t nowMilliseconds);
+
+    // The time a free stamps its block with: the ticks move it, so a free reads no clock
+    void advanceTime(uint64_t nowMilliseconds);
+    uint64_t getNowMilliseconds() const { return _nowMilliseconds.load(std::memory_order_relaxed); }
 
     void* allocateLarge(size_t bytes);
     void deallocateLarge(void* block, size_t bytes);
@@ -88,15 +111,18 @@ private:
     size_t _poolCapBytes {0};
 
     mutable std::mutex _mutex;
-    std::array<std::vector<void*>, CLASS_COUNT> _residentBlocks;
+    std::array<std::vector<ChunkFreeBlock>, CLASS_COUNT> _residentBlocks;
+    std::array<std::vector<void*>, CLASS_COUNT> _lazyBlocks;
     std::array<std::vector<void*>, CLASS_COUNT> _purgedBlocks;
     std::vector<std::pair<char*, size_t>> _extents;
     char* _extentNext {nullptr};
     char* _extentEnd {nullptr};
     size_t _residentBytes {0};
+    size_t _lazyBytes {0};
     size_t _purgedBytes {0};
     size_t _mappedBytes {0};
     size_t _carvedBytes {0};
+    size_t _lazyFreeCount {0};
     size_t _purgeCount {0};
     std::vector<ChunkThreadCache*> _threadCaches;
     size_t _blocksTakenWithoutThreadCache {0};
@@ -106,8 +132,11 @@ private:
 
     std::atomic<size_t> _largeBlocksOut {0};
     std::atomic<size_t> _largeBytesOut {0};
+    std::atomic<uint64_t> _nowMilliseconds {0};
+    std::atomic<uint64_t> _poolDecayedMilliseconds {0};
 
     void* carveBlock(size_t classBytes);
+    void purgeBlock(void* block, size_t classIndex);
 };
 
 // The blocks one thread freed, by class, most recently freed first
@@ -123,6 +152,7 @@ public:
 
     void* allocate(size_t classIndex);
     void deallocate(void* block, size_t classIndex);
+    void decay(uint64_t nowMilliseconds);
 
     size_t getFreeBytes() const { return _freeBytes; }
     size_t getBlocksTaken() const { return _blocksTaken.load(std::memory_order_relaxed); }
@@ -132,7 +162,7 @@ public:
 
 private:
     ChunkCache* _cache {nullptr};
-    std::array<std::vector<void*>, ChunkCache::CLASS_COUNT> _freeBlocks;
+    std::array<std::vector<ChunkFreeBlock>, ChunkCache::CLASS_COUNT> _freeBlocks;
     size_t _freeBytes {0};
 
     // Written by the owning thread alone, with a plain load and store: atomic only so that
