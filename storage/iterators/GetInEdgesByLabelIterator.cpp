@@ -1,9 +1,12 @@
 #include "GetInEdgesByLabelIterator.h"
 
+#include <algorithm>
 #include <iterator>
 
 #include "columns/ColumnIDs.h"
 #include "reader/GraphReader.h"
+#include "ChunkConfig.h"
+#include "ChunkWriterColumns.h"
 #include "IteratorUtils.h"
 
 using namespace db;
@@ -38,56 +41,52 @@ static constexpr size_t NColumns = 3;
 static constexpr size_t NCombinations = 1 << NColumns;
 
 void GetInEdgesByLabelChunkWriter::fill(size_t maxCount) {
-    size_t remainingToMax = maxCount;
+    size_t written = 0;
     static constexpr auto bools = generateArray<NColumns, NCombinations>();
     static constexpr auto masks = generateBitmasks<NColumns, NCombinations>();
 
-    // The filtered chunk is at most maxCount rows, so reserving once keeps the
-    // per-edge push_back below from reallocating as it appends.
-    _indices->clear();
-    _indices->reserve(maxCount);
-
-    if (_edgeIDs) {
-        _edgeIDs->clear();
-        _edgeIDs->reserve(maxCount);
-    }
-    if (_srcs) {
-        _srcs->clear();
-        _srcs->reserve(maxCount);
-    }
-    if (_types) {
-        _types->clear();
-        _types->reserve(maxCount);
-    }
+    size_t room = std::min(maxCount, ChunkConfig::CHUNK_SIZE);
+    size_t* indexValues = takeChunkRows(_indices, 0, room);
+    EdgeID* edgeIDValues = takeChunkRows(_edgeIDs, 0, room);
+    NodeID* sourceValues = takeChunkRows(_srcs, 0, room);
+    EdgeTypeID* typeValues = takeChunkRows(_types, 0, room);
 
     const GraphReader reader(_view);
 
     // The mirror of GetOutEdgesByLabelChunkWriter::fill: for an in-edge the neighbour
     // (_otherID) is the source, so that is the end whose label set keeps the edge.
     const auto fill = [&]<std::array<bool, NColumns> conditions>() {
-        while (isValid() && remainingToMax > 0) {
+        while (isValid() && written < maxCount) {
+            if (written == room) {
+                room = std::min(maxCount, 2 * room);
+                indexValues = takeChunkRows(_indices, written, room);
+                edgeIDValues = takeChunkRows(_edgeIDs, written, room);
+                sourceValues = takeChunkRows(_srcs, written, room);
+                typeValues = takeChunkRows(_types, written, room);
+            }
+
             const size_t index = std::distance(_inputNodeIDs->cbegin(), _nodeIt);
 
             std::span<const EdgeRecord>::iterator edge = _edgeIt;
             const std::span<const EdgeRecord>::iterator edgesEnd = _edges.end();
 
-            while (edge != edgesEnd && remainingToMax > 0) {
+            while (edge != edgesEnd && written < room) {
                 const LabelSetHandle sourceLabels = reader.getNodeLabelSet(edge->_otherID);
 
                 if (sourceLabels.isValid() && sourceLabels.hasAtLeastLabels(_labelset)) {
-                    _indices->push_back(index);
+                    indexValues[written] = index;
 
                     if constexpr (conditions[0]) {
-                        _edgeIDs->push_back(edge->_edgeID);
+                        edgeIDValues[written] = edge->_edgeID;
                     }
                     if constexpr (conditions[1]) {
-                        _srcs->push_back(edge->_otherID);
+                        sourceValues[written] = edge->_otherID;
                     }
                     if constexpr (conditions[2]) {
-                        _types->push_back(edge->_edgeTypeID);
+                        typeValues[written] = edge->_edgeTypeID;
                     }
 
-                    remainingToMax--;
+                    written++;
                 }
 
                 edge++;
@@ -114,6 +113,11 @@ void GetInEdgesByLabelChunkWriter::fill(size_t maxCount) {
         CASE(6);
         CASE(7);
     }
+
+    keepChunkRows(_indices, written);
+    keepChunkRows(_edgeIDs, written);
+    keepChunkRows(_srcs, written);
+    keepChunkRows(_types, written);
 
     if (_view.hasDeletedEdges()) {
         filterTombstones();

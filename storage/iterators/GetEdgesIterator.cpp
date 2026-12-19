@@ -5,6 +5,8 @@
 #include "columns/ColumnIDs.h"
 #include "indexers/EdgeIndexer.h"
 #include "datapart/DataPart.h"
+#include "ChunkConfig.h"
+#include "ChunkWriterColumns.h"
 #include "IteratorUtils.h"
 
 #include "BioAssert.h"
@@ -160,40 +162,35 @@ static constexpr size_t NColumns = 3;
 static constexpr size_t NCombinations = 1 << NColumns;
 
 void GetEdgesChunkWriter::fill(size_t maxCount) {
-    size_t remainingToMax = maxCount;
+    size_t written = 0;
     static constexpr auto bools = generateArray<NColumns, NCombinations>();
     static constexpr auto masks = generateBitmasks<NColumns, NCombinations>();
 
-    _indices->clear();
-
-    if (_edgeIDs) {
-        _edgeIDs->clear();
-    }
-
-    if (_others) {
-        _others->clear();
-    }
-
-    if (_types) {
-        _types->clear();
-    }
+    size_t room = std::min(maxCount, ChunkConfig::CHUNK_SIZE);
+    size_t* indexValues = takeChunkRows(_indices, 0, room);
+    EdgeID* edgeIDValues = takeChunkRows(_edgeIDs, 0, room);
+    NodeID* otherValues = takeChunkRows(_others, 0, room);
+    EdgeTypeID* typeValues = takeChunkRows(_types, 0, room);
 
     const auto fill = [&]<std::array<bool, NColumns> conditions>() {
-        while (isValid() && remainingToMax > 0) {
+        while (isValid() && written < maxCount) {
+            if (written == room) {
+                room = std::min(maxCount, 2 * room);
+                indexValues = takeChunkRows(_indices, written, room);
+                edgeIDValues = takeChunkRows(_edgeIDs, written, room);
+                otherValues = takeChunkRows(_others, written, room);
+                typeValues = takeChunkRows(_types, written, room);
+            }
+
             const size_t avail = std::distance(_edgeIt, _edges.end());
-            const size_t rangeSize = std::min(remainingToMax, avail);
-            const size_t prevSize = _indices->size();
-            const size_t newSize = prevSize + rangeSize;
-            _indices->resize(newSize);
+            const size_t rangeSize = std::min(room - written, avail);
 
             const size_t index = std::distance(_inputNodeIDs->cbegin(), _nodeIt);
-            std::fill(_indices->begin() + prevSize, _indices->end(), index);
-            remainingToMax -= rangeSize;
+            std::fill_n(indexValues + written, rangeSize, index);
 
             if constexpr (conditions[0]) {
-                _edgeIDs->resize(newSize);
-                std::generate((_edgeIDs)->begin() + prevSize,
-                              (_edgeIDs)->end(),
+                std::generate(edgeIDValues + written,
+                              edgeIDValues + written + rangeSize,
                               [edgeIt = this->_edgeIt]() mutable {
                                   const EdgeID id = edgeIt->_edgeID;
                                   ++edgeIt;
@@ -201,9 +198,8 @@ void GetEdgesChunkWriter::fill(size_t maxCount) {
                               });
             }
             if constexpr (conditions[1]) {
-                _others->resize(newSize);
-                std::generate((_others)->begin() + prevSize,
-                              (_others)->end(),
+                std::generate(otherValues + written,
+                              otherValues + written + rangeSize,
                               [edgeIt = this->_edgeIt]() mutable {
                                   const NodeID id = edgeIt->_otherID;
                                   ++edgeIt;
@@ -211,9 +207,8 @@ void GetEdgesChunkWriter::fill(size_t maxCount) {
                               });
             }
             if constexpr (conditions[2]) {
-                _types->resize(newSize);
-                std::generate((_types)->begin() + prevSize,
-                              (_types)->end(),
+                std::generate(typeValues + written,
+                              typeValues + written + rangeSize,
                               [edgeIt = this->_edgeIt]() mutable {
                                   const EdgeTypeID id = edgeIt->_edgeTypeID;
                                   ++edgeIt;
@@ -221,6 +216,7 @@ void GetEdgesChunkWriter::fill(size_t maxCount) {
                               });
             }
 
+            written += rangeSize;
             _edgeIt += rangeSize;
             nextValid();
         };
@@ -239,6 +235,11 @@ void GetEdgesChunkWriter::fill(size_t maxCount) {
         default:
             bioassert(false, "Unexpected column combination");
     }
+
+    keepChunkRows(_indices, written);
+    keepChunkRows(_edgeIDs, written);
+    keepChunkRows(_others, written);
+    keepChunkRows(_types, written);
 
     // Base column is _edgeIDs: only need to check if there are edge tombstones
     if (_view.hasDeletedEdges()) {

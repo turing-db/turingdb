@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -16,6 +17,7 @@
 #include "columns/ColumnIDs.h"
 #include "columns/ColumnVector.h"
 #include "iterators/ChunkConfig.h"
+#include "iterators/GetEdgesIterator.h"
 #include "iterators/GetInEdgesByLabelIterator.h"
 #include "iterators/GetInEdgesByTypeAndLabelIterator.h"
 #include "iterators/GetInEdgesByTypeIterator.h"
@@ -28,6 +30,7 @@
 #include "metadata/LabelSetHandle.h"
 #include "reader/GraphReader.h"
 #include "versioning/Transaction.h"
+#include "writers/GraphWriter.h"
 #include "views/GraphView.h"
 
 #include "SimpleGraph.h"
@@ -57,6 +60,7 @@ struct EdgeChunk {
 enum class EdgeDirection {
     Out,
     In,
+    Both,
 };
 
 struct EdgeFilter {
@@ -89,8 +93,10 @@ void wireChunk(Writer& writer, EdgeChunk& chunk) {
 
     if constexpr (requires { writer.setTgtIDs(&chunk._neighbours); }) {
         writer.setTgtIDs(&chunk._neighbours);
-    } else {
+    } else if constexpr (requires { writer.setSrcIDs(&chunk._neighbours); }) {
         writer.setSrcIDs(&chunk._neighbours);
+    } else {
+        writer.setOtherIDs(&chunk._neighbours);
     }
 }
 
@@ -117,7 +123,12 @@ void collectWriterRows(const GraphView& view,
     const bool byLabel = filter._labels != nullptr;
     const LabelSetHandle labels = byLabel ? LabelSetHandle(*filter._labels) : LabelSetHandle();
 
-    if (filter._direction == EdgeDirection::Out) {
+    if (filter._direction == EdgeDirection::Both) {
+        ASSERT_FALSE(byType || byLabel);
+        GetEdgesChunkWriter writer(view, input);
+        wireChunk(writer, chunk);
+        fillUntilDone(writer, chunk, maxCount, rows, chunkSizes);
+    } else if (filter._direction == EdgeDirection::Out) {
         if (byType && byLabel) {
             GetOutEdgesByTypeAndLabelChunkWriter writer(view, input, types, labels);
             wireChunk(writer, chunk);
@@ -184,7 +195,10 @@ void walkMatchingEdges(const GraphReader& reader, EdgeWalk& walk, const EdgeFilt
 void collectWalkRows(const GraphReader& reader, const ColumnNodeIDs* input, const EdgeFilter& filter, std::vector<EdgeRow>& rows) {
     const GraphView view = reader.getView();
 
-    if (filter._direction == EdgeDirection::Out) {
+    if (filter._direction == EdgeDirection::Both) {
+        GetEdgesIterator walk(view, input);
+        walkMatchingEdges(reader, walk, filter, rows);
+    } else if (filter._direction == EdgeDirection::Out) {
         GetOutEdgesIterator walk(view, input);
         walkMatchingEdges(reader, walk, filter, rows);
     } else {
@@ -224,6 +238,8 @@ protected:
         _knowsWell = *knowsWell;
         _personLabel.set(*person);
         _interestLabel.set(*interest);
+        _personAndInterestLabels.set(*person);
+        _personAndInterestLabels.set(*interest);
     }
 
     void listFilters(std::vector<EdgeFilter>& filters) const {
@@ -233,6 +249,8 @@ protected:
             filters.push_back({direction, {}, direction == EdgeDirection::Out ? &_interestLabel : &_personLabel});
             filters.push_back({direction, {_knowsWell}, &_personLabel});
         }
+
+        filters.push_back({EdgeDirection::Both, {}, nullptr});
     }
 
     std::unique_ptr<JobSystem> _jobSystem;
@@ -242,6 +260,7 @@ protected:
     EdgeTypeID _knowsWell;
     LabelSet _personLabel;
     LabelSet _interestLabel;
+    LabelSet _personAndInterestLabels;
 };
 
 TEST_F(EdgeChunkWriterRowsTest, rowsEqualTheEdgeWalkAtEveryBudget) {
@@ -269,6 +288,231 @@ TEST_F(EdgeChunkWriterRowsTest, rowsEqualTheEdgeWalkAtEveryBudget) {
             for (size_t chunkIndex = 0; chunkIndex + 1 < chunkSizes.size(); chunkIndex++) {
                 EXPECT_EQ(chunkSizes[chunkIndex], maxCount) << "chunk " << chunkIndex << " of budget " << maxCount;
             }
+        }
+    }
+}
+
+TEST_F(EdgeChunkWriterRowsTest, aChunkTakesExactlyItsBudget) {
+    const FrozenCommitTx transaction = _graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+    readFixture(reader);
+    ASSERT_FALSE(HasFatalFailure());
+
+    std::vector<EdgeFilter> filters;
+    listFilters(filters);
+
+    for (const EdgeFilter& filter : filters) {
+        std::vector<EdgeRow> expected;
+        collectWalkRows(reader, &_input, filter, expected);
+
+        EdgeChunk chunk;
+        std::vector<EdgeRow> rows;
+        std::vector<size_t> chunkSizes;
+        collectWriterRows(reader.getView(), &_input, filter, expected.size(), chunk, rows, chunkSizes);
+        ASSERT_FALSE(HasFatalFailure());
+
+        ASSERT_FALSE(chunkSizes.empty());
+        EXPECT_EQ(chunkSizes.front(), expected.size());
+        EXPECT_EQ(rows, expected);
+    }
+}
+
+TEST_F(EdgeChunkWriterRowsTest, aBudgetOfZeroTakesNoRowsAndKeepsThePosition) {
+    const FrozenCommitTx transaction = _graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+    readFixture(reader);
+    ASSERT_FALSE(HasFatalFailure());
+
+    const GraphView view = reader.getView();
+    EdgeChunk chunk;
+    chunk._indices.push_back(7);
+    chunk._edgeIDs.push_back(EdgeID {7});
+    chunk._neighbours.push_back(NodeID {7});
+    chunk._types.push_back(EdgeTypeID {0});
+
+    GetOutEdgesByTypeAndLabelChunkWriter writer(view, &_input, std::span<const EdgeTypeID> {&_knowsWell, 1}, LabelSetHandle(_personLabel));
+    wireChunk(writer, chunk);
+
+    writer.fill(0);
+    EXPECT_EQ(chunk._indices.size(), 0u);
+    EXPECT_EQ(chunk._edgeIDs.size(), 0u);
+    EXPECT_EQ(chunk._neighbours.size(), 0u);
+    EXPECT_EQ(chunk._types.size(), 0u);
+
+    std::vector<EdgeRow> expected;
+    collectWalkRows(reader, &_input, {EdgeDirection::Out, {_knowsWell}, &_personLabel}, expected);
+
+    std::vector<EdgeRow> rows;
+    std::vector<size_t> chunkSizes;
+    fillUntilDone(writer, chunk, ChunkConfig::CHUNK_SIZE, rows, chunkSizes);
+    EXPECT_EQ(rows, expected);
+
+    GetInEdgesChunkWriter untypedWriter(view, &_input);
+    wireChunk(untypedWriter, chunk);
+
+    untypedWriter.fill(0);
+    EXPECT_EQ(chunk._indices.size(), 0u);
+
+    std::vector<EdgeRow> untypedExpected;
+    collectWalkRows(reader, &_input, {EdgeDirection::In, {}, nullptr}, untypedExpected);
+
+    std::vector<EdgeRow> untypedRows;
+    std::vector<size_t> untypedChunkSizes;
+    fillUntilDone(untypedWriter, chunk, ChunkConfig::CHUNK_SIZE, untypedRows, untypedChunkSizes);
+    EXPECT_EQ(untypedRows, untypedExpected);
+}
+
+TEST_F(EdgeChunkWriterRowsTest, aLabelFilterRejectingEveryEdgeTakesNoRows) {
+    const FrozenCommitTx transaction = _graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+    readFixture(reader);
+    ASSERT_FALSE(HasFatalFailure());
+
+    for (const EdgeDirection direction : {EdgeDirection::Out, EdgeDirection::In}) {
+        for (const EdgeFilter& filter : {EdgeFilter {direction, {}, &_personAndInterestLabels},
+                                         EdgeFilter {direction, {_interestedIn, _knowsWell}, &_personAndInterestLabels}}) {
+            std::vector<EdgeRow> expected;
+            collectWalkRows(reader, &_input, filter, expected);
+            ASSERT_TRUE(expected.empty());
+
+            EdgeChunk chunk;
+            chunk._indices.push_back(3);
+            chunk._edgeIDs.push_back(EdgeID {3});
+            chunk._neighbours.push_back(NodeID {3});
+            chunk._types.push_back(EdgeTypeID {0});
+
+            std::vector<EdgeRow> rows;
+            std::vector<size_t> chunkSizes;
+            collectWriterRows(reader.getView(), &_input, filter, ChunkConfig::CHUNK_SIZE, chunk, rows, chunkSizes);
+            ASSERT_FALSE(HasFatalFailure());
+
+            EXPECT_TRUE(rows.empty());
+            EXPECT_TRUE(std::ranges::all_of(chunkSizes, [](size_t size) { return size == 0; }));
+        }
+    }
+}
+
+TEST_F(EdgeChunkWriterRowsTest, writesOnlyTheColumnsWiredUp) {
+    const FrozenCommitTx transaction = _graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+    readFixture(reader);
+    ASSERT_FALSE(HasFatalFailure());
+
+    std::vector<EdgeRow> expected;
+    collectWalkRows(reader, &_input, {EdgeDirection::Out, {_interestedIn}, nullptr}, expected);
+
+    ColumnVector<size_t> indices;
+    GetOutEdgesByTypeChunkWriter writer(reader.getView(), &_input, std::span<const EdgeTypeID> {&_interestedIn, 1});
+    writer.setIndices(&indices);
+
+    std::vector<size_t> rowIndices;
+    while (writer.isValid()) {
+        writer.fill(4);
+        ASSERT_LE(indices.size(), 4u);
+        rowIndices.insert(rowIndices.end(), indices.begin(), indices.end());
+    }
+
+    std::vector<size_t> expectedIndices;
+    for (const EdgeRow& row : expected) {
+        expectedIndices.push_back(row._index);
+    }
+
+    EXPECT_EQ(rowIndices, expectedIndices);
+}
+
+TEST_F(EdgeChunkWriterRowsTest, takesAtMostAChunkOfRoomUnderABudgetBeyondTheEdges) {
+    const FrozenCommitTx transaction = _graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+    readFixture(reader);
+    ASSERT_FALSE(HasFatalFailure());
+
+    std::vector<EdgeRow> allEdges;
+    collectWalkRows(reader, &_input, {EdgeDirection::Both, {}, nullptr}, allEdges);
+    const size_t largestRoom = std::max(ChunkConfig::CHUNK_SIZE, 2 * allEdges.size());
+
+    std::vector<EdgeFilter> filters;
+    listFilters(filters);
+
+    for (const EdgeFilter& filter : filters) {
+        std::vector<EdgeRow> expected;
+        collectWalkRows(reader, &_input, filter, expected);
+
+        for (const size_t maxCount : {std::numeric_limits<size_t>::max(), 1000 * allEdges.size()}) {
+            EdgeChunk chunk;
+            std::vector<EdgeRow> rows;
+            std::vector<size_t> chunkSizes;
+            collectWriterRows(reader.getView(), &_input, filter, maxCount, chunk, rows, chunkSizes);
+            ASSERT_FALSE(HasFatalFailure());
+
+            EXPECT_EQ(rows, expected) << "budget " << maxCount;
+            EXPECT_LE(chunk._indices.capacity(), largestRoom) << "budget " << maxCount;
+            EXPECT_LE(chunk._edgeIDs.capacity(), largestRoom) << "budget " << maxCount;
+            EXPECT_LE(chunk._neighbours.capacity(), largestRoom) << "budget " << maxCount;
+            EXPECT_LE(chunk._types.capacity(), largestRoom) << "budget " << maxCount;
+        }
+    }
+}
+
+TEST_F(EdgeChunkWriterRowsTest, growsTheRoomPastAChunkWhenTheBudgetAsks) {
+    constexpr size_t TARGET_COUNT = 2 * ChunkConfig::CHUNK_SIZE;
+
+    std::unique_ptr<Graph> graph = Graph::create();
+    {
+        GraphWriter writer(graph.get(), _jobSystem.get());
+        const NodeID hub = writer.addNode({"Hub"});
+        for (size_t target = 0; target < TARGET_COUNT; target++) {
+            const NodeID node = target % 3 == 0 ? writer.addNode({"Other"}) : writer.addNode({"Leaf"});
+            writer.addEdge(target % 5 == 0 ? "SKIPPED" : "KEPT", hub, node);
+        }
+        writer.submit();
+    }
+
+    const FrozenCommitTx transaction = graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+
+    ColumnNodeIDs input;
+    for (size_t id = 0; id < reader.getTotalNodesAllocated(); id++) {
+        input.push_back(NodeID {id});
+    }
+
+    const std::optional<EdgeTypeID> kept = reader.getMetadata().edgeTypes().get("KEPT");
+    const std::optional<LabelID> leaf = reader.getMetadata().labels().get("Leaf");
+    const std::optional<LabelID> hub = reader.getMetadata().labels().get("Hub");
+    ASSERT_TRUE(kept && leaf && hub);
+
+    LabelSet leafLabels;
+    leafLabels.set(*leaf);
+    LabelSet hubLabels;
+    hubLabels.set(*hub);
+
+    const std::vector<EdgeFilter> filters {
+        {EdgeDirection::Out, {*kept}, nullptr},
+        {EdgeDirection::Out, {}, &leafLabels},
+        {EdgeDirection::Out, {*kept}, &leafLabels},
+        {EdgeDirection::In, {*kept}, nullptr},
+        {EdgeDirection::In, {}, &hubLabels},
+        {EdgeDirection::In, {*kept}, &hubLabels},
+        {EdgeDirection::Out, {}, nullptr},
+        {EdgeDirection::In, {}, nullptr},
+        {EdgeDirection::Both, {}, nullptr},
+    };
+
+    for (const EdgeFilter& filter : filters) {
+        std::vector<EdgeRow> expected;
+        collectWalkRows(reader, &input, filter, expected);
+        ASSERT_GT(expected.size(), ChunkConfig::CHUNK_SIZE);
+
+        for (const size_t maxCount : {std::numeric_limits<size_t>::max(), ChunkConfig::CHUNK_SIZE + 1}) {
+            EdgeChunk chunk;
+            std::vector<EdgeRow> rows;
+            std::vector<size_t> chunkSizes;
+            collectWriterRows(reader.getView(), &input, filter, maxCount, chunk, rows, chunkSizes);
+            ASSERT_FALSE(HasFatalFailure());
+
+            EXPECT_EQ(rows, expected) << "budget " << maxCount;
+            ASSERT_FALSE(chunkSizes.empty());
+            EXPECT_GT(chunkSizes.front(), ChunkConfig::CHUNK_SIZE) << "budget " << maxCount;
+            EXPECT_LE(chunk._indices.capacity(), std::max(ChunkConfig::CHUNK_SIZE, 2 * chunkSizes.front())) << "budget " << maxCount;
         }
     }
 }
