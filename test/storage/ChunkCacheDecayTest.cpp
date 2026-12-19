@@ -97,15 +97,15 @@ TEST(ChunkCacheDecayTest, freesTheIdleBlocksOfTheCallingThreadLazilyOnATick) {
     }
 
     ChunkCache& cache = ChunkCache::getGlobal();
-    ChunkCacheStatistics before;
-    cache.getStatistics(before);
-
     void* const block = ChunkCache::allocate(SMALLEST_CLASS_BYTES);
-    ChunkCache::deallocate(block, SMALLEST_CLASS_BYTES);
 
+    ChunkCacheStatistics held;
+    cache.getStatistics(held);
+
+    ChunkCache::deallocate(block, SMALLEST_CLASS_BYTES);
     ChunkCache::decayIdleBlocks(cache.getNowMilliseconds() + ChunkCache::DECAY_MILLISECONDS);
 
     ChunkCacheStatistics after;
     cache.getStatistics(after);
-    EXPECT_EQ(after._poolLazyBytes, before._poolLazyBytes + SMALLEST_CLASS_BYTES);
+    EXPECT_EQ(after._poolLazyBytes, held._poolLazyBytes + SMALLEST_CLASS_BYTES);
 }

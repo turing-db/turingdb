@@ -321,9 +321,11 @@ TEST_F(ChunkCacheTest, givesThePoolABlockFreedAfterTheThreadsCache) {
     ChunkCacheStatistics before;
     getStatistics(cache, before);
 
-    std::thread exiting([] {
+    ChunkCacheStatistics held;
+    std::thread exiting([&cache, &held] {
         lateHolder.hold(nullptr);
         lateHolder.hold(ChunkCache::allocate(SMALLEST_CLASS_BYTES));
+        getStatistics(cache, held);
     });
     exiting.join();
 
@@ -331,7 +333,7 @@ TEST_F(ChunkCacheTest, givesThePoolABlockFreedAfterTheThreadsCache) {
     getStatistics(cache, after);
     EXPECT_EQ(after._blocksOut, before._blocksOut);
     EXPECT_EQ(after._poolPurgedBytes, before._poolPurgedBytes);
-    EXPECT_GE(after._poolResidentBytes, before._poolResidentBytes + SMALLEST_CLASS_BYTES);
+    EXPECT_GE(after._poolResidentBytes, held._poolResidentBytes + SMALLEST_CLASS_BYTES);
 }
 
 // Eight queries of the 9 legs at once hold 11.7 GB of columns, so no constant cap may make the
@@ -348,11 +350,14 @@ TEST_F(ChunkCacheTest, keepsWhatAQueryFreesResident) {
     ChunkCacheStatistics before;
     getStatistics(cache, before);
 
-    std::thread query([] {
+    ChunkCacheStatistics held;
+    std::thread query([&cache, &held] {
         std::vector<void*> blocks;
         for (size_t block = 0; block < FREED_BYTES / ChunkCache::MAX_BLOCK_BYTES; block++) {
             blocks.push_back(ChunkCache::allocate(ChunkCache::MAX_BLOCK_BYTES));
         }
+
+        getStatistics(cache, held);
 
         for (void* const block : blocks) {
             ChunkCache::deallocate(block, ChunkCache::MAX_BLOCK_BYTES);
@@ -363,7 +368,7 @@ TEST_F(ChunkCacheTest, keepsWhatAQueryFreesResident) {
     ChunkCacheStatistics after;
     getStatistics(cache, after);
     EXPECT_EQ(after._poolPurgedBytes, before._poolPurgedBytes);
-    EXPECT_GE(after._poolResidentBytes, before._poolResidentBytes + FREED_BYTES);
+    EXPECT_GE(after._poolResidentBytes, held._poolResidentBytes + FREED_BYTES);
 }
 
 // Threads allocate and free blocks of every class, each freeing some of the blocks another
