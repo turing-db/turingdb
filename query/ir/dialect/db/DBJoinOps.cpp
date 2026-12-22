@@ -367,8 +367,9 @@ LogicalResult DependentFactor::verifyRegions() {
     llvm::SmallVector<Value> reads;
     ::db::collectValuesRead(getOperation(), reads);
     for (const Value read : reads) {
-        if (!::db::isRunInvariant(read)) {
-            return emitOpError("reads its key, constants and parameters alone");
+        const bool namesAFactor = isa<DependentFactorType>(read.getType());
+        if (!namesAFactor && !::db::isRunInvariant(read)) {
+            return emitOpError("reads its key, constants, parameters and factors alone");
         }
     }
 

@@ -150,11 +150,11 @@ def DependentFactor : TuringOp<"dependent_factor", [Pure]> {
         db.yield %from, %first, %depart : ...
       }
 
-    The body reads its arguments, query parameters and constants, and nothing else
-    defined outside it, so the factor sits anywhere above the joins naming it and two
-    equal factors are one. It writes nothing, and the rows it makes for a key do not
-    depend on the other keys it runs over: no op of its block cuts, dedups, sorts or
-    aggregates rows.
+    The body reads its arguments, query parameters, constants and other factors, and
+    nothing else defined outside it, so the factor sits anywhere below what it reads and
+    above the joins naming it, and two equal factors are one. It writes nothing, and the rows
+    it makes for a key do not depend on the other keys it runs over: no op of its block cuts,
+    dedups, sorts or aggregates rows.
 
     The op only names the dataflow. Each join runs the body for the keys no join before
     it brought, and every join naming one factor reads one table of its rows.

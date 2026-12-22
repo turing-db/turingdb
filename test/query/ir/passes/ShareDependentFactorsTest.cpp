@@ -107,3 +107,49 @@ TEST_F(ShareDependentFactorsTest, placesTheSharedFactorBeforeItsFirstJoin) {
     mlir::Operation* const factor = joins[0].getFactorOp().getOperation();
     EXPECT_EQ(factor->getNextNode(), joins[0].getOperation());
 }
+
+// %b1's body joins %a1, which a join in the left region reads too. Sharing %b1 with %b2 moves
+// it to the function's block, above the cross product, so %a1 has to follow it there
+TEST_F(ShareDependentFactorsTest, keepsAFactorAboveTheFactorWhoseBodyJoinsIt) {
+    const std::string program = R"mlir(
+func.func @main() {
+  %x:2 = db.cross_product factor {
+    %a1 = db.dependent_factor {
+    ^bb0(%k: !db.column<!storage.node_id>):
+      %s, %e, %t, %m = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+      db.yield %s, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+    }
+    %b1 = db.dependent_factor {
+    ^bb0(%k: !db.column<!storage.node_id>):
+      %k2, %m = db.dependent_join(%a1, %k, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+      db.yield %k2, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+    }
+    %n = db.scan_nodes() : !db.column<!storage.node_id>
+    %k1, %m1 = db.dependent_join(%b1, %n, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    %k1b, %m1b = db.dependent_join(%a1, %m1, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    db.yield %m1b : !db.column<!storage.node_id>
+  } factor {
+    %a2 = db.dependent_factor {
+    ^bb0(%k: !db.column<!storage.node_id>):
+      %s, %e, %t, %m = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+      db.yield %s, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+    }
+    %b2 = db.dependent_factor {
+    ^bb0(%k: !db.column<!storage.node_id>):
+      %k2, %m = db.dependent_join(%a2, %k, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+      db.yield %k2, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+    }
+    %q = db.scan_nodes() : !db.column<!storage.node_id>
+    %kq, %mq = db.dependent_join(%b2, %q, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    db.yield %mq : !db.column<!storage.node_id>
+  }
+  db.output(%x#0, %x#1) names ["left", "right"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+    mlir::OwningOpRef<mlir::ModuleOp> module;
+    shareFactors(program, module);
+
+    EXPECT_EQ(countOps<mlir::db::DependentFactor>(*module), 2u);
+}
