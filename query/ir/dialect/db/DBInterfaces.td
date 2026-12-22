@@ -6,6 +6,10 @@ include "mlir/IR/OpBase.td"
 // An op keeping the rows at some positions of its input, which a filter cannot move across
 def KeepsRowsByPosition : NativeOpTrait<"KeepsRowsByPosition">;
 
+// An op making the rows of each row it reads from that row alone, as a hop makes a node's
+// edges: the other rows it reads change none of them
+def KeepsRowsApart : NativeOpTrait<"KeepsRowsApart">;
+
 def ColumnCarrierOpInterface : OpInterface<"ColumnCarrierOpInterface"> {
   let cppNamespace = "::mlir::db";
 

@@ -135,9 +135,14 @@ bool holdsArgumentAsLeft(Value column, BlockArgument argument) {
     return climbed == argument;
 }
 
-// Whether the rows @param op makes for one row depend on the other rows it reads
-bool mixesRows(Operation* op) {
-    return isa<AggregateOpInterface>(op) || isa<Limit, Skip, Sort, RemoveDuplicates, AllRows, EachRow, Output, Union>(op);
+// Whether the rows @param op makes for each row it reads come from that row alone: a column it
+// reads ahead of the rows, as db.explore_paths reads its end nodes, holds one value for the run
+bool keepsRowsApart(Operation* op, llvm::DenseMap<Value, bool>& invariant) {
+    const bool keepsTheRowsItReads = op->hasTrait<OpTrait::KeepsRowsApart>() || op->hasTrait<OpTrait::ConstantLike>() || computesAValuePerRow(op);
+
+    return keepsTheRowsItReads && llvm::all_of(op->getOpOperands(), [&invariant](OpOperand& operand) {
+        return !readsAheadOfTheRows(operand) || ::db::isRunInvariant(operand.get(), invariant);
+    });
 }
 
 // Sets @param rows to the rows @param column holds, named by the first column of the op making
@@ -430,8 +435,8 @@ LogicalResult DependentFactor::verifyRegions() {
         return emitOpError("writes nothing");
     }
 
-    for (Operation& op : body) {
-        if (mixesRows(&op)) {
+    for (Operation& op : body.without_terminator()) {
+        if (!keepsRowsApart(&op, invariant)) {
             return emitOpError("keeps the rows of each key apart, which ")
                    << op.getName() << " does not";
         }

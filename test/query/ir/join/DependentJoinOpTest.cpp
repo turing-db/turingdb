@@ -286,6 +286,19 @@ TEST_F(DependentJoinOpTest, rejectsAFactorWhoseRowsDependOnOtherKeys) {
     expectRejected(body, join, "keeps the rows of each key apart");
 }
 
+TEST_F(DependentJoinOpTest, rejectsAFactorCallingAProcedureOverItsKeys) {
+    const std::string body =
+        "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+        "    %size = db.constant(2 : i64)\n"
+        "    %tgt, %k = db.call_procedure(\"gnn.neighbourhoodSample\", {%n, %size}, {%n}) yields [\"tgt\"] : (!db.column<!storage.node_id>, !db.column<i64>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)\n"
+        "    db.yield %k, %tgt : !db.column<!storage.node_id>, !db.column<!storage.node_id>\n";
+
+    const std::string join =
+        "  %k, %m, %a = db.dependent_join(%f, %p, {%age}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)\n";
+
+    expectRejected(body, join, "keeps the rows of each key apart, which db.call_procedure does not");
+}
+
 TEST_F(DependentJoinOpTest, verifiesItsBodyOpsBeforeReadingThem) {
     const std::string body =
         "  ^bb0(%n: !db.column<!storage.node_id>):\n"
@@ -483,4 +496,18 @@ TEST_F(DependentJoinOpTest, findsWhatItsBodyReadsRunInvariantInOneWalk) {
     const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(program,
                                                                                             mlir::ParserConfig(&_context));
     EXPECT_TRUE(module) << _diagnostic;
+}
+
+TEST_F(DependentJoinOpTest, rejectsAFactorWalkingToEndNodesItsKeysReach) {
+    const std::string body =
+        "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+        "    %s, %e, %t, %m = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)\n"
+        "    %a, %b, %path = db.explore_paths(%n, {}) forward hops 1 to 3 end_nodes %m : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>)\n"
+        "    db.yield %a, %b : !db.column<!storage.node_id>, !db.column<!storage.node_id>\n";
+
+    const std::string join =
+        "  %k, %end = db.dependent_join(%f, %p, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)\n"
+        "  db.output(%k, %end) names [\"p\", \"end\"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>\n";
+
+    expectRejected(body, join, "keeps the rows of each key apart, which db.explore_paths does not");
 }

@@ -265,6 +265,27 @@ func.func @main() {
 }
 )mlir";
 
+// nestedJoin with the factor the body joins defined in that body
+const char* const nestedFactor = R"mlir(
+func.func @main() {
+  %b = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %a = db.dependent_factor {
+    ^bb0(%ka: !db.column<!storage.node_id>):
+      %s, %e, %t, %m = db.get_out_edges(%ka, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+      db.yield %s, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+    }
+    %k2, %m = db.dependent_join(%a, %k, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    %s, %e, %t, %o, %k3 = db.get_out_edges(%m, {%k2}) : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    db.yield %k3, %s, %o : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  }
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %k, %m, %o = db.dependent_join(%b, %n, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%k, %m, %o) names ["n", "m", "o"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
 // MATCH (n) RETURN n, 41 + 1: a key that is a constant, laid out over the rows reaching the join
 const char* const constantKeyChain = R"mlir(
 func.func @main() {
@@ -398,6 +419,10 @@ TEST_F(DependentJoinTest, laysOutAConstantKey) {
 
 TEST_F(DependentJoinTest, joinsAFactorInsideTheBodyOfAnother) {
     expectSameRows(twoHopChain, nestedJoin);
+}
+
+TEST_F(DependentJoinTest, joinsAFactorDefinedInTheBodyOfAnother) {
+    expectSameRows(twoHopChain, nestedFactor);
 }
 
 int main(int argc, char** argv) {

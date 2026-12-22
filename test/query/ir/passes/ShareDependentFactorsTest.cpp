@@ -153,3 +153,34 @@ func.func @main() {
 
     EXPECT_EQ(countOps<mlir::db::DependentFactor>(*module), 2u);
 }
+
+// %a's one join is in %b's body, so the pass moves %a into that body
+TEST_F(ShareDependentFactorsTest, placesAFactorInTheBodyHoldingItsOneJoin) {
+    const std::string program = R"mlir(
+func.func @main() {
+  %a = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %s, %e, %t, %m = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    db.yield %s, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  }
+  %b = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %k2, %m = db.dependent_join(%a, %k, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    db.yield %k2, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  }
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %k1, %m1 = db.dependent_join(%b, %n, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%k1, %m1) names ["n", "m"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+    mlir::OwningOpRef<mlir::ModuleOp> module;
+    shareFactors(program, module);
+
+    llvm::SmallVector<mlir::db::DependentJoin> joins = collect<mlir::db::DependentJoin>(*module);
+    ASSERT_EQ(joins.size(), 2u);
+
+    mlir::db::DependentFactor inner = joins[0].getFactorOp();
+    EXPECT_TRUE(inner->getParentOfType<mlir::db::DependentFactor>());
+}
