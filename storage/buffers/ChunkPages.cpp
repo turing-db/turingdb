@@ -62,15 +62,14 @@ void ChunkPages::purge(void* begin, size_t bytes) {
 #endif
 }
 
-void ChunkPages::freeLazily(void* begin, size_t bytes) {
+bool ChunkPages::freeLazily(void* begin, size_t bytes) {
     void* pages = nullptr;
     size_t pageBytes = 0;
     if (!findWholePages(begin, bytes, pages, pageBytes)) {
-        return;
+        return true;
     }
 
-    const int status = madvise(pages, pageBytes, MADV_FREE);
-    bioassert(status == 0, "ChunkPages::freeLazily: madvise failed");
+    return madvise(pages, pageBytes, MADV_FREE) == 0;
 }
 
 void ChunkPages::release(void* begin, size_t bytes) {
