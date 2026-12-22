@@ -141,6 +141,10 @@ bool db::isRunInvariant(mlir::Value value) {
     return isConstantColumn(value, isKnownBeforeTheRun, computesThroughOperandsWithoutRaising, classified);
 }
 
+bool db::isRunInvariant(mlir::Value value, llvm::DenseMap<mlir::Value, bool>& classified) {
+    return isConstantColumn(value, isKnownBeforeTheRun, computesThroughOperandsWithoutRaising, classified);
+}
+
 bool db::readsNoRow(mlir::Value value) {
     llvm::DenseMap<mlir::Value, bool> classified;
     return isConstantColumn(value, isKnownBeforeTheRun, computesThroughOperands, classified);

@@ -1,8 +1,11 @@
 #include "DBOps.h"
 
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "DBPassUtils.h"
 #include "DBRegionColumns.h"
 #include "DBRowCone.h"
 
@@ -135,6 +138,42 @@ bool holdsArgumentAsLeft(Value column, BlockArgument argument) {
 // Whether the rows @param op makes for one row depend on the other rows it reads
 bool mixesRows(Operation* op) {
     return isa<AggregateOpInterface>(op) || isa<Limit, Skip, Sort, RemoveDuplicates, AllRows, EachRow, Output, Union>(op);
+}
+
+// Sets @param rows to the rows @param column holds, named by the first column of the op making
+// them or of the block binding them, where it holds any: a value computed per row holds the rows
+// of the columns it reads, a constant none. False where those differ from @param rows. The
+// columns before it climbed @param visited and @param classified, all matching @param rows.
+bool findRowsOf(Value column, Value& rows, llvm::DenseSet<Value>& visited, llvm::DenseMap<Value, bool>& classified) {
+    llvm::SmallVector<Value, 8> worklist {column};
+
+    while (!worklist.empty()) {
+        const Value current = worklist.pop_back_val();
+        if (!visited.insert(current).second || ::db::yieldsConstantColumn(current, classified)) {
+            continue;
+        }
+
+        Operation* const op = current.getDefiningOp();
+        if (op && computesAValuePerRow(op)) {
+            llvm::append_range(worklist, op->getOperands());
+            continue;
+        }
+
+        Value first;
+        if (op) {
+            first = op->getResult(0);
+        } else {
+            first = cast<BlockArgument>(current).getOwner()->getArgument(0);
+        }
+
+        if (rows && rows != first) {
+            return false;
+        }
+
+        rows = first;
+    }
+
+    return true;
 }
 
 }
@@ -364,11 +403,22 @@ LogicalResult DependentFactor::verifyRegions() {
         }
     }
 
+    Value rows;
+    llvm::DenseSet<Value> visited;
+    llvm::DenseMap<Value, bool> classified;
+    for (size_t columnIndex = 0; columnIndex < yielded.size(); columnIndex++) {
+        if (!findRowsOf(yielded[columnIndex], rows, visited, classified)) {
+            return emitOpError("yields columns holding the same rows: column ")
+                   << columnIndex << " holds other rows than the columns before it";
+        }
+    }
+
     llvm::SmallVector<Value> reads;
     ::db::collectValuesRead(getOperation(), reads);
+    llvm::DenseMap<Value, bool> invariant;
     for (const Value read : reads) {
         const bool namesAFactor = isa<DependentFactorType>(read.getType());
-        if (!namesAFactor && !::db::isRunInvariant(read)) {
+        if (!namesAFactor && !::db::isRunInvariant(read, invariant)) {
             return emitOpError("reads its key, constants, parameters and factors alone");
         }
     }
@@ -517,8 +567,9 @@ LogicalResult DependentJoin::verifyRegions() {
 
     llvm::SmallVector<Value> reads;
     ::db::collectValuesRead(getOperation(), reads);
+    llvm::DenseMap<Value, bool> invariant;
     for (const Value read : llvm::ArrayRef<Value>(reads).drop_front(getNumOperands())) {
-        if (!::db::isRunInvariant(read)) {
+        if (!::db::isRunInvariant(read, invariant)) {
             return emitOpError("condition reads its arguments, constants and parameters alone");
         }
     }

@@ -59,6 +59,9 @@ bool yieldsConstantColumn(mlir::Value value, llvm::DenseMap<mlir::Value, bool>& 
 // once per row binds its arguments anew for each row, so they are not.
 bool isRunInvariant(mlir::Value value);
 
+// The same question answered against @param classified, as for yieldsConstantColumn
+bool isRunInvariant(mlir::Value value, llvm::DenseMap<mlir::Value, bool>& classified);
+
 // Whether @param value is computed from parameters and literals alone, by ops that may raise:
 // it reads no row, so a value computed once, before any row is read, holds for the whole run.
 // Computing it raises where an op of it raises, whatever rows the query reads.
