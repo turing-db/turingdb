@@ -1,7 +1,5 @@
 #include <gtest/gtest.h>
 
-#include <stddef.h>
-
 #include <string>
 #include <string_view>
 
@@ -16,6 +14,8 @@
 #include "DBOps.h"
 #include "IRContext.h"
 #include "StorageDialect.h"
+
+#include "NestedFactorsProgram.h"
 
 namespace {
 
@@ -57,35 +57,6 @@ void writeProgram(std::string_view body, std::string_view join, std::string& pro
               + std::string(join)
               + "  return\n"
                 "}\n";
-}
-
-// Factor 0 hops out of its key, and factor i joins factor i - 1 twice: a walk entering a factor
-// at each join reaching it enters factor 0 2^depth times
-void writeNestedFactors(size_t depth, std::string& program) {
-    const std::string nodes(NODES);
-
-    program = "func.func @main() {\n"
-              "  %f0 = db.dependent_factor {\n"
-              "  ^bb0(%k: " + nodes + "):\n"
-              "    %s, %e, %t, %m = db.get_out_edges(%k, {}) : (" + nodes + ") -> (" + nodes + ", !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, " + nodes + ")\n"
-              "    db.yield %s, %m : " + nodes + ", " + nodes + "\n"
-              "  }\n";
-
-    for (size_t level = 1; level <= depth; level++) {
-        const std::string inner = "%f" + std::to_string(level - 1);
-        program += "  %f" + std::to_string(level) + " = db.dependent_factor {\n"
-                   "  ^bb0(%k: " + nodes + "):\n"
-                   "    %k1, %m1 = db.dependent_join(" + inner + ", %k, {}) : (!db.dependent_factor, " + nodes + ") -> (" + nodes + ", " + nodes + ")\n"
-                   "    %k2, %m2, %kc = db.dependent_join(" + inner + ", %m1, {%k1}) : (!db.dependent_factor, " + nodes + ", " + nodes + ") -> (" + nodes + ", " + nodes + ", " + nodes + ")\n"
-                   "    db.yield %kc, %m2 : " + nodes + ", " + nodes + "\n"
-                   "  }\n";
-    }
-
-    program += "  %p = db.scan_nodes() : " + nodes + "\n"
-               "  %top, %m = db.dependent_join(%f" + std::to_string(depth) + ", %p, {}) : (!db.dependent_factor, " + nodes + ") -> (" + nodes + ", " + nodes + ")\n"
-               "  db.output(%top, %m) names [\"p\", \"m\"] : " + nodes + ", " + nodes + "\n"
-               "  return\n"
-               "}\n";
 }
 
 std::string friendsJoinWithResults(std::string_view results) {
@@ -525,7 +496,7 @@ TEST_F(DependentJoinOpTest, runsWithoutRaisingWhereItsFactorDoes) {
 
 TEST_F(DependentJoinOpTest, walksEachNestedFactorOnceToAnswerWhetherItRaises) {
     std::string program;
-    writeNestedFactors(40, program);
+    turing::test::writeNestedFactorsProgram(40, program);
 
     const mlir::ScopedDiagnosticHandler handler(&_context, [this](mlir::Diagnostic& diagnostic) {
         _diagnostic = diagnostic.str();
