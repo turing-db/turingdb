@@ -199,8 +199,10 @@ Correctness findings first, then simplification, then efficiency.
 - After the simplification and efficiency fixes, re-run every target the loop has built and
   the targets that already covered the files you touched: `ctest -R <pattern>` from
   `build/`.
-- Do not run `ninja run_regress`. It drives the classic pipeline, so it says nothing about
-  work in `query/ir/`, and on this machine its native pass fails for unrelated reasons.
+- Do not run `ninja run_regress` in this loop. Each of its tests kills every `turingdb`
+  process on the machine and takes port 6666, and CI Build runs it on the PR. It does run
+  the v3 engine: when a fix changes the type, the rows or the error of a query, search
+  `regress/` for the queries that pin it and update them.
 - Never `git checkout --`, `git reset --hard` or `git stash`. The tree holds the user's
   uncommitted work and nothing can restore it. A fix that turns out wrong is edited back
   out by hand. jj mode has its own list of history-rewriting commands to avoid.

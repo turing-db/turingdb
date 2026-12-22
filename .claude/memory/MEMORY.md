@@ -40,7 +40,7 @@
 
 ## Build
 - Always build from `build/` directory: `ninja -j8`
-- Regression tests: `ninja run_regress` (classic pipeline only -- proves nothing about v3/MLIR work)
+- Regression tests: `ninja run_regress` (runs the v3 engine over the wire, and CI runs it on every PR; it kills every `turingdb` process on the machine -- see reference_regress_runs_v3.md)
 - Unit tests: `ctest` or `ctest --output-on-failure`
 
 ## Code Style Feedback
@@ -103,4 +103,4 @@
 - @reference_gcc_maybe_uninit_sort.md — sort an index permutation to dodge GCC's -Wmaybe-uninitialized; a call-site pragma can't suppress it
 - @reference_v3_cross_product_chunked.md — v3 nl.cross_product is an iterator driving its own nl.for; one chunk of pairs per step, like v2's cursor
 - @reference_change_visibility.md — within a change a statement reads every earlier statement's writes, COMMIT or not; after SUBMIT the change is gone, checkout head to see committed data
-- @reference_regress_not_v3.md — regress does not exercise the v3 MLIR engine; verify v3 work with ctest, not run_regress
+- @reference_regress_runs_v3.md — regress runs the v3 MLIR engine end to end and CI runs it; search regress/ when a query's type, rows or error changes
