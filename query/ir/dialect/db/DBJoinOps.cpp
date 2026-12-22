@@ -1,13 +1,16 @@
 #include "DBOps.h"
 
+#include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
 #include "DBPassUtils.h"
 #include "DBRegionColumns.h"
 #include "DBRowCone.h"
+#include "IRRaiseEffect.h"
 
 using namespace mlir;
 using namespace mlir::db;
@@ -428,11 +431,18 @@ LogicalResult DependentFactor::verifyRegions() {
         }
     }
 
-    const WalkResult writes = getOperation()->walk([](Operation* nested) {
-        return nested->hasTrait<OpTrait::WritesGraph>() ? WalkResult::interrupt() : WalkResult::advance();
+    Operation* effectful = nullptr;
+    getOperation()->walk([&effectful](Operation* nested) {
+        if (::db::hasNoEffectButRaising(nested)) {
+            return WalkResult::advance();
+        }
+
+        effectful = nested;
+        return WalkResult::interrupt();
     });
-    if (writes.wasInterrupted()) {
-        return emitOpError("writes nothing");
+    if (effectful) {
+        return emitOpError("writes nothing and has no effect but a raise, which ")
+               << effectful->getName() << " has";
     }
 
     for (Operation& op : body.without_terminator()) {
@@ -619,6 +629,35 @@ Value DependentJoin::getRowSource(OpResult result) {
     }
 
     return carrySetRowSource(getOperation(), result);
+}
+
+Speculation::Speculatability DependentJoin::getSpeculatability() {
+    Operation* const factor = getFactor().getDefiningOp();
+    llvm::SmallVector<Operation*, 4> factors {factor};
+    llvm::SmallPtrSet<Operation*, 4> reached {factor};
+
+    while (!factors.empty()) {
+        Operation* const current = factors.pop_back_val();
+        const WalkResult raises = current->walk([&factors, &reached](Operation* nested) {
+            DependentJoin join = dyn_cast<DependentJoin>(nested);
+            if (!join) {
+                return isSpeculatable(nested) ? WalkResult::advance() : WalkResult::interrupt();
+            }
+
+            Operation* const joined = join.getFactor().getDefiningOp();
+            if (reached.insert(joined).second) {
+                factors.push_back(joined);
+            }
+
+            return WalkResult::advance();
+        });
+
+        if (raises.wasInterrupted()) {
+            return Speculation::NotSpeculatable;
+        }
+    }
+
+    return Speculation::Speculatable;
 }
 
 double DependentJoin::getRowCost(const CostModelSettings& costModel) {
