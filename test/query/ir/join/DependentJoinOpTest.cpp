@@ -224,6 +224,64 @@ TEST_F(DependentJoinOpTest, rejectsAFactorWhoseRowsDependOnOtherKeys) {
     expectRejected(body, join, "keeps the rows of each key apart");
 }
 
+TEST_F(DependentJoinOpTest, verifiesItsBodyOpsBeforeReadingThem) {
+    const std::string body =
+        "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+        "    %s, %e, %t, %m = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.edge_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)\n"
+        "    db.yield %m, %s : !db.column<!storage.node_id>, !db.column<!storage.edge_id>\n";
+
+    const std::string join =
+        "  %k, %s, %a = db.dependent_join(%f, %p, {%age}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.nullable<i64>>)\n";
+
+    expectRejected(body, join, "result #0 must be");
+}
+
+TEST_F(DependentJoinOpTest, rejectsAJoinAheadOfAFactorWithNoBlock) {
+    const std::string program =
+        "func.func @main() {\n"
+        "  %p = db.scan_nodes() : !db.column<!storage.node_id>\n"
+        "  %k = db.dependent_join(%f, %p, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>\n"
+        "  %f = db.dependent_factor {\n"
+        "  }\n"
+        "  db.output(%k) names [\"p\"] : !db.column<!storage.node_id>\n"
+        "  return\n"
+        "}\n";
+
+    const mlir::ScopedDiagnosticHandler handler(&_context, [this](mlir::Diagnostic& diagnostic) {
+        _diagnostic = diagnostic.str();
+        return mlir::success();
+    });
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(program,
+                                                                                            mlir::ParserConfig(&_context));
+    EXPECT_FALSE(module);
+    EXPECT_NE(_diagnostic.find("'db.dependent_factor' op ends in a db.yield"), std::string::npos) << _diagnostic;
+}
+
+TEST_F(DependentJoinOpTest, rejectsAJoinAheadOfAFactorYieldingLessThanItsKey) {
+    const std::string program =
+        "func.func @main() {\n"
+        "  %p = db.scan_nodes() : !db.column<!storage.node_id>\n"
+        "  %k = db.dependent_join(%f, %p, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>\n"
+        "  %f = db.dependent_factor {\n"
+        "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+        "    db.yield\n"
+        "  }\n"
+        "  db.output(%k) names [\"p\"] : !db.column<!storage.node_id>\n"
+        "  return\n"
+        "}\n";
+
+    const mlir::ScopedDiagnosticHandler handler(&_context, [this](mlir::Diagnostic& diagnostic) {
+        _diagnostic = diagnostic.str();
+        return mlir::success();
+    });
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(program,
+                                                                                            mlir::ParserConfig(&_context));
+    EXPECT_FALSE(module);
+    EXPECT_NE(_diagnostic.find("'db.dependent_factor' op leads its yield with its key, as the body left it"), std::string::npos) << _diagnostic;
+}
+
 TEST_F(DependentJoinOpTest, rejectsAJoinNamingNoFactor) {
     const std::string program =
         "func.func @main(%f: !db.dependent_factor) {\n"

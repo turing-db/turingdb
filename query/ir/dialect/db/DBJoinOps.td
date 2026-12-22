@@ -168,6 +168,7 @@ def DependentFactor : TuringOp<"dependent_factor", [Pure]> {
   let assemblyFormat = "$body attr-dict";
 
   let hasVerifier = 1;
+  let hasRegionVerifier = 1;
 
   // The only builder creates the body's block, taking one argument per key column; the
   // caller fills it and ends it with a db.yield.
@@ -182,6 +183,9 @@ def DependentFactor : TuringOp<"dependent_factor", [Pure]> {
 
     // The number of key columns, the arguments of the body
     size_t getKeyCount();
+
+    // verify()'s checks, which a join verified ahead of its factor runs itself
+    ::mlir::LogicalResult verifyKeyAndYield();
   }];
 }
 
@@ -239,6 +243,7 @@ def DependentJoin : TuringOp<"dependent_join", [Pure, AttrSizedOperandSegments, 
   }];
 
   let hasVerifier = 1;
+  let hasRegionVerifier = 1;
 
   let extraClassDeclaration = [{
     // The db.dependent_factor the join reads the rows of

@@ -324,9 +324,7 @@ void DependentFactor::build(OpBuilder& builder, OperationState& state, TypeRange
 }
 
 Yield DependentFactor::getBodyYield() {
-    Block& body = getBody().front();
-
-    return body.empty() ? Yield() : dyn_cast<Yield>(body.back());
+    return getFactorYield(getBody());
 }
 
 size_t DependentFactor::getKeyCount() {
@@ -334,19 +332,30 @@ size_t DependentFactor::getKeyCount() {
 }
 
 LogicalResult DependentFactor::verify() {
-    Block& body = getBody().front();
-    const size_t keyCount = body.getNumArguments();
-    Yield yield = getBodyYield();
+    return verifyKeyAndYield();
+}
 
+LogicalResult DependentFactor::verifyKeyAndYield() {
+    Yield yield = getBodyYield();
+    if (!yield) {
+        return emitOpError("ends in a db.yield");
+    }
+
+    const size_t keyCount = getKeyCount();
     if (keyCount == 0) {
         return emitOpError("takes its key as at least one argument");
-    } else if (!yield) {
-        return emitOpError("ends in a db.yield");
     } else if (yield.getColumns().size() < keyCount) {
         return emitOpError("leads its yield with its key, as the body left it");
     }
 
-    const OperandRange yielded = yield.getColumns();
+    return success();
+}
+
+LogicalResult DependentFactor::verifyRegions() {
+    Block& body = getBody().front();
+    const size_t keyCount = body.getNumArguments();
+
+    const OperandRange yielded = getBodyYield().getColumns();
     for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
         const BlockArgument argument = body.getArgument(static_cast<unsigned>(keyIndex));
         if (!holdsArgumentAsLeft(yielded[keyIndex], argument)) {
@@ -400,8 +409,11 @@ LogicalResult DependentJoin::verify() {
     DependentFactor factor = getFactorOp();
     if (!factor) {
         return emitOpError("names a db.dependent_factor");
+    } else if (failed(factor.verifyKeyAndYield())) {
+        return failure();
     }
 
+    Yield yield = factor.getBodyYield();
     Block& body = factor.getBody().front();
     const OperandRange keys = getKeys();
     if (keys.size() != body.getNumArguments()) {
@@ -413,11 +425,6 @@ LogicalResult DependentJoin::verify() {
         if (keys[keyIndex].getType() != body.getArgument(static_cast<unsigned>(keyIndex)).getType()) {
             return emitOpError("key column ") << keyIndex << " must have the type of its factor's argument";
         }
-    }
-
-    Yield yield = factor.getBodyYield();
-    if (!yield) {
-        return emitOpError("names a db.dependent_factor whose body ends in a db.yield");
     }
 
     llvm::SmallVector<Type> expectedTypes;
@@ -491,7 +498,16 @@ LogicalResult DependentJoin::verifyCondition() {
         return emitOpError("condition ends in a db.yield of the one column it tests");
     }
 
-    for (Operation& op : body.without_terminator()) {
+    return success();
+}
+
+LogicalResult DependentJoin::verifyRegions() {
+    Region& condition = getCondition();
+    if (condition.empty()) {
+        return success();
+    }
+
+    for (Operation& op : condition.front().without_terminator()) {
         if (!computesFromTheRow(&op) || raisesOnSomeRows(&op)) {
             return emitOpError("condition computes each row's answer from the row, raising on none, which ")
                    << op.getName() << " does not";
