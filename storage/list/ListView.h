@@ -6,6 +6,8 @@
 
 namespace db {
 
+class ListTable;
+
 /**
  * @brief Non-owning view into a series of contiguously-stored @ref CellViews.
  */
@@ -44,6 +46,7 @@ public:
 private:
     template <size_t N>
     friend class ListBuffer;
+    friend ListTable;
 
     ListView(const CellView* data, size_t size)
         : _elements({data, size})

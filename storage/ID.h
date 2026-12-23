@@ -112,6 +112,7 @@ using PropertyTypeID = ID<uint16_t, 4>;
 using LabelID = ID<uint64_t, 5>;
 using LabelSetID = ID<uint32_t, 6>;
 using PathRef = ID<uint64_t, 7>;
+using ListRef = ID<uint64_t, 8>;
 
 template <typename T>
 concept TypedInternalID = std::is_same_v<T, NodeID> || std::is_same_v<T, EdgeID>;

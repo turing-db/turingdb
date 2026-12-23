@@ -6,6 +6,7 @@
 #include <cstddef>
 
 #include "CellView.h"
+#include "list/ListTable.h"
 #include "map/MapEntryView.h"
 
 using namespace db;
@@ -107,4 +108,5 @@ template class RawBuffer<uint64_t>;
 template class RawBuffer<std::byte>;
 template class RawBuffer<CellView>;
 template class RawBuffer<MapEntryView>;
+template class RawBuffer<ListSlot>;
 }
