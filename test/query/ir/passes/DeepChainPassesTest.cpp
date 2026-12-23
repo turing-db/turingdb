@@ -284,7 +284,8 @@ func.func @main() {
 
     const mlir::OwningOpRef<mlir::ModuleOp> module = parse(program);
     ASSERT_TRUE(module);
-    ASSERT_TRUE(runPass(*module, mlir::db::createFormDependentFactors()));
+    const mlir::db::DBPassContext passContext;
+    ASSERT_TRUE(runPass(*module, mlir::db::createFormDependentFactors(&passContext)));
 
     EXPECT_EQ(countOps<mlir::db::DependentFactor>(*module), 1u);
     EXPECT_EQ(countOps<mlir::db::DependentJoin>(*module), 1u);

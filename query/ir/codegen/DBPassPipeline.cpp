@@ -85,7 +85,7 @@ const std::array<DBPassFactory, DB_PASS_COUNT> dbPassPipeline = {
     [](const mlir::db::DBPassContext* context) { return mlir::db::createMigrateFilterConjuncts(context); },
     [](const mlir::db::DBPassContext* context) { return mlir::db::createStageFilterConjuncts(context); },
     [](const mlir::db::DBPassContext*) { return mlir::db::createMarkDistinctSeeds(); },
-    [](const mlir::db::DBPassContext*) { return mlir::db::createFormDependentFactors(); },
+    [](const mlir::db::DBPassContext* context) { return mlir::db::createFormDependentFactors(context); },
     [](const mlir::db::DBPassContext*) { return mlir::db::createShareDependentFactors(); },
     [](const mlir::db::DBPassContext*) { return mlir::db::createMarkUnreadRowOrder(); },
 };

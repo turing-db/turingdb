@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <memory>
 #include <optional>
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -22,6 +23,7 @@
 #include "DBOps.h"
 #include "DBCarriedColumns.h"
 #include "DBPassUtils.h"
+#include "DBRowEstimator.h"
 
 #include "BioAssert.h"
 
@@ -802,13 +804,98 @@ private:
     }
 };
 
-// A factor ends before the first op whose value the table could not keep past its step
-bool matchFactor(Operation* start, FactorMatch& match) {
-    if (!startsAFactor(start) || start->getParentOfType<DependentFactor>() || !holdsFactors(start->getBlock())) {
-        return false;
+bool expandsRows(Operation* op) {
+    return isEdgeHop(op) || isa<ExplorePaths>(op);
+}
+
+// What a factor saves per key, on RowCostOpInterface's scale: the work its body does, less the
+// gathers that hand its rows back. An expansion's work is making rows, which a gather of them
+// does as well, so an expansion counts for the rows it makes and nothing more.
+class FactorCosts {
+public:
+    explicit FactorCosts(const DBPassContext* context)
+        : _costModel(context ? context->_settings._costModel : CostModelSettings())
+    {
+        if (context && context->_estimation) {
+            _estimator = std::make_unique<RowEstimator>(*context->_estimation, _costModel);
+        }
     }
 
-    Operation* stopBefore = nullptr;
+    double getSavings(const FactorMatch& match) const {
+        WalkKnowledge knowledge;
+        double rows = 1;
+        double work = 0;
+
+        for (Operation* const op : llvm::drop_begin(match._insideOps)) {
+            if (expandsRows(op)) {
+                rows *= getMultiplier(op, knowledge);
+            } else if (FilterOp filter = dyn_cast<FilterOp>(op)) {
+                const double kept = getSelectivity(filter, knowledge);
+                const double carried = static_cast<double>(filter.getColumnsToFilter().size());
+                work += rows * (_costModel._filterRowCost + kept * carried * _costModel._filterCopyCost);
+                rows *= kept;
+            } else {
+                work += rows * getWork(op);
+            }
+        }
+
+        size_t yieldedColumns = match._hoisted.size();
+        for (Operation* const hoisted : match._hoisted) {
+            work += rows * getWork(hoisted);
+        }
+
+        for (Operation* const op : match._insideOps) {
+            for (const OpResult result : op->getResults()) {
+                if (match._insideValues.contains(result) && isReadOutside(match, result)) {
+                    yieldedColumns++;
+                }
+            }
+        }
+
+        const double gathers = rows * static_cast<double>(yieldedColumns) * _costModel._filterCopyCost;
+        return work - gathers;
+    }
+
+private:
+    const CostModelSettings _costModel;
+    std::unique_ptr<RowEstimator> _estimator;
+
+    double getMultiplier(Operation* op, WalkKnowledge& knowledge) const {
+        const std::optional<double> multiplier = _estimator ? estimateRowMultiplier(op, *_estimator, knowledge) : std::nullopt;
+        return multiplier ? *multiplier : _costModel._uncountableRows;
+    }
+
+    double getSelectivity(FilterOp filter, WalkKnowledge& knowledge) const {
+        if (!_estimator) {
+            return _costModel._rangeSelectivity;
+        }
+
+        return _estimator->getSelectivity(filter.getMask(), [](Value column) { return column; }, knowledge);
+    }
+
+    // The work of one run of @param op over a row, the ops of its bodies included: a hop or a
+    // walk inside a body reads storage
+    double getWork(Operation* op) const {
+        double work = 0;
+        op->walk([this, &work](Operation* nested) {
+            if (nested->getNumResults() == 0 || nested->hasTrait<OpTrait::ConstantLike>()) {
+                return;
+            } else if (expandsRows(nested)) {
+                work += _costModel._storageReadRowCost;
+            } else if (RowCostOpInterface costed = dyn_cast<RowCostOpInterface>(nested)) {
+                work += costed.getRowCost(_costModel);
+            } else {
+                work += 1;
+            }
+        });
+
+        return work;
+    }
+};
+
+// The chain from @param start, ending before @param stopBefore where it is set, and before the
+// first op whose value the table could not keep past its step
+bool matchChainFrom(Operation* start, Operation* stopBefore, FactorMatch& match) {
     while (true) {
         FactorMatch attempt;
         FactorMatcher matcher(attempt, stopBefore);
@@ -823,16 +910,68 @@ bool matchFactor(Operation* start, FactorMatch& match) {
             return false;
         } else if (!producer) {
             match = attempt;
-            return match._insideOps.size() > 1;
+            return true;
         }
 
         stopBefore = producer;
     }
 }
 
+// The factor from @param start that saves the most, if any saves: the chain cut before one of
+// its expansions, or whole. An expansion at its end only adds rows to gather back.
+bool matchFactor(Operation* start, const FactorCosts& costs, FactorMatch& match) {
+    if (!startsAFactor(start) || start->getParentOfType<DependentFactor>() || !holdsFactors(start->getBlock())) {
+        return false;
+    }
+
+    FactorMatch whole;
+    if (!matchChainFrom(start, nullptr, whole)) {
+        return false;
+    }
+
+    llvm::SmallVector<Operation*, 4> ends;
+    for (Operation* const op : llvm::drop_begin(whole._insideOps)) {
+        if (expandsRows(op)) {
+            ends.push_back(op);
+        }
+    }
+    ends.push_back(nullptr);
+
+    double bestSavings = 0;
+    bool found = false;
+    for (Operation* const end : ends) {
+        FactorMatch candidate;
+        if (!end) {
+            candidate = whole;
+        } else if (!matchChainFrom(start, end, candidate)) {
+            continue;
+        }
+
+        if (candidate._insideOps.size() < 2) {
+            continue;
+        }
+
+        const double savings = costs.getSavings(candidate);
+        if (savings > bestSavings) {
+            bestSavings = savings;
+            match = candidate;
+            found = true;
+        }
+    }
+
+    return found;
+}
+
 }
 
 struct FormDependentFactors : public impl::FormDependentFactorsBase<FormDependentFactors> {
+    FormDependentFactors() {}
+
+    FormDependentFactors(const DBPassContext* context)
+        : _context(context)
+    {
+    }
+
     void runOnOperation() override {
         Operation* const root = getOperation();
         const WalkResult writes = root->walk([](Operation* op) {
@@ -844,6 +983,7 @@ struct FormDependentFactors : public impl::FormDependentFactorsBase<FormDependen
 
         ErasedOps erased;
         IRRewriter rewriter(root->getContext(), &erased);
+        const FactorCosts costs(_context);
 
         bool rewritten = true;
         while (rewritten) {
@@ -861,7 +1001,7 @@ struct FormDependentFactors : public impl::FormDependentFactorsBase<FormDependen
             llvm::DenseSet<Operation*> takenIn;
             for (Operation* const start : candidates) {
                 FactorMatch match;
-                if (!matchFactor(start, match)) {
+                if (!matchFactor(start, costs, match)) {
                     continue;
                 }
 
@@ -876,7 +1016,7 @@ struct FormDependentFactors : public impl::FormDependentFactorsBase<FormDependen
                 }
 
                 FactorMatch match;
-                if (!matchFactor(start, match)) {
+                if (!matchFactor(start, costs, match)) {
                     continue;
                 }
 
@@ -886,7 +1026,15 @@ struct FormDependentFactors : public impl::FormDependentFactorsBase<FormDependen
             }
         }
     }
+
+private:
+    const DBPassContext* _context {nullptr};
+
 };
+
+std::unique_ptr<Pass> createFormDependentFactors(const DBPassContext* context) {
+    return std::make_unique<FormDependentFactors>(context);
+}
 
 #define GEN_PASS_DEF_SHAREDEPENDENTFACTORS
 #include "DBPasses.h.inc"
