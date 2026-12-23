@@ -163,7 +163,16 @@ TEST_F(UnwindCollectSeedTest, theUnwoundNodeIsTheHopsInput) {
     });
     ASSERT_TRUE(hop);
 
-    EXPECT_EQ(hop.getInputNodes(), unwind.getElement());
+    // The hop and the name it reads form a dependent factor, whose join takes the unwound node
+    mlir::db::DependentJoin join;
+    module->walk([&join](mlir::db::DependentJoin found) {
+        join = found;
+    });
+    ASSERT_TRUE(join);
+
+    EXPECT_EQ(hop->getParentOp(), join.getFactorOp().getOperation());
+    EXPECT_EQ(hop.getInputNodes(), join.getFactorOp().getBody().getArgument(0));
+    EXPECT_EQ(join.getKeys().front(), unwind.getElement());
 }
 
 // A pattern reaching the unwound variable from its other end is walked backwards from it,
