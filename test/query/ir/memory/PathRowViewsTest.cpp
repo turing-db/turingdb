@@ -58,6 +58,11 @@ TEST_F(PathRowViewsTest, keepsTheRowsOfAComprehensionOverAPath) {
     expectBothWays("RETURN n.name AS name, collect([x IN [p] | x]) AS paths");
 }
 
+TEST_F(PathRowViewsTest, keepsTheRowsOfAnExtremeHoldingAPath) {
+    expectBothWays("UNWIND [p, n.name] AS value RETURN n.name AS name, min(value) AS lowest, max(value) AS highest");
+    expectBothWays("UNWIND [p, n.name] AS value RETURN min(value) AS lowest, max(value) AS highest");
+}
+
 TEST_F(PathRowViewsTest, keepsTheRowsOfADistinctCollectedPath) {
     expectBothWays("RETURN n.name AS name, collect(DISTINCT p) AS paths");
 }

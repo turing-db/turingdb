@@ -886,11 +886,11 @@ public:
     // type, into the state its grouped counterpart keeps per group. Throws for a value type
     // the reduction cannot handle: sum/avg need a numeric or a duration type, min/max an
     // orderable one. Used by nl.aggregate_update.
-    static NLAggregateFoldFunction selectAggregateFold(AggregateKind kind, ValueType inputType);
+    static NLAggregateFoldFunction selectAggregateFold(AggregateKind kind, ValueType inputType, bool owns);
 
     // The siblings reading a type-erased input column: stdev reduces its numeric cells, sum
     // and avg keep a tagged sum, min and max a cell
-    static NLAggregateFoldFunction selectTaggedAggregateFold(AggregateKind kind);
+    static NLAggregateFoldFunction selectTaggedAggregateFold(AggregateKind kind, bool owns);
 
     // The grouped counterparts, selected for one aggregate of a grouped
     // aggregation. The state type is what a group keeps for the aggregate, constructed
@@ -907,11 +907,11 @@ public:
     static void selectGroupAggregateState(GroupAggregateKind kind,
                                           ValueType accumulatorType,
                                           NLGroupAggregateStateType& stateType);
-    static NLGroupAggregateFoldFunction selectGroupAggregateFold(GroupAggregateKind kind, ValueType inputType);
+    static NLGroupAggregateFoldFunction selectGroupAggregateFold(GroupAggregateKind kind, ValueType inputType, bool owns);
 
     // The siblings reading a type-erased input column, as selectTaggedAggregateFold's are.
     // sum and avg keep a tagged sum per group, min, max and first a cell.
-    static NLGroupAggregateFoldFunction selectTaggedGroupAggregateFold(GroupAggregateKind kind);
+    static NLGroupAggregateFoldFunction selectTaggedGroupAggregateFold(GroupAggregateKind kind, bool owns);
     static void selectTaggedGroupAggregateState(GroupAggregateKind kind, NLGroupAggregateStateType& stateType);
     static NLGroupAggregateFoldFunction selectGroupCountAllFold();
     static NLGroupAggregateFoldFunction selectGroupCountDistinctChunkFold(NLChunkKind kind);

@@ -811,9 +811,11 @@ private:
     // fold, and record the per-step fold statement.
     // The per-group state one aggregate kind keeps over a column: the state type and the
     // fold baked from the kind and the input's value type. Shared by the
-    // grouped aggregation and the collect that reduces beside its list.
+    // grouped aggregation and the collect that reduces beside its list. A min, a max or a
+    // first copies what its value views into the store if @param owns.
     void buildGroupAggregate(mlir::storage::GroupAggregateKind mlirKind,
                              mlir::Value column,
+                             bool owns,
                              NLGroupAggregates::Aggregate& aggregate);
 
     // A grouping key of a grouped aggregation or a collect: how its values reach the hash table,
@@ -1080,7 +1082,7 @@ private:
 
     // The fold handler for a value reduction over a chunk type. Used by
     // nl.aggregate_update.
-    static NLAggregateFoldFunction selectAggregateFoldForChunkType(AggregateKind kind, mlir::Type chunkType);
+    static NLAggregateFoldFunction selectAggregateFoldForChunkType(AggregateKind kind, mlir::Type chunkType, bool owns);
 
     // The reset a selection's result column needs, and the write one of its branches
     // needs. Both turn on what the result chunk holds: an entity column carries its null
