@@ -124,8 +124,8 @@ LogicalResult Subroutine::verify() {
     Block* body = getBody();
     for (const BlockArgument argument : body->getArguments()) {
         const Type type = argument.getType();
-        if (!llvm::isa<ChunkType, SubroutineType>(type)) {
-            return emitOpError("takes chunks and subroutines as its arguments");
+        if (!llvm::isa<ChunkType, SubroutineType, LimitStateType>(type)) {
+            return emitOpError("takes chunks, subroutines and limit counters as its arguments");
         }
     }
 
