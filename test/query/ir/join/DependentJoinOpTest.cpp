@@ -1,11 +1,14 @@
 #include <gtest/gtest.h>
 
+#include <stddef.h>
+
 #include <string>
 #include <string_view>
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Diagnostics.h"
+#include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "mlir/Parser/Parser.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -30,6 +33,18 @@ constexpr std::string_view FRIENDS_JOIN =
     "  %k, %m, %name, %a = db.dependent_join(%f, %p, {%age}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<i64>>)\n"
     "  db.output(%k, %m, %name, %a) names [\"p\", \"m\", \"name\", \"age\"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<i64>>\n";
 
+// MATCH (p) WITH p, p.age AS age RETURN p, 10 / p.age, age: a factor dividing by a property
+// that may hold 0, joined by a join nothing reads
+constexpr std::string_view DIVIDING_BODY =
+    "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+    "    %nage = db.get_node_properties(%n, \"age\") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>\n"
+    "    %ten = db.constant(10 : i64)\n"
+    "    %q = db.div %ten, %nage : (!db.column<i64>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<i64>>\n"
+    "    db.yield %n, %q : !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>\n";
+
+constexpr std::string_view DIVIDING_JOIN =
+    "  %k, %q, %a = db.dependent_join(%f, %p, {%age}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>, !db.column<!storage.nullable<i64>>)\n";
+
 // MATCH (p) WITH p, p.age AS age MATCH (p)-->(m) RETURN p, m, m.name, age, the hop and the
 // read of m's name held in a factor of @param body, joined by @param join
 void writeProgram(std::string_view body, std::string_view join, std::string& program) {
@@ -42,6 +57,35 @@ void writeProgram(std::string_view body, std::string_view join, std::string& pro
               + std::string(join)
               + "  return\n"
                 "}\n";
+}
+
+// Factor 0 hops out of its key, and factor i joins factor i - 1 twice: a walk entering a factor
+// at each join reaching it enters factor 0 2^depth times
+void writeNestedFactors(size_t depth, std::string& program) {
+    const std::string nodes(NODES);
+
+    program = "func.func @main() {\n"
+              "  %f0 = db.dependent_factor {\n"
+              "  ^bb0(%k: " + nodes + "):\n"
+              "    %s, %e, %t, %m = db.get_out_edges(%k, {}) : (" + nodes + ") -> (" + nodes + ", !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, " + nodes + ")\n"
+              "    db.yield %s, %m : " + nodes + ", " + nodes + "\n"
+              "  }\n";
+
+    for (size_t level = 1; level <= depth; level++) {
+        const std::string inner = "%f" + std::to_string(level - 1);
+        program += "  %f" + std::to_string(level) + " = db.dependent_factor {\n"
+                   "  ^bb0(%k: " + nodes + "):\n"
+                   "    %k1, %m1 = db.dependent_join(" + inner + ", %k, {}) : (!db.dependent_factor, " + nodes + ") -> (" + nodes + ", " + nodes + ")\n"
+                   "    %k2, %m2, %kc = db.dependent_join(" + inner + ", %m1, {%k1}) : (!db.dependent_factor, " + nodes + ", " + nodes + ") -> (" + nodes + ", " + nodes + ", " + nodes + ")\n"
+                   "    db.yield %kc, %m2 : " + nodes + ", " + nodes + "\n"
+                   "  }\n";
+    }
+
+    program += "  %p = db.scan_nodes() : " + nodes + "\n"
+               "  %top, %m = db.dependent_join(%f" + std::to_string(depth) + ", %p, {}) : (!db.dependent_factor, " + nodes + ") -> (" + nodes + ", " + nodes + ")\n"
+               "  db.output(%top, %m) names [\"p\", \"m\"] : " + nodes + ", " + nodes + "\n"
+               "  return\n"
+               "}\n";
 }
 
 std::string friendsJoinWithResults(std::string_view results) {
@@ -89,6 +133,15 @@ protected:
     void expectRejected(std::string_view body, std::string_view join, std::string_view message) {
         EXPECT_FALSE(verifies(body, join));
         EXPECT_NE(_diagnostic.find(message), std::string::npos) << _diagnostic;
+    }
+
+    static mlir::db::DependentJoin findLastJoin(mlir::ModuleOp module) {
+        mlir::db::DependentJoin last;
+        module.walk([&last](mlir::db::DependentJoin join) {
+            last = join;
+        });
+
+        return last;
     }
 
     db::IRContext _context;
@@ -296,7 +349,7 @@ TEST_F(DependentJoinOpTest, rejectsAFactorCallingAProcedureOverItsKeys) {
     const std::string join =
         "  %k, %m, %a = db.dependent_join(%f, %p, {%age}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>)\n";
 
-    expectRejected(body, join, "keeps the rows of each key apart, which db.call_procedure does not");
+    expectRejected(body, join, "has no effect but a raise, which db.call_procedure has");
 }
 
 TEST_F(DependentJoinOpTest, verifiesItsBodyOpsBeforeReadingThem) {
@@ -437,6 +490,56 @@ TEST_F(DependentJoinOpTest, carriesItsKeyAndItsCarrySetRowForRow) {
     EXPECT_EQ(join.getKeyResults().size(), 1);
     EXPECT_EQ(join.getFactorResults().size(), 2);
     EXPECT_EQ(join.getCarriedResults().size(), 1);
+}
+
+TEST_F(DependentJoinOpTest, mayRaiseWhereItsFactorMay) {
+    std::string program;
+    writeProgram(DIVIDING_BODY, DIVIDING_JOIN, program);
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(program,
+                                                                                            mlir::ParserConfig(&_context));
+    ASSERT_TRUE(module);
+
+    mlir::db::DependentJoin join = findLastJoin(module.get());
+    ASSERT_TRUE(join);
+
+    EXPECT_FALSE(mlir::isSpeculatable(join));
+    EXPECT_FALSE(mlir::isMemoryEffectFree(join));
+    EXPECT_FALSE(mlir::wouldOpBeTriviallyDead(join));
+}
+
+TEST_F(DependentJoinOpTest, runsWithoutRaisingWhereItsFactorDoes) {
+    std::string program;
+    writeProgram(FRIENDS_BODY, FRIENDS_JOIN, program);
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(program,
+                                                                                            mlir::ParserConfig(&_context));
+    ASSERT_TRUE(module);
+
+    mlir::db::DependentJoin join = findLastJoin(module.get());
+    ASSERT_TRUE(join);
+
+    EXPECT_TRUE(mlir::isSpeculatable(join));
+    EXPECT_TRUE(mlir::isMemoryEffectFree(join));
+}
+
+TEST_F(DependentJoinOpTest, walksEachNestedFactorOnceToAnswerWhetherItRaises) {
+    std::string program;
+    writeNestedFactors(40, program);
+
+    const mlir::ScopedDiagnosticHandler handler(&_context, [this](mlir::Diagnostic& diagnostic) {
+        _diagnostic = diagnostic.str();
+        return mlir::success();
+    });
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(program,
+                                                                                            mlir::ParserConfig(&_context));
+    ASSERT_TRUE(module) << _diagnostic;
+
+    mlir::db::DependentJoin join = findLastJoin(module.get());
+    ASSERT_TRUE(join);
+
+    EXPECT_TRUE(mlir::isSpeculatable(join));
 }
 
 TEST_F(DependentJoinOpTest, findsTheRowsOfADeepYieldedColumnInOneWalk) {
