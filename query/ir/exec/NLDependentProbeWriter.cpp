@@ -29,7 +29,7 @@ size_t NLDependentProbeWriter::fill(std::span<size_t> probeRows, std::span<size_
 
     const size_t rowCount = _slots.size();
     const size_t maxCount = probeRows.size();
-    const std::vector<size_t>& order = _buffer->getRowOrder();
+    const ChunkVector<size_t>& order = _buffer->getRowOrder();
     size_t pairCount = 0;
 
     while (_row < rowCount && pairCount < maxCount) {
@@ -54,7 +54,7 @@ size_t NLDependentProbeWriter::fill(std::span<size_t> probeRows, std::span<size_
 size_t NLDependentProbeWriter::fillTested(std::span<size_t> probeRows, std::span<size_t> tableRows) {
     const size_t rowCount = _slots.size();
     const size_t maxCount = probeRows.size();
-    const std::vector<size_t>& order = _buffer->getRowOrder();
+    const ChunkVector<size_t>& order = _buffer->getRowOrder();
     size_t pairCount = 0;
 
     while (_row < rowCount && pairCount < maxCount) {

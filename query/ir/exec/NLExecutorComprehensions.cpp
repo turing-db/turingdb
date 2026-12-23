@@ -164,9 +164,9 @@ void foldElements(NLExecutionContext* context, NLFoldData* fold, TestStep testSt
     accumulatorValues.clear();
     fold->getReset()(accumulator, sourceRows);
 
-    std::vector<size_t>& elementCounts = fold->elementCounts();
-    std::vector<size_t>& reachingRows = fold->reachingRows();
-    std::vector<size_t>& endedRows = fold->endedRows();
+    ChunkVector<size_t>& elementCounts = fold->elementCounts();
+    ChunkVector<size_t>& reachingRows = fold->reachingRows();
+    ChunkVector<size_t>& endedRows = fold->endedRows();
     elementCounts.assign(sourceRows, 0);
     reachingRows.clear();
 
@@ -224,7 +224,8 @@ void foldElements(NLExecutionContext* context, NLFoldData* fold, TestStep testSt
             }
         }
 
-        std::erase_if(reachingRows, [&](size_t row) { return elementCounts[row] == position + 1; });
+        const auto ended = std::ranges::remove_if(reachingRows, [&](size_t row) { return elementCounts[row] == position + 1; });
+        reachingRows.erase(ended.begin(), ended.end());
 
         if (reown && !reachingRows.empty() && accumulatorValues.needsCompaction(sourceRows)) {
             reown(accumulator, accumulatorValues.getSpare());
@@ -252,9 +253,9 @@ void NLExecutor::runListPredicate(NLExecutionContext* context, NLFunctionData* d
     NLElementCursor cursor(source, predicate->getElementCountFunc());
     const size_t sourceRows = cursor.getSourceRows();
 
-    std::vector<size_t>& trueCounts = predicate->trueCounts();
-    std::vector<size_t>& falseCounts = predicate->falseCounts();
-    std::vector<size_t>& nullCounts = predicate->nullCounts();
+    ChunkVector<size_t>& trueCounts = predicate->trueCounts();
+    ChunkVector<size_t>& falseCounts = predicate->falseCounts();
+    ChunkVector<size_t>& nullCounts = predicate->nullCounts();
     trueCounts.assign(sourceRows, 0);
     falseCounts.assign(sourceRows, 0);
     nullCounts.assign(sourceRows, 0);
@@ -316,8 +317,8 @@ void NLExecutor::runListComprehension(NLExecutionContext* context, NLFunctionDat
 
     // What the rows the cursor still has open gathered: the elements arrive in row order,
     // so a row's elements are one contiguous run of this buffer and the counts locate it
-    std::vector<ListBuffer<>::ListItemVariant>& staged = comprehension->stagedElements();
-    std::vector<size_t>& stagedCounts = comprehension->stagedCounts();
+    ChunkVector<ListBuffer<>::ListItemVariant>& staged = comprehension->stagedElements();
+    ChunkVector<size_t>& stagedCounts = comprehension->stagedCounts();
     NLValueStore& stagedValues = comprehension->stagedValues();
     staged.clear();
     stagedValues.clear();
@@ -368,7 +369,7 @@ void NLExecutor::runListComprehension(NLExecutionContext* context, NLFunctionDat
 void NLExecutor::runReduce(NLExecutionContext* context, NLFunctionData* data) {
     NLFoldData* fold = static_cast<NLFoldData*>(data);
 
-    foldElements(context, fold, [](std::vector<size_t>& endedRows) {
+    foldElements(context, fold, [](ChunkVector<size_t>& endedRows) {
     });
 }
 
@@ -392,7 +393,7 @@ void NLExecutor::runAllReduce(NLExecutionContext* context, NLFunctionData* data)
     failedRows.assign(sourceRows, false);
     unknownRows.assign(sourceRows, false);
 
-    foldElements(context, allReduce, [&](std::vector<size_t>& endedRows) {
+    foldElements(context, allReduce, [&](ChunkVector<size_t>& endedRows) {
         accumulatorGather(accumulator, rows->getRaw(), testedAccumulator);
         runBody(context, predicate);
 

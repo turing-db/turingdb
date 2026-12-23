@@ -8,6 +8,7 @@
 #include "NLRowTagOrder.h"
 #include "NLStepBuffers.h"
 #include "NLValueStore.h"
+#include "buffers/ChunkVector.h"
 #include "columns/ColumnVector.h"
 #include "list/ListBuffer.h"
 #include "list/ListView.h"
@@ -89,7 +90,7 @@ private:
     bool _swept {false};
 
     NLRowTagOrder _tagOrder;
-    std::vector<uint64_t> _missedTags;
+    ChunkVector<uint64_t> _missedTags;
     bool _anyOrder {false};
 };
 
@@ -163,7 +164,7 @@ private:
     // What the body's rows contributed and, row-aligned with it, the row each value belongs
     // to: they are staged in the order the body walked them, which is not the rows'.
     std::vector<CellView> _cells;
-    std::vector<size_t> _rows;
+    ChunkVector<size_t> _rows;
 
     // The cells the staged values were copied into, which the body's later steps would
     // otherwise empty the buffers of
@@ -173,8 +174,8 @@ private:
     // far that run has been filled: held here so a step pays for the buffers once rather
     // than once per build.
     std::vector<CellView> _ordered;
-    std::vector<size_t> _starts;
-    std::vector<size_t> _next;
+    ChunkVector<size_t> _starts;
+    ChunkVector<size_t> _next;
 };
 
 // nl.row_lists_buffer data: empties an accumulator and lays the row tag out over this

@@ -754,7 +754,7 @@ void NLGroupTable::bindKeyInput(size_t keyIndex, const Column* input) {
 void NLGroupTable::assign(size_t rowCount) {
     _hashTable.assign(_keyInputs, rowCount);
 
-    const std::vector<size_t>& newGroupRows = _hashTable.getNewGroupRows();
+    const ChunkVector<size_t>& newGroupRows = _hashTable.getNewGroupRows();
     const size_t keyCount = _keyColumns.size();
     const bool keepsKeyValues = _hashTable.keepsKeyValues();
 
@@ -780,7 +780,7 @@ void NLGroupTable::findHeldGroups(size_t keyIndex) {
         return;
     }
 
-    const std::vector<size_t>& newGroupRows = _hashTable.getNewGroupRows();
+    const ChunkVector<size_t>& newGroupRows = _hashTable.getNewGroupRows();
     std::vector<size_t>& numberGroups = _numberGroups[keyIndex];
     size_t group = _hashTable.getGroupCount() - newGroupRows.size();
 
@@ -986,7 +986,7 @@ void NLGroupAggregateState::applyEmissionOrder() {
     _emissionOrder.endStep(groupCount);
 
     if (_emissionOrder.reorders()) {
-        const std::vector<size_t>& order = _emissionOrder.getOrder();
+        const ChunkVector<size_t>& order = _emissionOrder.getOrder();
         _groupTable.permuteGroups(order);
         _aggregates.grow(groupCount);
         _aggregates.permuteGroups(order);
@@ -1023,7 +1023,7 @@ void NLGroupEmissionOrder::endStep(size_t groupCount) {
     std::iota(stepOrder.begin(), stepOrder.end(), _stepStart);
 
     const size_t stepStart = _stepStart;
-    const std::vector<uint64_t>& firstTags = _firstTags;
+    const ChunkVector<uint64_t>& firstTags = _firstTags;
     std::ranges::stable_sort(stepOrder, {}, [stepStart, &firstTags](size_t group) { return firstTags[group - stepStart]; });
 
     _reorders = _reorders || !std::ranges::is_sorted(stepOrder);
@@ -1031,7 +1031,7 @@ void NLGroupEmissionOrder::endStep(size_t groupCount) {
     _stepStart = groupCount;
 }
 
-void NLGroupEmissionOrder::invert(std::vector<size_t>& places) const {
+void NLGroupEmissionOrder::invert(ChunkVector<size_t>& places) const {
     places.resize(_order.size());
     for (size_t place = 0; place < _order.size(); place++) {
         places[_order[place]] = place;
@@ -1218,7 +1218,7 @@ void NLCollectState::applyEmissionOrder() {
     _emissionOrder.endStep(groupCount);
 
     if (_emissionOrder.reorders()) {
-        const std::vector<size_t>& order = _emissionOrder.getOrder();
+        const ChunkVector<size_t>& order = _emissionOrder.getOrder();
         _groupTable.permuteGroups(order);
         _aggregates.grow(groupCount);
         _aggregates.permuteGroups(order);

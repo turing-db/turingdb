@@ -11,6 +11,7 @@
 #include "NLGroupHashTable.h"
 #include "NLRowTagOrder.h"
 #include "NLValueStore.h"
+#include "buffers/ChunkVector.h"
 #include "columns/ColumnVector.h"
 #include "list/ListBuffer.h"
 #include "list/ListView.h"
@@ -299,7 +300,7 @@ private:
     std::vector<NLGatherFunction> _gathers;
     std::vector<NLSwapFunction> _swaps;
     std::vector<NLReownRowsFunction> _reownRows;
-    std::vector<size_t> _appendedRows;
+    ChunkVector<size_t> _appendedRows;
 
     // The sort keys, most significant first.
     std::vector<Key> _keys;
@@ -437,7 +438,7 @@ private:
 // type, selected during translation.
 using NLDistinctIDCollectFunction = void (*)(const Column* ids,
                                              NLDistinctState* state,
-                                             std::vector<size_t>& newRows);
+                                             ChunkVector<size_t>& newRows);
 
 // nl.distinct data: resets a DISTINCT's keys to empty each time the block it
 // lives in runs - once at function scope for a top-level DISTINCT. The distinct
@@ -481,14 +482,14 @@ public:
     NLDistinctIDCollectFunction getCollectIDs() const { return _collectIDs; }
     void setCollectIDs(NLDistinctIDCollectFunction collectIDs) { _collectIDs = collectIDs; }
 
-    std::vector<size_t>& getNewRows() { return _newRows; }
+    ChunkVector<size_t>& getNewRows() { return _newRows; }
 
 private:
     NLDistinctState* _state {nullptr};
     std::vector<FilterColumn> _columns;
     std::vector<const Column*> _keyColumns;
     NLDistinctIDCollectFunction _collectIDs {nullptr};
-    std::vector<size_t> _newRows;
+    ChunkVector<size_t> _newRows;
 };
 
 class NLFilterData : public NLFunctionData {
@@ -537,14 +538,14 @@ public:
     void addColumn(const GatherColumn& column) { _columns.push_back(column); }
     const std::vector<GatherColumn>& getColumns() const { return _columns; }
 
-    std::vector<size_t>* getIndices() { return &_indices; }
+    ChunkVector<size_t>* getIndices() { return &_indices; }
 
 private:
     const ColumnVector<uint64_t>* _positions {nullptr};
     std::vector<GatherColumn> _columns;
 
     // This step's positions as the indices the kernels take
-    std::vector<size_t> _indices;
+    ChunkVector<size_t> _indices;
 };
 
 // nl.output data
