@@ -273,11 +273,15 @@ public:
 
     void addKey(const NLCarriedColumn& key);
 
+    const bool* getKeeps() const { return &_keeps; }
+    void setKeeps(bool keeps) { _keeps = keeps; }
+
 private:
     NLDependentSite* _site {nullptr};
     ColumnVector<uint64_t>* _slots {nullptr};
     std::vector<const Column*> _keyColumns;
     std::vector<NLCarriedColumn> _newKeys;
+    bool _keeps {false};
 };
 
 // nl.dependent_collect data: the key chunks naming the slot of each row the body made, and the

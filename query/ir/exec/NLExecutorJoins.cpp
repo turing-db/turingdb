@@ -446,6 +446,8 @@ void NLExecutor::runDependentEnter(NLExecutionContext* context, NLFunctionData* 
     const bool repeatsKeys = rowCount == 0 || knownRows >= settings._minHitRate * static_cast<double>(rowCount);
     const bool keepsRows = repeatsKeys && shared->getCellCount() < settings._maxTableCells;
 
+    enter->setKeeps(keepsRows);
+
     NLDependentBuffer* buffer = shared;
     if (!keepsRows) {
         shared->abandonBatch();

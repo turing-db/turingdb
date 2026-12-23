@@ -241,6 +241,8 @@ void NLTranslator::translateDependentEnter(nl::DependentEnter enter, NLStmtConta
                                      selectGatherForChunkType(key.getType())));
     }
 
+    _conditions[enter.getKeeps()] = data->getKeeps();
+
     body->emplaceStmt(&NLExecutor::runDependentEnter, data);
 }
 
