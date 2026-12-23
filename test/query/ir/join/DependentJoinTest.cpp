@@ -233,6 +233,38 @@ func.func @main() {
 }
 )mlir";
 
+// MATCH (n)-->(m)-->(o) RETURN n, m, o
+const char* const twoHopChain = R"mlir(
+func.func @main() {
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %s, %e, %t, %m = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %s2, %e2, %t2, %o, %n2 = db.get_out_edges(%m, {%s}) : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%n2, %s2, %o) names ["n", "m", "o"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
+// The second hop in a factor whose body joins its key to the first hop's factor
+const char* const nestedJoin = R"mlir(
+func.func @main() {
+  %a = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %s, %e, %t, %m = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    db.yield %s, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  }
+  %b = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %k2, %m = db.dependent_join(%a, %k, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    %s, %e, %t, %o, %k3 = db.get_out_edges(%m, {%k2}) : (!db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+    db.yield %k3, %s, %o : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  }
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %k, %m, %o = db.dependent_join(%b, %n, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
+  db.output(%k, %m, %o) names ["n", "m", "o"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.node_id>
+  return
+}
+)mlir";
+
 // MATCH (n) RETURN n, 41 + 1: a key that is a constant, laid out over the rows reaching the join
 const char* const constantKeyChain = R"mlir(
 func.func @main() {
@@ -362,6 +394,10 @@ TEST_F(DependentJoinTest, stopsAtALimit) {
 
 TEST_F(DependentJoinTest, laysOutAConstantKey) {
     expectSameRows(constantKeyChain, constantKeyJoin);
+}
+
+TEST_F(DependentJoinTest, joinsAFactorInsideTheBodyOfAnother) {
+    expectSameRows(twoHopChain, nestedJoin);
 }
 
 int main(int argc, char** argv) {

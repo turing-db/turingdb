@@ -1192,7 +1192,7 @@ struct ShareDependentFactors : public impl::ShareDependentFactorsBase<ShareDepen
             rewriter.eraseOp(factor);
         }
 
-        for (DependentFactor factor : shared) {
+        for (DependentFactor factor : llvm::reverse(shared)) {
             if (factor->use_empty()) {
                 continue;
             }

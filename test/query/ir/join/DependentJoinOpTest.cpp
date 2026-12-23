@@ -140,6 +140,35 @@ TEST_F(DependentJoinOpTest, acceptsAFactorYieldingItsKeyAlone) {
     EXPECT_TRUE(verifies(body, join)) << _diagnostic;
 }
 
+TEST_F(DependentJoinOpTest, acceptsAFactorJoiningAFactorDefinedOutsideIt) {
+    const std::string program =
+        "func.func @main() {\n"
+        "  %a = db.dependent_factor {\n"
+        "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+        "    %s, %e, %t, %m = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)\n"
+        "    db.yield %s, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>\n"
+        "  }\n"
+        "  %b = db.dependent_factor {\n"
+        "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+        "    %k, %m = db.dependent_join(%a, %n, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)\n"
+        "    db.yield %k, %m : !db.column<!storage.node_id>, !db.column<!storage.node_id>\n"
+        "  }\n"
+        "  %p = db.scan_nodes() : !db.column<!storage.node_id>\n"
+        "  %k, %m = db.dependent_join(%b, %p, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)\n"
+        "  db.output(%k, %m) names [\"p\", \"m\"] : !db.column<!storage.node_id>, !db.column<!storage.node_id>\n"
+        "  return\n"
+        "}\n";
+
+    const mlir::ScopedDiagnosticHandler handler(&_context, [this](mlir::Diagnostic& diagnostic) {
+        _diagnostic = diagnostic.str();
+        return mlir::success();
+    });
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(program,
+                                                                                            mlir::ParserConfig(&_context));
+    EXPECT_TRUE(module) << _diagnostic;
+}
+
 TEST_F(DependentJoinOpTest, rejectsAFactorTakingNoKey) {
     const std::string body =
         "    %n = db.scan_nodes() : !db.column<!storage.node_id>\n"
@@ -197,7 +226,7 @@ TEST_F(DependentJoinOpTest, rejectsAFactorReadingARowOutsideIt) {
     const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(program,
                                                                                             mlir::ParserConfig(&_context));
     EXPECT_FALSE(module);
-    EXPECT_NE(_diagnostic.find("reads its key, constants and parameters alone"), std::string::npos) << _diagnostic;
+    EXPECT_NE(_diagnostic.find("reads its key, constants, parameters and factors alone"), std::string::npos) << _diagnostic;
 }
 
 TEST_F(DependentJoinOpTest, rejectsAFactorThatWrites) {
