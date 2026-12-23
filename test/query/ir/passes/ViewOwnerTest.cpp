@@ -142,6 +142,36 @@ func.func @main() {
 }
 )mlir";
 
+// A slot of the loop keeping a stored name and a string its fill builds, and a slot of the
+// function keeping a string the loop builds
+constexpr std::string_view KEPT_BY_LAZY_SLOTS = R"mlir(
+func.func @main() {
+  %nameType = nl.get_property_type("name")
+  %outer, %outerKept = nl.lazy_slot : !nl.chunk<!storage.nullable<!storage.string>>
+  %people = nl.scan_nodes_by_label(["Person"])
+  nl.for %p in %people : !nl.iter<!nl.chunk<!storage.node_id>> {
+    %inner, %innerName, %innerUpper = nl.lazy_slot : !nl.chunk<!storage.nullable<!storage.string>>, !nl.chunk<!storage.nullable<!storage.string>>
+    %names = nl.get_node_properties(%p, %nameType) : !nl.chunk<!storage.nullable<!storage.string>>
+    %upper = nl.to_upper %names : (!nl.chunk<!storage.nullable<!storage.string>>) -> !nl.chunk<!storage.nullable<!storage.string>>
+    nl.lazy_fill %inner, %p : !nl.chunk<!storage.node_id> {
+    ^bb0(%row: !nl.chunk<!storage.node_id>):
+      %first = nl.row_tags %row : !nl.chunk<!storage.node_id>
+      %firstName = nl.gather %first, (%names) : (!nl.chunk<ui64>, !nl.chunk<!storage.nullable<!storage.string>>) -> !nl.chunk<!storage.nullable<!storage.string>>
+      %firstUpper = nl.to_upper %firstName : (!nl.chunk<!storage.nullable<!storage.string>>) -> !nl.chunk<!storage.nullable<!storage.string>>
+      nl.lazy_yield %firstName, %firstUpper : !nl.chunk<!storage.nullable<!storage.string>>, !nl.chunk<!storage.nullable<!storage.string>>
+    }
+    nl.lazy_fill %outer, %p : !nl.chunk<!storage.node_id> {
+    ^bb0(%row: !nl.chunk<!storage.node_id>):
+      %first = nl.row_tags %row : !nl.chunk<!storage.node_id>
+      %firstUpper = nl.gather %first, (%upper) : (!nl.chunk<ui64>, !nl.chunk<!storage.nullable<!storage.string>>) -> !nl.chunk<!storage.nullable<!storage.string>>
+      nl.lazy_yield %firstUpper : !nl.chunk<!storage.nullable<!storage.string>>
+    }
+    nl.output(%innerName, %innerUpper, %outerKept) : !nl.chunk<!storage.nullable<!storage.string>>, !nl.chunk<!storage.nullable<!storage.string>>, !nl.chunk<!storage.nullable<!storage.string>>
+  }
+  func.return
+}
+)mlir";
+
 constexpr size_t CHAIN_LENGTH = 250000;
 
 class ViewOwnerTest : public TuringTest {
@@ -304,6 +334,28 @@ TEST_F(ViewOwnerTest, ownsAHandleForItsStepAndItsElementsWhereItsListsAre) {
 
     EXPECT_TRUE(owners.elementsOutlive(storedJoin, _functionBody));
     EXPECT_FALSE(owners.elementsOutlive(builtJoin, _functionBody));
+}
+
+TEST_F(ViewOwnerTest, ownsWhatASlotKeepsWhereItsFillYieldsItOrForTheSlotsStep) {
+    parse(KEPT_BY_LAZY_SLOTS);
+
+    std::vector<mlir::Value> columns;
+    outputColumns(columns);
+    std::vector<mlir::Block*> bodies;
+    loopBodies(bodies);
+    std::vector<nl::LazyYield> yields;
+    _function.walk([&yields](nl::LazyYield yield) { yields.push_back(yield); });
+    ASSERT_EQ(columns.size(), 3u);
+    ASSERT_EQ(yields.size(), 2u);
+
+    IRViewOwners owners(false);
+    EXPECT_EQ(owners.getOwner(columns[0]), _functionBody);
+    EXPECT_EQ(owners.getOwner(columns[1]), bodies[0]);
+    EXPECT_EQ(owners.getOwner(columns[2]), _functionBody);
+
+    EXPECT_EQ(owners.getOwner(yields[0].getValues()[1]), bodies[0]);
+    EXPECT_TRUE(owners.outlives(yields[0].getValues()[1], bodies[0]));
+    EXPECT_FALSE(owners.outlives(yields[1].getValues()[0], _functionBody));
 }
 
 TEST_F(ViewOwnerTest, followsAChainOfGathersWithoutRecursing) {

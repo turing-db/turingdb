@@ -9,6 +9,7 @@
 #include "ParameterMap.h"
 
 #include "IRRowAlignment.h"
+#include "IRViewOwners.h"
 #include "mlir/IR/Block.h"
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/Verifier.h"
@@ -68,6 +69,8 @@ void NLTranslator::translate(const mlir::func::FuncOp& function) {
     }
 
     bindParameterArguments(function);
+
+    _viewOwners = std::make_unique<IRViewOwners>(_program->isTranslatedWithWriteBuffer());
 
     NLRecordTablesResetData* recordTablesReset = _program->allocFunctionData<NLRecordTablesResetData>(_program->getRecordTables());
     _program->getStmts()->emplaceStmt(&NLExecutor::runRecordTablesReset, recordTablesReset);

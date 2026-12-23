@@ -747,15 +747,21 @@ private:
 };
 
 // Whether the nl.lazy_fill naming a slot has computed its values in this run of the slot's
-// block
+// block, and the copies of the values it keeps whose views would not last that run
 class NLLazyState {
 public:
+    NLLazyState();
+    ~NLLazyState();
+
     bool isFilled() const { return _filled; }
-    void reset() { _filled = false; }
+    void reset();
     void fill() { _filled = true; }
+
+    NLValueStore& values() { return _values; }
 
 private:
     bool _filled {false};
+    NLValueStore _values;
 };
 
 // nl.lazy_slot data: empties a slot each time its block runs
@@ -770,19 +776,22 @@ private:
 };
 
 // One value an nl.lazy_fill keeps: the row its region yields, the constant column it is kept
-// in, and the read copying the one into the other
+// in, the read copying the one into the other, and the store owning what the constant views,
+// null where the view lasts as long as the slot
 class NLLazyValue {
 public:
-    NLLazyValue(const Column* row, Column* constant, NLUnaryFn read);
+    NLLazyValue(const Column* row, Column* constant, NLUnaryFn read, NLValueStore* store);
 
     const Column* getRow() const { return _row; }
     Column* getConstant() const { return _constant; }
     NLUnaryFn getRead() const { return _read; }
+    NLValueStore* getStore() const { return _store; }
 
 private:
     const Column* _row {nullptr};
     Column* _constant {nullptr};
     NLUnaryFn _read {nullptr};
+    NLValueStore* _store {nullptr};
 };
 
 // nl.if data: the condition, read once per step, and the statements of each region

@@ -30,6 +30,7 @@ class LocalMemory;
 class GraphView;
 class MetadataBuilder;
 class NLSystemTranslator;
+class IRViewOwners;
 class Procedure;
 class ParameterMap;
 class ParameterValue;
@@ -264,6 +265,7 @@ private:
     std::optional<DateTime> _queryInstant;
 
     std::unique_ptr<NLSystemTranslator> _systemTranslator;
+    std::unique_ptr<IRViewOwners> _viewOwners;
 
     llvm::DenseMap<mlir::Value, IteratorConfig> _iteratorConfigs;
 
