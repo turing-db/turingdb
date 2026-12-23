@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include <span>
 #include <vector>
@@ -24,6 +25,20 @@ public:
         size_t _size {0};
     };
 
+    struct ConditionColumn;
+    using ConditionColumnFill = void (*)(const Column* source, std::span<const size_t> rows, ConditionColumn& column);
+
+    // A column of the table the conditions of its joins read, held again in run order as plain
+    // values beside a validity byte each: a test over the rows of a key is a loop over two
+    // arrays. Integers fill _integers and booleans _flags.
+    struct ConditionColumn {
+        size_t _column {0};
+        ConditionColumnFill _fill {nullptr};
+        std::vector<int64_t> _integers;
+        std::vector<uint8_t> _flags;
+        std::vector<uint8_t> _valid;
+    };
+
     NLDependentBuffer();
     ~NLDependentBuffer();
 
@@ -38,6 +53,15 @@ public:
 
     // The values the column buffers hold, copied in as a hash join's build side copies them
     NLValueStore& values() { return _values; }
+
+    static ConditionColumnFill selectIntegerFill(bool nullable);
+    static ConditionColumnFill selectBooleanFill(bool nullable);
+
+    // Keeps column @param column of the table as a condition column too, filled by @param fill
+    // as the runs are laid out. Returns the index conditions name it by, the one it already
+    // has where a condition reads it already.
+    size_t addConditionColumn(size_t column, ConditionColumnFill fill);
+    const ConditionColumn& getConditionColumn(size_t index) const { return _conditionColumns[index]; }
 
     // Forget every key and row, keeping the column buffers' capacity
     void reset();
@@ -93,6 +117,7 @@ public:
 private:
     NLGroupHashTable _keyTable;
     std::vector<Column*> _columnBuffers;
+    std::vector<ConditionColumn> _conditionColumns;
     NLValueStore _values;
 
     std::vector<Run> _runs;

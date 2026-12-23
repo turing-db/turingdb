@@ -3,8 +3,12 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <type_traits>
 
 #include "columns/Column.h"
+#include "columns/ColumnOptVector.h"
+#include "columns/ColumnVector.h"
+#include "metadata/PropertyType.h"
 
 #include "BioAssert.h"
 
@@ -13,6 +17,37 @@ using namespace db;
 namespace {
 
 constexpr size_t NO_BATCH_POSITION = SIZE_MAX;
+
+template <typename T>
+void appendValue(T value, NLDependentBuffer::ConditionColumn& column) {
+    if constexpr (std::is_same_v<T, types::Bool::Primitive>) {
+        column._flags.push_back(value._boolean);
+    } else {
+        column._integers.push_back(value);
+    }
+}
+
+template <typename T>
+void fillFromColumn(const Column* source, std::span<const size_t> rows, NLDependentBuffer::ConditionColumn& column) {
+    const std::vector<T>& values = static_cast<const ColumnVector<T>*>(source)->getRaw();
+
+    for (const size_t row : rows) {
+        appendValue(values[row], column);
+    }
+
+    column._valid.resize(column._valid.size() + rows.size(), 1);
+}
+
+template <typename T>
+void fillFromNullableColumn(const Column* source, std::span<const size_t> rows, NLDependentBuffer::ConditionColumn& column) {
+    const ColumnOptVector<T>* nullable = static_cast<const ColumnOptVector<T>*>(source);
+    const std::vector<T>& values = nullable->getValues();
+
+    for (const size_t row : rows) {
+        appendValue(values[row], column);
+        column._valid.push_back(nullable->isValid(row));
+    }
+}
 
 }
 
@@ -27,6 +62,12 @@ void NLDependentBuffer::reset() {
 
     for (Column* buffer : _columnBuffers) {
         buffer->clear();
+    }
+
+    for (ConditionColumn& column : _conditionColumns) {
+        column._integers.clear();
+        column._flags.clear();
+        column._valid.clear();
     }
 
     _values.clear();
@@ -123,6 +164,11 @@ void NLDependentBuffer::seal() {
         slotPosition++;
     }
 
+    const std::span<const size_t> sealedRows = std::span<const size_t>(_rowOrder).subspan(firstPosition);
+    for (ConditionColumn& column : _conditionColumns) {
+        column._fill(_columnBuffers[column._column], sealedRows, column);
+    }
+
     for (const size_t slot : _batchSlots) {
         _batchPositions[slot] = NO_BATCH_POSITION;
     }
@@ -130,4 +176,26 @@ void NLDependentBuffer::seal() {
     _bufferRowCount += _pendingSlots.size();
     _batchSlots.clear();
     _pendingSlots.clear();
+}
+
+NLDependentBuffer::ConditionColumnFill NLDependentBuffer::selectIntegerFill(bool nullable) {
+    return nullable ? &fillFromNullableColumn<types::Int64::Primitive> : &fillFromColumn<types::Int64::Primitive>;
+}
+
+NLDependentBuffer::ConditionColumnFill NLDependentBuffer::selectBooleanFill(bool nullable) {
+    return nullable ? &fillFromNullableColumn<types::Bool::Primitive> : &fillFromColumn<types::Bool::Primitive>;
+}
+
+size_t NLDependentBuffer::addConditionColumn(size_t column, ConditionColumnFill fill) {
+    for (size_t index = 0; index < _conditionColumns.size(); index++) {
+        if (_conditionColumns[index]._column == column) {
+            return index;
+        }
+    }
+
+    ConditionColumn& added = _conditionColumns.emplace_back();
+    added._column = column;
+    added._fill = fill;
+
+    return _conditionColumns.size() - 1;
 }

@@ -570,6 +570,7 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             config._kind = IteratorKind::DependentProbe;
             config._dependentState = dependentProbe.getState();
             config._dependentSlots = dependentProbe.getSlots();
+            config._dependentProbe = dependentProbe.getOperation();
 
             const mlir::OperandRange probeColumns = dependentProbe.getColumns();
             config._probeColumns.assign(probeColumns.begin(), probeColumns.end());

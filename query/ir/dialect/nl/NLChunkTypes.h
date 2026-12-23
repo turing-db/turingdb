@@ -14,6 +14,12 @@ Type getEdgeIDChunkType(MLIRContext* context);
 // cells, which a read of a nested container hands back and whose row says what it holds
 bool holdsAMapPerRow(Type chunkType);
 
+// What a chunk holds, nullable or not, among the kinds the condition of an nl.dependent_probe
+// reads: signed 64-bit integers, booleans, or tagged cells
+bool holdsIntegers(Type chunkType);
+bool holdsBooleans(Type chunkType);
+bool holdsCells(Type chunkType);
+
 // Out- and in-edge fetches expose the same row of chunks - source node IDs,
 // edge IDs, edge type IDs and target node IDs - followed by one filtered chunk
 // per carried column, so a loop body written for one direction works unchanged
