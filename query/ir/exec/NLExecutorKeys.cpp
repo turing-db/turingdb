@@ -35,7 +35,7 @@ namespace {
 // key on its own bytes, a pointer into its buffer, so it keys through its own serializer.
 template <typename Primitive>
     requires (!NLViewElement<Primitive>)
-void distinctAppendValueBytes(NLSerializedKey& key, const Primitive& value) {
+[[gnu::always_inline]] inline void distinctAppendValueBytes(NLSerializedKey& key, const Primitive& value) {
     key.append(reinterpret_cast<const char*>(&value), sizeof(Primitive));
 }
 
@@ -541,7 +541,7 @@ private:
 // buffer of the same element type. nl.group_aggregate_update passes the rows that
 // created a new group this step, so the buffer grows one key value per group in
 // creation order.
-template <typename ElementType>
+template <typename ElementType, bool OWNS>
 void groupGatherAppendColumn(const Column* input,
                              const std::vector<size_t>& rows,
                              std::span<const size_t> heldGroups,
@@ -561,15 +561,17 @@ void groupGatherAppendColumn(const Column* input,
         const size_t heldGroup = heldGroups.empty() ? NLGroupAssignment::NO_GROUP : heldGroups[index];
         ElementType& appended = bufferRaw[base + index];
 
-        if (heldGroup != NLGroupAssignment::NO_GROUP && heldCopies.takesCopy(bufferRaw[heldGroup], heldGroup, value)) {
+        if (OWNS && heldGroup != NLGroupAssignment::NO_GROUP && heldCopies.takesCopy(bufferRaw[heldGroup], heldGroup, value)) {
             appended = bufferRaw[heldGroup];
-        } else {
+        } else if (OWNS) {
             appended = values.ownElement(value);
+        } else {
+            appended = value;
         }
     }
 }
 
-template <typename Element>
+template <typename Element, bool OWNS>
 void groupGatherAppendOptColumn(const Column* input,
                                 const std::vector<size_t>& rows,
                                 std::span<const size_t> heldGroups,
@@ -592,15 +594,18 @@ void groupGatherAppendOptColumn(const Column* input,
         const size_t appended = base + index;
         const bool inputValid = typedInput->isValid(row);
 
-        const bool takesHeldCopy = heldGroup != NLGroupAssignment::NO_GROUP
+        const bool takesHeldCopy = OWNS
+                                && heldGroup != NLGroupAssignment::NO_GROUP
                                 && inputValid
                                 && typedBuffer->isValid(heldGroup)
                                 && heldCopies.takesCopy(bufferValues[heldGroup], heldGroup, inputValues[row]);
 
         if (takesHeldCopy) {
             bufferValues[appended] = bufferValues[heldGroup];
-        } else if (inputValid) {
+        } else if (inputValid && OWNS) {
             bufferValues[appended] = values.ownElement(inputValues[row]);
+        } else if (inputValid) {
+            bufferValues[appended] = inputValues[row];
         } else {
             typedBuffer->setNull(appended);
         }
@@ -713,21 +718,23 @@ NLKeyAppendFunction NLExecutor::selectCellKeyAppendFunction() {
     return &distinctKeyAppendCellColumn;
 }
 
-NLGroupKeyGatherFunction NLExecutor::selectCellGroupKeyGatherFunction() {
-    return &groupGatherAppendColumn<CellView>;
+NLGroupKeyGatherFunction NLExecutor::selectCellGroupKeyGatherFunction(bool owns) {
+    return owns ? &groupGatherAppendColumn<CellView, true> : &groupGatherAppendColumn<CellView, false>;
 }
 
 NLKeyAppendFunction NLExecutor::selectOptListKeyAppendFunction() {
     return &distinctKeyAppendOptListColumn;
 }
 
-NLGroupKeyGatherFunction NLExecutor::selectOptListGroupKeyGatherFunction() {
-    return &groupGatherAppendOptColumn<ListView>;
+NLGroupKeyGatherFunction NLExecutor::selectOptListGroupKeyGatherFunction(bool owns) {
+    return owns ? &groupGatherAppendOptColumn<ListView, true> : &groupGatherAppendOptColumn<ListView, false>;
 }
 
-NLGroupKeyGatherFunction NLExecutor::selectOptGroupKeyGather(NLChunkKind kind) {
+NLGroupKeyGatherFunction NLExecutor::selectOptGroupKeyGather(NLChunkKind kind, bool owns) {
     NLGroupKeyGatherFunction gather = nullptr;
-    dispatchOptChunkKind(kind, [&]<typename Element>() { gather = &groupGatherAppendOptColumn<Element>; });
+    dispatchOptChunkKind(kind, [&]<typename Element>() {
+        gather = owns ? &groupGatherAppendOptColumn<Element, true> : &groupGatherAppendOptColumn<Element, false>;
+    });
 
     return gather;
 }
@@ -1054,9 +1061,11 @@ NLKeyPacking NLExecutor::selectOptKeyPacking(NLChunkKind kind) {
     return NLKeyPacking {};
 }
 
-NLGroupKeyGatherFunction NLExecutor::selectGroupKeyGather(NLChunkKind kind) {
+NLGroupKeyGatherFunction NLExecutor::selectGroupKeyGather(NLChunkKind kind, bool owns) {
     NLGroupKeyGatherFunction selected = nullptr;
-    dispatchChunkKind(kind, [&]<typename ElementType>() { selected = &groupGatherAppendColumn<ElementType>; });
+    dispatchChunkKind(kind, [&]<typename ElementType>() {
+        selected = owns ? &groupGatherAppendColumn<ElementType, true> : &groupGatherAppendColumn<ElementType, false>;
+    });
 
     return selected;
 }

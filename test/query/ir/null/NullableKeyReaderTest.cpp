@@ -288,7 +288,7 @@ TEST_F(NullableKeyReaderTest, serializesATagThenThePresentValue) {
 // The gathered rows land on the buffer's tail in the order asked, a row asked twice landing
 // twice, over a buffer that already holds rows
 TEST_F(NullableKeyReaderTest, gathersGroupKeysOntoAReusedBuffer) {
-    const NLGroupKeyGatherFunction gather = NLExecutor::selectOptGroupKeyGather(NLChunkKind::Int64);
+    const NLGroupKeyGatherFunction gather = NLExecutor::selectOptGroupKeyGather(NLChunkKind::Int64, true);
 
     for (const size_t size : SIZES) {
         std::vector<size_t> rows;

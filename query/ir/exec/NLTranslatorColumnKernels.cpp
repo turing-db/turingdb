@@ -119,21 +119,21 @@ NLDistinctIDCollectFunction NLTranslator::selectDistinctIDCollectForChunkType(ml
     return NLExecutor::selectDistinctIDCollect(chunkKindFromElementType(elementType));
 }
 
-NLGroupKeyGatherFunction NLTranslator::selectGroupKeyGatherForChunkType(mlir::Type chunkType) {
+NLGroupKeyGatherFunction NLTranslator::selectGroupKeyGatherForChunkType(mlir::Type chunkType, bool owns) {
     const auto chunk = mlir::cast<nl::ChunkType>(chunkType);
     const mlir::Type elementType = chunk.getElementType();
 
     if (isNullableList(elementType)) {
-        return NLExecutor::selectOptListGroupKeyGatherFunction();
+        return NLExecutor::selectOptListGroupKeyGatherFunction(owns);
     }
 
     if (const auto nullableType = mlir::dyn_cast<storage::NullableType>(elementType)) {
-        return NLExecutor::selectOptGroupKeyGather(chunkKindFromNullableValue(nullableType.getValueType()));
+        return NLExecutor::selectOptGroupKeyGather(chunkKindFromNullableValue(nullableType.getValueType()), owns);
     } else if (mlir::isa<storage::AnyType>(elementType)) {
-        return NLExecutor::selectCellGroupKeyGatherFunction();
+        return NLExecutor::selectCellGroupKeyGatherFunction(owns);
     }
 
-    return NLExecutor::selectGroupKeyGather(chunkKindFromElementType(elementType));
+    return NLExecutor::selectGroupKeyGather(chunkKindFromElementType(elementType), owns);
 }
 
 NLCopyFunction NLTranslator::selectCopyForChunkType(mlir::Type chunkType) {
