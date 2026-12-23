@@ -297,13 +297,20 @@ void DBLowering::foldBroadcastsIntoOutputs(mlir::func::FuncOp nlFunction) {
 
 void DBLowering::lowerFilter(mlir::db::FilterOp filter) {
     llvm::SmallVector<mlir::Value, 4> columnChunks;
-    llvm::SmallVector<mlir::Type, 4> resultTypes;
     for (const mlir::Value column : filter.getColumnsToFilter()) {
-        const mlir::Value columnChunk = mapValue(column);
-        const mlir::Type chunkType = columnChunk.getType();
+        columnChunks.push_back(mapValue(column));
+    }
 
-        columnChunks.push_back(columnChunk);
-        resultTypes.push_back(chunkType);
+    const mlir::ResultRange keptChunks = cutRows(mapValue(filter.getMask()), columnChunks);
+    for (const auto [filteredColumn, keptChunk] : llvm::zip_equal(filter.getFilteredColumns(), keptChunks)) {
+        _valueMap[filteredColumn] = keptChunk;
+    }
+}
+
+mlir::ResultRange DBLowering::cutRows(mlir::Value mask, llvm::ArrayRef<mlir::Value> columnChunks) {
+    llvm::SmallVector<mlir::Type, 4> resultTypes;
+    for (const mlir::Value columnChunk : columnChunks) {
+        resultTypes.push_back(columnChunk.getType());
     }
 
     // A predicate over constants alone holds one value standing for every row, and the cut
@@ -312,7 +319,7 @@ void DBLowering::lowerFilter(mlir::db::FilterOp filter) {
     // it is what the cut carries, and the single row a projection of constants is when
     // nothing drives it.
     const mlir::Value maskDriver = cardinalityDriver(columnChunks);
-    const mlir::Value maskChunk = rowAlignedChunk(mapValue(filter.getMask()), maskDriver);
+    const mlir::Value maskChunk = rowAlignedChunk(mask, maskDriver);
 
     // Inserted into the deepest block, where all operands are defined
     mlir::Value insertionReference = maskChunk;
@@ -325,17 +332,10 @@ void DBLowering::lowerFilter(mlir::db::FilterOp filter) {
 
     setInsertionInto(ownerBlock(insertionReference));
 
-    const mlir::Location uloc = _builder.getUnknownLoc();
-    nl::Filter nlFilter = _builder.create<nl::Filter>(uloc, resultTypes, maskChunk, columnChunks);
-
-    const mlir::ResultRange filteredColumns = filter.getFilteredColumns();
-    for (size_t columnIndex = 0; columnIndex < filteredColumns.size(); columnIndex++) {
-        const mlir::Value filteredCol = filteredColumns[columnIndex];
-        const mlir::Value outputChunk = nlFilter.getResult(columnIndex);
-        _valueMap[filteredCol] = outputChunk;
-    }
-
+    nl::Filter nlFilter = _builder.create<nl::Filter>(_builder.getUnknownLoc(), resultTypes, maskChunk, columnChunks);
     followCardinalityThrough(columnChunks, nlFilter.getResults());
+
+    return nlFilter.getResults();
 }
 
 nl::Output DBLowering::lowerOutput(mlir::db::Output output) {

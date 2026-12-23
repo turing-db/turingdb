@@ -674,7 +674,26 @@ private:
                                           llvm::ArrayRef<mlir::Value> keyChunks,
                                           mlir::Block* callBlock);
 
-    // The results of @param join its tail takes as arguments: those an op reads
+    // The columns of a row @param join pairs with its factor's rows: its carry set, then the
+    // condition columns that are neither a key nor carried
+    void collectPairedColumns(mlir::db::DependentJoin join, llvm::SmallVectorImpl<mlir::Value>& columns);
+
+    // Maps the arguments of the condition of @param join to the chunks the path being lowered
+    // holds its pairs in: the factor's columns, and of @param keyChunks and @param
+    // pairedChunks those its condition columns name
+    void bindConditionArguments(mlir::db::DependentJoin join,
+                                llvm::ArrayRef<mlir::Value> keyChunks,
+                                llvm::ArrayRef<mlir::Value> pairedChunks);
+
+    // Lowers the condition of @param join over the pairs its results and its condition's
+    // arguments are mapped to, and cuts the results an op reads to the pairs it holds for
+    void lowerJoinCondition(mlir::db::DependentJoin join);
+
+    // The results of @param join an op reads, or its first where none is read
+    void collectReadResults(mlir::db::DependentJoin join, llvm::SmallVectorImpl<mlir::Value>& columns);
+
+    // The columns the tail of @param join takes as arguments: the results an op reads, then
+    // the arguments its condition reads
     void collectTailColumns(mlir::db::DependentJoin join, llvm::SmallVectorImpl<mlir::Value>& columns);
 
     // Calls @param tail with the chunks the path being lowered holds the join's results in
@@ -1109,6 +1128,10 @@ private:
 
     // Applies a mask to a carry set
     void lowerFilter(mlir::db::FilterOp filter);
+
+    // The rows of @param columnChunks @param mask holds for, the mask laid out over their rows
+    // where it holds one value for all of them
+    mlir::ResultRange cutRows(mlir::Value mask, llvm::ArrayRef<mlir::Value> columnChunks);
 
     void lowerFetchNodes(mlir::db::FetchNodes fetch);
     void lowerFetchEdges(mlir::db::FetchEdges fetch);

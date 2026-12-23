@@ -188,7 +188,7 @@ def DependentFactor : TuringOp<"dependent_factor", [Pure]> {
 /**
 * DependentJoin
 */
-def DependentJoin : TuringOp<"dependent_join", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getRowSource", "getCarrySetMutable"]>, RowOrderOpInterface, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
+def DependentJoin : TuringOp<"dependent_join", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getRowSource", "getCarrySetMutable", "getRegionCarrySet", "getRegionCarrySetMutable"]>, RowOrderOpInterface, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
   let summary = "Join each row in flight to the rows a db.dependent_factor makes for its key";
 
   let description = [{
@@ -206,16 +206,36 @@ def DependentJoin : TuringOp<"dependent_join", [Pure, AttrSizedOperandSegments, 
     The rows of a key are those the body makes when it runs over that key alone. A join
     runs the body once for each key no join of the factor brought before, and keeps its
     rows for the rest of the run.
+
+    A join may hold a condition, which keeps the pairs it answers true for:
+
+      %station, %first, %depart = db.dependent_join(%board, %prevCalling, {}) where({%after}) {
+      ^bb0(%firstIn: !db.column<!storage.node_id>, %departIn: !db.column<!storage.nullable<i64>>, %afterIn: !db.column<!storage.any>):
+        %late = db.gte %departIn, %afterIn : ...
+        db.yield %late : !db.column<!storage.bool>
+      } : ...
+
+    The condition takes the columns the factor adds, then `condition_columns`, the columns
+    of a row it reads: for each row of a key in the factor it sees that row beside the
+    input row. It computes its answer from those alone, with constants and parameters,
+    and raises on no row. A pair it answers false or null for does not come out.
   }];
 
   let arguments = (ins DependentFactorType:$factor,
                        Variadic<Column>:$keys,
-                       Variadic<Column>:$columns_to_carry);
+                       Variadic<Column>:$columns_to_carry,
+                       Variadic<Column>:$condition_columns);
 
   let results = (outs Variadic<Column>:$results);
 
+  // No block, or one taking the factor's columns and the condition columns and ending in a
+  // db.yield of the answer
+  let regions = (region MaxSizedRegion<1>:$condition);
+
   let assemblyFormat = [{
-    `(` $factor `,` custom<KeysAndCarrySet>($keys, $columns_to_carry) `)` attr-dict `:` functional-type(operands, results)
+    `(` $factor `,` custom<KeysAndCarrySet>($keys, $columns_to_carry) `)`
+    (`where` `(` `{` $condition_columns `}` `)` $condition^)?
+    attr-dict `:` functional-type(operands, results)
   }];
 
   let hasVerifier = 1;
@@ -228,13 +248,18 @@ def DependentJoin : TuringOp<"dependent_join", [Pure, AttrSizedOperandSegments, 
     ::mlir::ResultRange getKeyResults();
     ::mlir::ResultRange getFactorResults();
     ::mlir::ResultRange getCarriedResults();
+
+    // The db.yield ending the condition, null for a join with none
+    Yield getConditionYield();
+
+    ::mlir::LogicalResult verifyCondition();
   }];
 }
 
 /**
 * Yield
 */
-def Yield : TuringOp<"yield", [Pure, Terminator, ParentOneOf<["CrossProduct", "HashJoin", "Union", "Conditional", "ExplorePaths", "LazyConstant", "DependentFactor"]>]> {
+def Yield : TuringOp<"yield", [Pure, Terminator, ParentOneOf<["CrossProduct", "HashJoin", "Union", "Conditional", "ExplorePaths", "LazyConstant", "DependentFactor", "DependentJoin"]>]> {
   let summary = "Name the columns a region contributes to the result of the op holding it";
 
   let description = [{

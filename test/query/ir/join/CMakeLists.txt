@@ -90,6 +90,13 @@ add_ir_tests(test_query_ir_pair_loop_steps PairLoopStepsTest.cpp)
 # The dependent factor and join cases parse hand-written db IR, with no graph.
 add_ir_tests(test_query_ir_dependent_join_op DependentJoinOpTest.cpp)
 
+# A dependent join's condition parses hand-written db IR, with no graph.
+add_ir_tests(test_query_ir_dependent_join_condition_op DependentJoinConditionOpTest.cpp)
+
+# A join with a condition runs against the chain and the filter it stands for, on a graph of
+# stations, departures and passengers whose windows hold nulls.
+add_ir_tests(test_query_ir_dependent_join_condition DependentJoinConditionTest.cpp)
+
 # The nl ops of a dependent join parse hand-written nl IR, with no graph.
 add_ir_tests(test_query_ir_dependent_join_nl_ops DependentJoinNLOpsTest.cpp)
 
