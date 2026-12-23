@@ -356,16 +356,16 @@ private:
 
         for (const OpResult result : op->getResults()) {
             const Value source = carries ? carrier.getRowSource(result) : Value();
-            const auto rowColumn = source ? _match._rowColumns.find(source) : _match._rowColumns.end();
-            const auto outsideRoot = source ? _match._outsideRoots.find(source) : _match._outsideRoots.end();
+            const Value rowColumn = source ? _match._rowColumns.lookup(source) : Value();
+            const Value outsideRoot = source ? _match._outsideRoots.lookup(source) : Value();
             const bool isStartOperand = op == _match._start && source && isCarriedOrSource(op, source);
 
             if (isStartOperand) {
                 _match._rowColumns[result] = source;
-            } else if (rowColumn != _match._rowColumns.end()) {
-                _match._rowColumns[result] = rowColumn->second;
-            } else if (outsideRoot != _match._outsideRoots.end()) {
-                _match._outsideRoots[result] = outsideRoot->second;
+            } else if (rowColumn) {
+                _match._rowColumns[result] = rowColumn;
+            } else if (outsideRoot) {
+                _match._outsideRoots[result] = outsideRoot;
             } else {
                 _match._insideValues.insert(result);
             }
