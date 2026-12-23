@@ -160,6 +160,27 @@ void NLExecutor::runIf(NLExecutionContext* context, NLFunctionData* data) {
     runBody(context, taken);
 }
 
+void NLExecutor::runCall(NLExecutionContext* context, NLFunctionData* data) {
+    const NLCallData* call = static_cast<const NLCallData*>(data);
+    const std::vector<NLCallData::Binding>& bindings = call->getBindings();
+
+    for (const NLCallData::Binding& binding : bindings) {
+        if (binding._swap) {
+            binding._swap(binding._argument, binding._chunk);
+        } else {
+            binding._argument->assign(binding._chunk);
+        }
+    }
+
+    runBody(context, call->getStmts());
+
+    for (const NLCallData::Binding& binding : bindings) {
+        if (binding._swap) {
+            binding._swap(binding._argument, binding._chunk);
+        }
+    }
+}
+
 void NLExecutor::runLimitInit(NLExecutionContext* context, NLFunctionData* data) {
     const NLLimitInitData* init = static_cast<NLLimitInitData*>(data);
     const Column* boundCount = init->getBoundCount();
