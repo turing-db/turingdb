@@ -12,6 +12,7 @@
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Types.h"
 
+#include "NLChunkTypes.h"
 #include "NLOps.h"
 #include "DBLoweringChunkTypes.h"
 #include "DBLoweringRowFlow.h"
@@ -315,7 +316,7 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
 
     llvm::SmallVector<mlir::Value, 8> outerChunks;
     for (const mlir::Value column : readColumns) {
-        outerChunks.push_back(mapValue(column));
+        outerChunks.push_back(movedValue(column));
     }
 
     llvm::SmallVector<mlir::Value, 8> reaching(outerChunks.begin(), outerChunks.end());
@@ -323,7 +324,7 @@ void DBLowering::lowerConditional(mlir::db::Conditional conditional) {
     const mlir::Value cardinalityColumn = conditional.getCardinalityColumn();
     mlir::Value reachingCardinality;
     if (cardinalityColumn) {
-        reachingCardinality = mapValue(cardinalityColumn);
+        reachingCardinality = movedValue(cardinalityColumn);
     } else if (!reaching.empty()) {
         reachingCardinality = reaching.front();
     }
@@ -506,7 +507,7 @@ void DBLowering::lowerCollectedBranch(mlir::Region& branch,
         } else if (state) {
             llvm::SmallVector<mlir::Value, 4> chunks;
             for (const mlir::Value column : branchYield.getColumns()) {
-                chunks.push_back(mapValue(column));
+                chunks.push_back(movedValue(column));
             }
 
             rowAlignBufferedChunks(chunks);
@@ -661,13 +662,20 @@ mlir::Type DBLowering::unionResultType(llvm::ArrayRef<mlir::MutableOperandRange>
                                        mlir::ArrayAttr columnNames) {
     const unsigned operandIndex = static_cast<unsigned>(columnIndex);
 
+    if (const mlir::Type handleType = listHandleResultType(branchColumns, operandIndex)) {
+        return handleType;
+    }
+
+    mlir::MLIRContext* const context = _builder.getContext();
+
     mlir::Type sharedType;
     mlir::Type element;
     bool branchesAgree = true;
     bool holdsANull = false;
 
     for (const mlir::MutableOperandRange& columns : branchColumns) {
-        const mlir::Type branchType = columns[operandIndex].get().getType();
+        const auto chunkType = mlir::cast<nl::ChunkType>(columns[operandIndex].get().getType());
+        const mlir::Type branchType = nl::ChunkType::get(context, nl::laidOutHandleElement(chunkType.getElementType()));
         if (isUntypedNullChunk(branchType)) {
             holdsANull = true;
             continue;
@@ -702,10 +710,58 @@ mlir::Type DBLowering::unionResultType(llvm::ArrayRef<mlir::MutableOperandRange>
 
     const bool isContainer = mlir::isa<storage::ListType, storage::MapType, storage::RecordType>(element);
     if (isContainer && !holdsANull) {
-        return nl::ChunkType::get(_builder.getContext(), element);
+        return nl::ChunkType::get(context, element);
     }
 
     return caseResultChunkType(element);
+}
+
+mlir::Type DBLowering::listHandleResultType(llvm::ArrayRef<mlir::MutableOperandRange> branchColumns, unsigned operandIndex) {
+    storage::ListRefType handle;
+    bool holdsANull = false;
+
+    for (const mlir::MutableOperandRange& columns : branchColumns) {
+        const mlir::Value chunk = columns[operandIndex].get();
+        const mlir::Type chunkType = chunk.getType();
+
+        // A dedup keys its rows on the lists themselves
+        if (chunk.getDefiningOp<nl::DistinctFilter>()) {
+            return {};
+        } else if (isUntypedNullChunk(chunkType)) {
+            holdsANull = true;
+            continue;
+        }
+
+        holdsANull = holdsANull || isNullableChunk(chunkType);
+
+        const auto branchHandle = mlir::dyn_cast<storage::ListRefType>(nl::valueElementOf(chunkType));
+        if (branchHandle && handle && branchHandle != handle) {
+            return {};
+        } else if (branchHandle) {
+            handle = branchHandle;
+        }
+    }
+
+    if (!handle) {
+        return {};
+    }
+
+    const auto holdsTheList = [handle, operandIndex](const mlir::MutableOperandRange& columns) {
+        const mlir::Type chunkType = columns[operandIndex].get().getType();
+        if (isUntypedNullChunk(chunkType)) {
+            return true;
+        }
+
+        const mlir::Type value = nl::valueElementOf(chunkType);
+        return value == handle || value == handle.getListType();
+    };
+
+    if (!llvm::all_of(branchColumns, holdsTheList)) {
+        return {};
+    }
+
+    mlir::MLIRContext* const context = _builder.getContext();
+    return nl::ChunkType::get(context, holdsANull ? mlir::Type(storage::NullableType::get(context, handle)) : mlir::Type(handle));
 }
 
 // A branch that dedups keys its rows on the chunks it is handed, so its column is converted
@@ -742,15 +798,22 @@ void DBLowering::retypeBranchColumn(mlir::OpOperand& operand, mlir::Type chunkTy
 // @param chunk as a column of @param chunkType, one unionResultType answers: a column of
 // tagged cells, or the branch's own values in the shape that holds the null of another
 mlir::Value DBLowering::branchChunkAs(mlir::Value chunk, mlir::Type chunkType) {
-    if (chunk.getType() == chunkType) {
-        return chunk;
-    } else if (isUntypedNullChunk(chunk.getType())) {
-        return typedNullChunk(chunk, chunkType);
+    const bool namesHandles = nl::holdsListHandles(chunkType);
+    const bool laysOutHandles = nl::holdsListHandles(chunk.getType()) && !namesHandles;
+    const mlir::Value value = laysOutHandles ? listViewsChunk(chunk) : chunk;
+
+    if (value.getType() == chunkType) {
+        return value;
+    } else if (isUntypedNullChunk(value.getType())) {
+        return typedNullChunk(value, chunkType);
+    } else if (namesHandles) {
+        const mlir::Value handles = nl::holdsListHandles(value.getType()) ? value : listRefsChunk(value);
+        return handles.getType() == chunkType ? handles : paddedColumnChunk(handles);
     }
 
     const mlir::Type resultElement = mlir::cast<nl::ChunkType>(chunkType).getElementType();
     if (mlir::isa<storage::AnyType>(resultElement)) {
-        return toAnyChunk(chunk, chunkType);
+        return toAnyChunk(value, chunkType);
     }
 
     const auto nullableResult = mlir::dyn_cast<storage::NullableType>(resultElement);
@@ -758,7 +821,7 @@ mlir::Value DBLowering::branchChunkAs(mlir::Value chunk, mlir::Type chunkType) {
 
     // Two lists of different elements are the list they join to, and two integers the one
     // integer Cypher has
-    mlir::Value converted = chunk;
+    mlir::Value converted = value;
     const bool convertsElement = chunkValueElement(_builder, converted.getType()) != resultValue;
 
     if (convertsElement && mlir::isa<storage::ListType>(resultValue)) {

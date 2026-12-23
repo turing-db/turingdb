@@ -598,13 +598,14 @@ nl::CollectUpdate DBLowering::lowerCollectUpdate(mlir::db::Collect collect, mlir
     const llvm::ArrayRef<int64_t> distinctValues = collect.getDistinctValues().value_or(llvm::ArrayRef<int64_t> {});
 
     // A value the collect only gathers is taken as it is, so a record handle is gathered as
-    // the handle. A key, an aggregate input and a value deduplicated are read.
+    // the handle; a list handle is laid out. A key, an aggregate input and a value
+    // deduplicated are read.
     llvm::SmallVector<mlir::Value, 4> chunks;
     for (const auto [columnIndex, column] : llvm::enumerate(columns)) {
         const bool isAValue = columnIndex >= keyCount && columnIndex < keyCount + valueCount;
         const bool isOnlyGathered = isAValue && !llvm::is_contained(distinctValues, static_cast<int64_t>(columnIndex - keyCount));
 
-        chunks.push_back(isOnlyGathered ? carriedValue(column) : mapValue(column));
+        chunks.push_back(isOnlyGathered ? walkedValue(column) : mapValue(column));
     }
 
     // The grouping keys are laid out first, as lowerGroupAggregate lays its own: the group

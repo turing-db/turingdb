@@ -342,9 +342,12 @@ private:
 
     // Whether the function being lowered built a map of a record, and whether a collect of
     // it keeps records by handle: a function that did neither pays for neither the sweep of
-    // the unread maps nor the test for a handle
+    // the unread maps nor the test for a handle. The same for the layout of a list handle,
+    // and an op naming a list by one.
     bool _buildsRecordMaps {false};
     bool _keepsRecords {false};
+    bool _laysOutLists {false};
+    bool _namesListsByHandle {false};
     llvm::DenseMap<mlir::Operation*, mlir::Value> _streamBuffers;
 
     void lowerOperation(mlir::Operation& operation);
@@ -849,6 +852,11 @@ private:
     mlir::Type unionResultType(llvm::ArrayRef<mlir::MutableOperandRange> branchColumns,
                                size_t columnIndex,
                                mlir::ArrayAttr columnNames);
+
+    // The chunk of list handles a result column is where a branch names its lists by handle
+    // and every other one holds lists of that type or the null literal, so that no branch lays
+    // a list out; no type otherwise
+    mlir::Type listHandleResultType(llvm::ArrayRef<mlir::MutableOperandRange> branchColumns, unsigned operandIndex);
 
     void retypeBranchColumn(mlir::OpOperand& operand, mlir::Type chunkType);
     mlir::Value branchChunkAs(mlir::Value chunk, mlir::Type chunkType);
@@ -1371,6 +1379,10 @@ private:
     // same rows, and a scalar value read as nullable
     void containerCellChunks(mlir::ValueRange columns, llvm::SmallVectorImpl<mlir::Value>& chunks);
 
+    // The cells of a container laid out over the rows the others carry, each in the chunk the
+    // container reads one cell per row of
+    void alignContainerCells(llvm::MutableArrayRef<mlir::Value> chunks);
+
     // @param chunk as a list-item read takes it: a scalar value read as nullable, any other
     // chunk as it stands
     mlir::Value listItemChunk(mlir::Value chunk);
@@ -1396,16 +1408,36 @@ private:
     // db columns
     static mlir::Type listedElementType(mlir::MLIRContext* context, llvm::ArrayRef<mlir::Value> chunks);
 
-    // The nl chunk a db value lowered to, as an op reading its rows' values takes it: record
-    // handles, and lists of them, are built into the maps of their records first
+    // The nl chunk a db value lowered to, as an op reading its rows' values takes it: list
+    // handles are laid out, and record handles, and lists of them, are built into the maps
+    // of their records
     mlir::Value mapValue(mlir::Value dbValue);
 
     // The nl chunk a db value lowered to, as it is: what an op that carries the column, or
     // reads a record's fields by its handle, takes
     mlir::Value carriedValue(mlir::Value dbValue) const;
 
+    // The chunk an op walking a list's elements takes: list handles laid out, record handles
+    // as they are
+    mlir::Value walkedValue(mlir::Value dbValue);
+
+    // The chunk an op moving rows takes: list handles as they are, record handles built into
+    // the maps of their records as mapValue builds them
+    mlir::Value movedValue(mlir::Value dbValue);
+
     // The chunk of maps of the records @param handles names, built once, right after it
     mlir::Value recordMapsChunk(mlir::Value handles);
+
+    // The chunk of the lists @param handles names, laid out once, right after it
+    mlir::Value listViewsChunk(mlir::Value handles);
+
+    // The handles of the lists of @param lists, naming each list where it is, right after it
+    mlir::Value listRefsChunk(mlir::Value lists);
+
+    // Lowers a '+' or a '||' of two columns of lists to a join of their handles where one of
+    // them is named by handle, or where IRListSettings joins every list. False where it does
+    // not, and the op is lowered as a value op.
+    bool lowerListJoin(mlir::Operation& operation);
 
     // The one row @param chunk stands for where it holds one value for every row: the row its
     // nl.row_constant read, or the chunk laid out over a single row. The chunk itself where
@@ -1426,9 +1458,10 @@ private:
     // nl.keep_records placed at the end of @param block over the build's own chunks
     mlir::Value keptRecordsChunk(mlir::Value recordChunk, mlir::Value cardinality, mlir::Block* block);
 
-    // Erases the nl.make_map and nl.record_to_map ops nothing reads: a record every reader
-    // took the fields of, and the maps of handles a carrying op asked for and did not read
-    void eraseUnreadRecordMaps(mlir::func::FuncOp nlFunction);
+    // Erases the nl.make_map, nl.record_to_map and nl.lay_out_lists ops nothing reads: a
+    // record every reader took the fields of, and the maps or the lists of handles an op
+    // asked for and did not read
+    void eraseUnreadValueBuilds(mlir::func::FuncOp nlFunction);
 
     static mlir::Block* ownerBlock(mlir::Value chunkValue);
 

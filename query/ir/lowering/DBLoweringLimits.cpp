@@ -370,7 +370,7 @@ void DBLowering::lowerLimit(mlir::db::Limit limit) {
         const mlir::ResultRange results = limit.getResults();
         const mlir::OperandRange columns = limit.getColumns();
         for (size_t columnIndex = 0; columnIndex < results.size(); columnIndex++) {
-            _valueMap[results[columnIndex]] = mapValue(columns[columnIndex]);
+            _valueMap[results[columnIndex]] = movedValue(columns[columnIndex]);
         }
 
         return;
@@ -380,7 +380,7 @@ void DBLowering::lowerLimit(mlir::db::Limit limit) {
     // copies, and the consumer reads the cut copies.
     llvm::SmallVector<mlir::Value, 4> chunks;
     for (const mlir::Value column : limit.getColumns()) {
-        chunks.push_back(mapValue(column));
+        chunks.push_back(movedValue(column));
     }
 
     // Limit::verify rejects an empty db.limit, so reaching it here means
@@ -422,7 +422,7 @@ void DBLowering::lowerSkip(mlir::db::Skip skip) {
     // copies, and the consumer reads the cut copies.
     llvm::SmallVector<mlir::Value, 4> chunks;
     for (const mlir::Value column : skip.getColumns()) {
-        chunks.push_back(mapValue(column));
+        chunks.push_back(movedValue(column));
     }
 
     // Skip::verify rejects an empty db.skip, so reaching it here means unverified
