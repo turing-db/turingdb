@@ -278,6 +278,7 @@ void DBLowering::eraseOps(const llvm::SetVector<mlir::Operation*>& operations) {
     forgetValuesDefinedWithin(operations, _propertyTypes);
     forgetValuesDefinedWithin(operations, _edgeTypeSets);
     forgetValuesDefinedWithin(operations, _dependentBuffers);
+    forgetValuesDefinedWithin(operations, _dependentBodies);
 
     while (_lastHoisted && operations.contains(_lastHoisted)) {
         _lastHoisted = _lastHoisted->getPrevNode();
@@ -620,7 +621,7 @@ void DBLowering::lowerOperationByKind(mlir::Operation& operation) {
     } else if (mlir::isa<mlir::func::ReturnOp>(operation)) {
         // We already added a ReturnOp to the nl function
     } else if (mlir::isa<mlir::db::DependentFactor>(operation)) {
-        // Each join of the factor lowers its body where the join runs
+        // The first join of the factor lowers its body
     } else if (!lowerSystemCommand(operation)) {
         throw IRException("DBLowering cannot lower operation '"
                           + operation.getName().getStringRef().str() + "'");

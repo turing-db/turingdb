@@ -19,6 +19,8 @@
 #include "IRConstantColumn.h"
 #include "NLOps.h"
 
+#include "BioAssert.h"
+
 using namespace db;
 
 namespace nl = mlir::nl;
@@ -62,15 +64,15 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
 
     const llvm::ArrayRef<mlir::Value> keyChunks = llvm::ArrayRef<mlir::Value>(probeChunks).take_front(keyCount);
     nl::DependentEnter enter = _builder.create<nl::DependentEnter>(loc, state, keyChunks);
-    nl::If body = _builder.create<nl::If>(loc, enter.getKeeps(), false);
+    nl::If keeps = _builder.create<nl::If>(loc, enter.getKeeps(), false);
 
     llvm::SmallVector<mlir::Type, 8> resultTypes;
     for (const mlir::Value chunk : probeChunks) {
         resultTypes.push_back(chunk.getType());
     }
-    lowerDependentFactorBody(factor, enter.getNewKeys(), body.getThenBlock(), state, resultTypes);
+    callDependentFactorBody(factor, enter.getNewKeys(), keeps.getThenBlock(), state, resultTypes);
 
-    _builder.setInsertionPointAfter(body);
+    _builder.setInsertionPointAfter(keeps);
     nl::DependentKept kept = _builder.create<nl::DependentKept>(loc, state);
     nl::Subroutine tail = _builder.create<nl::Subroutine>(loc, llvm::ArrayRef<mlir::Type>());
     nl::If paths = _builder.create<nl::If>(loc, kept.getKept(), true);
@@ -292,6 +294,67 @@ void DBLowering::lowerDependentFactorBody(mlir::db::DependentFactor factor,
     _rootBlock = previousRoot;
     _innermostLoopBody = previousInnermostLoopBody;
     _innermostCardinality = previousInnermostCardinality;
+}
+
+void DBLowering::callDependentFactorBody(mlir::db::DependentFactor factor,
+                                         mlir::ValueRange newKeys,
+                                         mlir::Block* block,
+                                         mlir::Value state,
+                                         llvm::SmallVectorImpl<mlir::Type>& factorTypes) {
+    nl::Subroutine body = dependentBodyOf(factor, newKeys, block, state);
+
+    const mlir::OpBuilder::InsertionGuard guard(_builder);
+    mlir::Block* const previousRoot = _rootBlock;
+    mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
+    const mlir::Value previousInnermostCardinality = _innermostCardinality;
+    _rootBlock = block;
+    _innermostLoopBody = nullptr;
+    _innermostCardinality = newKeys.front();
+
+    llvm::SmallVector<mlir::Value, 4> keys;
+    for (const auto [newKey, argument] : llvm::zip_equal(newKeys, body.getBody()->getArguments())) {
+        keys.push_back(branchChunkAs(newKey, argument.getType()));
+    }
+
+    setInsertionInto(block);
+    _builder.create<nl::Call>(_builder.getUnknownLoc(), body.getHandle(), keys);
+
+    _rootBlock = previousRoot;
+    _innermostLoopBody = previousInnermostLoopBody;
+    _innermostCardinality = previousInnermostCardinality;
+
+    const auto addedTypes = _dependentFactorTypes.find(factor.getOperation());
+    bioassert(addedTypes != _dependentFactorTypes.end(), "A factor's body is lowered with the types of the columns it adds");
+    factorTypes.append(addedTypes->second.begin(), addedTypes->second.end());
+}
+
+nl::Subroutine DBLowering::dependentBodyOf(mlir::db::DependentFactor factor,
+                                           mlir::ValueRange newKeys,
+                                           mlir::Block* callBlock,
+                                           mlir::Value state) {
+    mlir::Operation* const factorOp = factor.getOperation();
+    if (const mlir::Value handle = _dependentBodies.lookup(factorOp)) {
+        return mlir::cast<nl::Subroutine>(handle.getDefiningOp());
+    }
+
+    const mlir::OpBuilder::InsertionGuard guard(_builder);
+
+    // Every join of the factor calls the body, wherever it is lowered, and the body reads values
+    // that hold for the run: it goes in the function's block, ahead of the op holding this call
+    mlir::Operation* const holder = _entryBlock->findAncestorOpInBlock(*callBlock->getParentOp());
+    bioassert(holder, "A dependent join is lowered inside the function's block");
+    _builder.setInsertionPoint(holder);
+
+    const llvm::SmallVector<mlir::Type, 4> keyTypes(newKeys.getTypes());
+    nl::Subroutine body = _builder.create<nl::Subroutine>(_builder.getUnknownLoc(), keyTypes);
+    _dependentBodies[factorOp] = body.getHandle();
+
+    mlir::Block* const bodyBlock = body.getBody();
+    llvm::SmallVector<mlir::Type, 8> addedTypes;
+    lowerDependentFactorBody(factor, mlir::ValueRange(bodyBlock->getArguments()), bodyBlock, state, addedTypes);
+    _dependentFactorTypes[factorOp] = addedTypes;
+
+    return body;
 }
 
 mlir::Value DBLowering::dependentBufferOf(mlir::db::DependentFactor factor) {
