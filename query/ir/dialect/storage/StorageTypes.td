@@ -240,6 +240,29 @@ def Record : StorageType<"Record", "record"> {
     let genVerifyDecl = 1;
 }
 
+def RecordRef : StorageType<"RecordRef", "record_ref"> {
+    let summary = "A row of the record table a query keeps records of one type in";
+    let description = [{
+        The element type of a chunk holding one handle per row, each naming a row of the
+        table the program keeps the records of this type in:
+
+          !storage.record_ref<!storage.record<arrival: i64, path: !storage.list<!storage.node_id>>>
+
+        A record that outlives its step - one a collect gathers - is written once into
+        that table, a column per field, and what moves from then on is its 8-byte handle.
+        A field is read through the handle, and a map is built from the row where the
+        record is read as a map.
+    }];
+
+    let parameters = (ins "::mlir::Type":$record);
+    let assemblyFormat = "`<` $record `>`";
+    let genVerifyDecl = 1;
+
+    let extraClassDeclaration = [{
+        RecordType getRecordType() const { return ::llvm::cast<RecordType>(getRecord()); }
+    }];
+}
+
 // One string array per entity of a MERGE pattern: the label set of each chain node,
 // or the property names of each node and each hop. Both db.merge and nl.merge carry
 // these lists, so the constraint lives beside the types the two dialects share.

@@ -192,6 +192,14 @@ void RecordType::print(mlir::AsmPrinter& printer) const {
     printer << ">";
 }
 
+mlir::LogicalResult RecordRefType::verify(llvm::function_ref<mlir::InFlightDiagnostic()> emitError, mlir::Type record) {
+    if (!llvm::isa_and_nonnull<RecordType>(record)) {
+        return emitError() << "a record handle names the record type of the table it points into";
+    }
+
+    return mlir::success();
+}
+
 #define GET_TYPEDEF_CLASSES
 #include "StorageTypes.cpp.inc"
 
