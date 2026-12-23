@@ -19,17 +19,6 @@ struct OwnerQuery {
     bool _elements {false};
 };
 
-// The body of the function holding @param value, which owns what lives for the whole run
-mlir::Block* functionBodyOf(mlir::Value value) {
-    mlir::Operation* const parent = value.getParentBlock()->getParentOp();
-    mlir::func::FuncOp function = mlir::dyn_cast<mlir::func::FuncOp>(parent);
-    if (!function) {
-        function = parent->getParentOfType<mlir::func::FuncOp>();
-    }
-
-    return function ? &function.getBody().front() : nullptr;
-}
-
 // The deeper of two owners, null where no chain of blocks holds both
 mlir::Block* meet(mlir::Block* first, mlir::Block* second) {
     if (IRViewOwners::encloses(first, second)) {
@@ -102,6 +91,27 @@ bool IRViewOwners::encloses(mlir::Block* owner, mlir::Block* block) {
     mlir::Operation* const parent = stepBlock->getParentOp();
 
     return parent && owner->findAncestorOpInBlock(*parent) != nullptr;
+}
+
+mlir::Block* IRViewOwners::functionBodyOf(mlir::Block* block) {
+    mlir::Operation* const parent = block->getParentOp();
+    mlir::func::FuncOp function = mlir::dyn_cast<mlir::func::FuncOp>(parent);
+    if (!function) {
+        function = parent->getParentOfType<mlir::func::FuncOp>();
+    }
+
+    return function ? &function.getBody().front() : nullptr;
+}
+
+void IRViewOwners::getStepInterval(mlir::Block* block, size_t& begin, size_t& end) {
+    mlir::Block* const stepBlock = stepBlockOf(block);
+    if (_intervals.empty()) {
+        numberBlocks(functionBodyOf(stepBlock));
+    }
+
+    const std::pair<size_t, size_t> interval = _intervals.lookup(stepBlock);
+    begin = interval.first;
+    end = interval.second;
 }
 
 mlir::Block* IRViewOwners::getOwner(mlir::Value column) {
@@ -189,6 +199,32 @@ mlir::Block* IRViewOwners::meetOfValues(const ViewSource& source, bool elements,
     return met;
 }
 
+void IRViewOwners::numberBlocks(mlir::Block* functionBody) {
+    size_t number = 0;
+    llvm::SmallVector<std::pair<mlir::Block*, bool>> pending {{functionBody, false}};
+
+    while (!pending.empty()) {
+        const auto [block, leaves] = pending.pop_back_val();
+
+        if (leaves) {
+            _intervals[block].second = number;
+            number++;
+        } else {
+            _intervals[block] = std::pair<size_t, size_t> {number, number};
+            number++;
+
+            pending.emplace_back(block, true);
+            for (mlir::Operation& op : *block) {
+                for (mlir::Region& region : op.getRegions()) {
+                    for (mlir::Block& nested : region) {
+                        pending.emplace_back(&nested, false);
+                    }
+                }
+            }
+        }
+    }
+}
+
 mlir::Block* IRViewOwners::ownerFromSource(mlir::Value value, const ViewSource& source, bool valuesElements) {
     mlir::Block* const itself = stepBlockOf(value.getParentBlock());
 
@@ -197,14 +233,14 @@ mlir::Block* IRViewOwners::ownerFromSource(mlir::Value value, const ViewSource& 
             return itself;
         break;
         case ViewSource::Kind::Program:
-            return functionBodyOf(value);
+            return functionBodyOf(value.getParentBlock());
         break;
         case ViewSource::Kind::GraphRead:
-            return _translatedWithWriteBuffer ? itself : functionBodyOf(value);
+            return _translatedWithWriteBuffer ? itself : functionBodyOf(value.getParentBlock());
         break;
         case ViewSource::Kind::Operands:
         case ViewSource::Kind::ListsOf:
-            return meetOfValues(source, valuesElements, functionBodyOf(value));
+            return meetOfValues(source, valuesElements, functionBodyOf(value.getParentBlock()));
         break;
         case ViewSource::Kind::Buffer: {
             mlir::Block* const bufferBlock = stepBlockOf(source.getBuffer()->getBlock());

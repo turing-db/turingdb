@@ -65,7 +65,19 @@ CellView NLValueStore::own(CellView element) {
 }
 
 ListRef NLValueStore::own(ListRef handle) {
-    return ListRef(ListTable::ownHandle(handle.getValue()));
+    if (_runTable) {
+        const size_t slotsBefore = _runTable->getSlotCount();
+        const uint64_t owned = _runTable->own(handle.getValue(), false);
+        _valueCount += _runTable->getSlotCount() - slotsBefore;
+
+        return ListRef(owned);
+    }
+
+    const size_t slotsBefore = _handles.getSlotCount();
+    const uint64_t owned = _handles.own(handle.getValue(), false);
+    _valueCount += _handles.getSlotCount() - slotsBefore;
+
+    return ListRef(owned);
 }
 
 ListView NLValueStore::decode(const EncodedList& list) {
@@ -133,6 +145,7 @@ void NLValueStore::ownColumnRows(Column* column, size_t firstRow) {
 
 void NLValueStore::clear() {
     _valueCount = 0;
+    _handles.clear();
 
     if (_strings) {
         _strings->clear();

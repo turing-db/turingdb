@@ -15,6 +15,7 @@
 #include "columns/InternalKind.h"
 #include "list/EncodedList.h"
 #include "list/ListContainer.h"
+#include "list/ListTable.h"
 #include "CellOrder.h"
 #include "CellView.h"
 #include "ID.h"
@@ -133,8 +134,14 @@ public:
     PathView own(PathView path);
     CellView own(CellView element);
 
-    // The handle of the list table's slot standing for a list handle
+    // The handle standing for a list handle in the run table, or in this store's slots
     ListRef own(ListRef handle);
+
+    // A store whose buffer lives for the run owns the list handles it keeps in the run table.
+    // Any other one owns them in slots emptied with it, which live as long as the step block of
+    // its buffer once the translator sets their interval.
+    void setRunTable(ListTable* table) { _runTable = table; }
+    ListSlotLifetime& getHandleLifetime() { return _handles.getLifetime(); }
 
     // A list or map a change holds encoded, decoded into this store
     ListView decode(const EncodedList& list);
@@ -252,6 +259,8 @@ private:
     std::unique_ptr<ListContainer::EmbeddingBuffer> _embeddings;
     std::unique_ptr<ListContainer::PathBuffer> _paths;
     std::unique_ptr<ListContainer> _lists;
+    ListTable* _runTable {nullptr};
+    ListSlotStorage _handles;
 
     StringBuffer& getStrings();
     ListContainer::EmbeddingBuffer& getEmbeddings();

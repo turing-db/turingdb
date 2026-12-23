@@ -112,16 +112,17 @@ the plain one is named by `nl.list_refs`.
 
 **Lifetime.** A step slot lives in the op's `ListSlotStorage` until the op runs again. A buffer
 that keeps rows past the step (a sort, a row buffer, a dependent buffer, a record table) owns each
-handle it stores in the program's list table, as it owns a view in its `NLValueStore`. `own`
-copies a slot into its destination, a join's parts first, and a flat one's cells and bytes as
-`ListContainer::copy` copies them. It keeps a slot whose storage lives as long as the destination.
-A storage lives for the interval of the step block it is emptied with, in a numbering where a
-block's interval holds the intervals of the blocks inside it; a storage whose interval is not set
-outlives no other, and the table outlives every storage. A copy leaves a forward on the slot it
-copied, valid until its destination is emptied, so a slot owned twice in one step is copied once.
-The table is emptied when a run starts, so what a buffer emptied every step owned stays until the
-run ends. Under ASan an emptied storage frees its slots, so a handle read past its step is
-reported.
+handle it stores, as it owns a view, in its `NLValueStore`. A store whose buffer sits in the
+function body owns handles in the program's list table, emptied when a run starts. Any other
+store owns them in slots of its own, emptied with it, so a buffer emptied at every step of a loop
+leaves nothing in the table. `own` copies a slot into its destination, a join's parts first, and a
+flat one's cells and bytes as `ListContainer::copy` copies them. It keeps a slot whose storage
+lives as long as the destination. A storage lives for the interval of the step block it is
+emptied with, in a numbering where a block's interval holds the intervals of the blocks inside
+it; a storage whose interval is not set outlives no other, and the table outlives every storage.
+A copy leaves a forward on the slot it copied, valid until its destination is emptied, so a slot
+owned twice in one step is copied once. Under ASan an emptied storage frees its slots, so a handle
+read past its step is reported.
 
 **Where handles are read.** An op that moves rows takes a handle as it is: a filter, a hop, a
 sort's payload, a LIMIT, a WHEN, the columns of a dependent join, a map a record is kept from.

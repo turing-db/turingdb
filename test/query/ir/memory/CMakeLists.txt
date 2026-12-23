@@ -44,3 +44,6 @@ target_sources(test_query_ir_topk_sort_memory PRIVATE HeapSamplingSink.cpp)
 
 add_call_v3_test(test_query_ir_collect_subquery_memory CollectSubqueryMemoryTest.cpp)
 target_sources(test_query_ir_collect_subquery_memory PRIVATE HeapSamplingSink.cpp)
+
+# A row buffer of a loop keeps the list handles of a step out of the run table.
+add_turing_test(test_query_ir_list_table_bound ListTableBoundTest.cpp)

@@ -22,10 +22,6 @@ namespace {
 // cells once and a join's slot alone.
 class ListTableHandlesTest : public testing::Test {
 protected:
-    void SetUp() override {
-        _slots.setRunTable(&_table);
-    }
-
     ListView list(std::vector<ListBuffer<>::ListItemVariant> elements) {
         return _buffer.insert(elements);
     }
@@ -124,7 +120,7 @@ TEST_F(ListTableHandlesTest, ownsAStepHandleOncePerStep) {
     const uint64_t handle = _slots.flat(nodes({1, 2, 3}));
 
     const uint64_t first = _table.own(handle, false);
-    const uint64_t second = ListTable::ownHandle(handle);
+    const uint64_t second = _table.own(handle, false);
 
     EXPECT_EQ(first, second);
     EXPECT_EQ(_table.getSlotCount(), 1u);
@@ -135,7 +131,6 @@ TEST_F(ListTableHandlesTest, ownsAHandleOfTheTableAsItIs) {
     const uint64_t owned = _table.own(_slots.flat(nodes({1, 2, 3})), false);
 
     EXPECT_EQ(_table.own(owned, false), owned);
-    EXPECT_EQ(ListTable::ownHandle(owned), owned);
     EXPECT_EQ(_table.getSlotCount(), 1u);
 }
 

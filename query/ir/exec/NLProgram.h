@@ -313,12 +313,11 @@ public:
     // Allocate the buffers one op builds a run's values in, owned by the program
     NLStepBuffers* allocStepBuffers() {
         _stepBuffers.push_back(std::make_unique<NLStepBuffers>());
-        _stepBuffers.back()->setListTable(&_listTable);
         return _stepBuffers.back().get();
     }
 
-    // The table a buffer keeping a list handle past its step owns it in, emptied when a run
-    // starts
+    // The table a store living for the run owns the list handles it keeps in, emptied when a
+    // run starts
     ListTable* getListTable() { return &_listTable; }
 
     // Allocate the table the records of one type are kept in for a whole run, owned by the
