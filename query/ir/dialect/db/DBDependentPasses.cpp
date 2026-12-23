@@ -812,14 +812,12 @@ bool expandsRows(Operation* op) {
 class FactorCosts {
 public:
     explicit FactorCosts(const DBPassContext* context)
-        : _costModel(context ? context->_settings._costModel : CostModelSettings())
+        : _context(context),
+        _costModel(context ? context->_settings._costModel : CostModelSettings())
     {
-        if (context && context->_estimation) {
-            _estimator = std::make_unique<RowEstimator>(*context->_estimation, _costModel);
-        }
     }
 
-    double getSavings(const FactorMatch& match) const {
+    double getSavings(const FactorMatch& match) {
         WalkKnowledge knowledge;
         double rows = 1;
         double work = 0;
@@ -855,20 +853,33 @@ public:
     }
 
 private:
+    const DBPassContext* _context {nullptr};
     const CostModelSettings _costModel;
     std::unique_ptr<RowEstimator> _estimator;
 
-    double getMultiplier(Operation* op, WalkKnowledge& knowledge) const {
-        const std::optional<double> multiplier = _estimator ? estimateRowMultiplier(op, *_estimator, knowledge) : std::nullopt;
+    // An estimator sums the graph's counts when it is built, which costs more than matching
+    // a chain: it is built for the first chain that matches
+    const RowEstimator* getEstimator() {
+        if (!_estimator && _context && _context->_estimation) {
+            _estimator = std::make_unique<RowEstimator>(*_context->_estimation, _costModel);
+        }
+
+        return _estimator.get();
+    }
+
+    double getMultiplier(Operation* op, WalkKnowledge& knowledge) {
+        const RowEstimator* const estimator = getEstimator();
+        const std::optional<double> multiplier = estimator ? estimateRowMultiplier(op, *estimator, knowledge) : std::nullopt;
         return multiplier ? *multiplier : _costModel._uncountableRows;
     }
 
-    double getSelectivity(FilterOp filter, WalkKnowledge& knowledge) const {
-        if (!_estimator) {
+    double getSelectivity(FilterOp filter, WalkKnowledge& knowledge) {
+        const RowEstimator* const estimator = getEstimator();
+        if (!estimator) {
             return _costModel._rangeSelectivity;
         }
 
-        return _estimator->getSelectivity(filter.getMask(), [](Value column) { return column; }, knowledge);
+        return estimator->getSelectivity(filter.getMask(), [](Value column) { return column; }, knowledge);
     }
 
     // The work of one run of @param op over a row, the ops of its bodies included: a hop or a
@@ -917,7 +928,7 @@ bool matchChainFrom(Operation* start, Operation* stopBefore, FactorMatch& match)
 
 // The factor from @param start that saves the most, if any saves: the chain cut before one of
 // its expansions, or whole. An expansion at its end only adds rows to gather back.
-bool matchFactor(Operation* start, const FactorCosts& costs, FactorMatch& match) {
+bool matchFactor(Operation* start, FactorCosts& costs, FactorMatch& match) {
     if (!startsAFactor(start) || start->getParentOfType<DependentFactor>() || !holdsFactors(start->getBlock())) {
         return false;
     }
@@ -981,7 +992,7 @@ struct FormDependentFactors : public impl::FormDependentFactorsBase<FormDependen
 
         ErasedOps erased;
         IRRewriter rewriter(root->getContext(), &erased);
-        const FactorCosts costs(_context);
+        FactorCosts costs(_context);
 
         bool rewritten = true;
         while (rewritten) {
