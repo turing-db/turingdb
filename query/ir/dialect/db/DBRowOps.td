@@ -571,7 +571,7 @@ def Conditional : TuringOp<"conditional", [DeclareOpInterfaceMethods<ColumnCarri
   }];
 }
 
-def FilterOp : TuringOp<"filter", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "keepsRowsAtMostOnce"]>, RowOrderOpInterface]> {
+def FilterOp : TuringOp<"filter", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "keepsRowsAtMostOnce"]>, RowOrderOpInterface, KeepsRowsApart]> {
   let summary = "Keep only the rows where the mask is true, filtering carried columns alongside";
 
   let description = [{

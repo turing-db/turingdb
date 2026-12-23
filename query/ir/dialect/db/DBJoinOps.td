@@ -134,7 +134,7 @@ def HashJoin : TuringOp<"hash_join", [Pure, DeclareOpInterfaceMethods<ColumnCarr
 /**
 * DependentFactor
 */
-def DependentFactor : TuringOp<"dependent_factor", [Pure]> {
+def DependentFactor : TuringOp<"dependent_factor", [Pure, KeepsRowsApart]> {
   let summary = "Hold a dataflow over a key, whose rows every join naming it reads once per key";
 
   let description = [{
@@ -153,8 +153,10 @@ def DependentFactor : TuringOp<"dependent_factor", [Pure]> {
     The body reads its arguments, query parameters, constants and other factors, and
     nothing else defined outside it, so the factor sits anywhere below what it reads and
     above the joins naming it, and two equal factors are one. It writes nothing, and the rows
-    it makes for a key do not depend on the other keys it runs over: no op of its block cuts,
-    dedups, sorts or aggregates rows.
+    it makes for a key do not depend on the other keys it runs over: each op of its block
+    computes a value per row, is a constant, or keeps the rows apart (KeepsRowsApart), and a
+    column an op reads ahead of the rows, as db.explore_paths reads its end nodes, holds one
+    value for the run.
 
     The op only names the dataflow. Each join runs the body for the keys no join before
     it brought, and every join naming one factor reads one table of its rows.
@@ -192,7 +194,7 @@ def DependentFactor : TuringOp<"dependent_factor", [Pure]> {
 /**
 * DependentJoin
 */
-def DependentJoin : TuringOp<"dependent_join", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getRowSource", "getCarrySetMutable", "getRegionCarrySet", "getRegionCarrySetMutable"]>, RowOrderOpInterface, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
+def DependentJoin : TuringOp<"dependent_join", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getRowSource", "getCarrySetMutable", "getRegionCarrySet", "getRegionCarrySetMutable"]>, RowOrderOpInterface, KeepsRowsApart, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
   let summary = "Join each row in flight to the rows a db.dependent_factor makes for its key";
 
   let description = [{

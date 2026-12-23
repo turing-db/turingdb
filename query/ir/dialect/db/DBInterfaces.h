@@ -67,6 +67,10 @@ class KeepsRowsByPosition : public TraitBase<ConcreteType, KeepsRowsByPosition> 
 };
 
 template <typename ConcreteType>
+class KeepsRowsApart : public TraitBase<ConcreteType, KeepsRowsApart> {
+};
+
+template <typename ConcreteType>
 class InferColumnType : public TraitBase<ConcreteType, InferColumnType> {
 };
 
