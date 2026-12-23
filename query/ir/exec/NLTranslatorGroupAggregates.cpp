@@ -130,7 +130,12 @@ void NLTranslator::translateGroupAggregateBuffer(nl::GroupAggregateBuffer buffer
     // holding this nl.group_aggregate_buffer runs: once at function scope for a
     // top-level grouped RETURN.
     NLGroupAggregateResetData* resetData = _program->allocFunctionData<NLGroupAggregateResetData>(state);
-    body->addStmt(NLFunctionDescriptor {&NLExecutor::runGroupAggregateReset, resetData});
+    const NLHandlerFunction runReset = buffer.getTagged() ? &NLExecutor::runTaggedGroupAggregateReset : &NLExecutor::runGroupAggregateReset;
+    body->addStmt(NLFunctionDescriptor {runReset, resetData});
+
+    if (buffer.getTagged()) {
+        _stepOrderRestores[buffer.getState()] = StepOrderRestore {&NLExecutor::runGroupAggregateRestoreStepOrder, resetData};
+    }
 }
 
 void NLTranslator::buildGroupAggregate(mlir::storage::GroupAggregateKind mlirKind,
@@ -352,10 +357,17 @@ void NLTranslator::translateGroupAggregateUpdate(nl::GroupAggregateUpdate update
         data->addInput(getColumn(column));
     }
 
+    const mlir::Value rowTags = update.getTag();
+    if (rowTags) {
+        data->setRowTags(static_cast<const ColumnVector<uint64_t>*>(getColumn(rowTags)));
+    }
+
+    const NLHandlerFunction runUpdate = rowTags ? &NLExecutor::runTaggedGroupAggregateUpdate : &NLExecutor::runGroupAggregateUpdate;
+
     // The key buffers and aggregates are set up by the first update feeding the
     // accumulator, from the types of the chunks it folds
     if (!shapesAccumulator(updateState, columns)) {
-        body->addStmt(NLFunctionDescriptor {&NLExecutor::runGroupAggregateUpdate, data});
+        body->addStmt(NLFunctionDescriptor {runUpdate, data});
         return;
     }
 
@@ -377,7 +389,7 @@ void NLTranslator::translateGroupAggregateUpdate(nl::GroupAggregateUpdate update
         aggregates.add(aggregate);
     }
 
-    body->addStmt(NLFunctionDescriptor {&NLExecutor::runGroupAggregateUpdate, data});
+    body->addStmt(NLFunctionDescriptor {runUpdate, data});
 }
 
 void NLTranslator::translateGroupAggregateLoop(const IteratorConfig& config,
@@ -424,7 +436,8 @@ void NLTranslator::translateGroupAggregateLoop(const IteratorConfig& config,
         aggregates[aggregateIndex]._output = output;
     }
 
-    body->addStmt(NLFunctionDescriptor {&NLExecutor::runGroupAggregateLoop, loopData});
+    const NLHandlerFunction runLoop = config._takesRowTags ? &NLExecutor::runTaggedGroupAggregateLoop : &NLExecutor::runGroupAggregateLoop;
+    body->addStmt(NLFunctionDescriptor {runLoop, loopData});
 
     translateBlock(loopBody, loopData->getStmts());
 }

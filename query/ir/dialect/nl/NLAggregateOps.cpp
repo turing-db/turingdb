@@ -83,6 +83,25 @@ bool foldsInAnyOrder(storage::GroupAggregateKind kind, Type valueType) {
     return false;
 }
 
+// A sink taking row tags folds its aggregates in the order its rows come, which moves with the
+// branches feeding it, so each of @param kinds over its input in @param inputs must give one
+// answer in any order
+LogicalResult verifyFoldsInAnyOrder(Operation* op, ArrayRef<int64_t> kinds, OperandRange inputs) {
+    for (const auto [kind, input] : llvm::zip_equal(kinds, inputs)) {
+        const storage::GroupAggregateKind aggregateKind = static_cast<storage::GroupAggregateKind>(kind);
+        const Type valueType = aggregateValueType(input.getType());
+
+        if (!foldsInAnyOrder(aggregateKind, valueType)) {
+            return op->emitOpError("takes row tags, but its ") << storage::stringifyGroupAggregateKind(aggregateKind)
+                                                               << " of "
+                                                               << valueType
+                                                               << " depends on the order its rows come in";
+        }
+    }
+
+    return success();
+}
+
 }
 
 // A count read off the graph's node counts is the same single unsigned tally
@@ -253,11 +272,31 @@ LogicalResult GroupAggregateBuffer::verify() {
 // aggregate inputs together - since an empty collect could neither size the row
 // set nor build a group key.
 LogicalResult GroupAggregateUpdate::verify() {
-    if (getColumns().empty()) {
+    const OperandRange columns = getColumns();
+    if (columns.empty()) {
         return emitOpError("requires at least one column to collect");
     }
 
-    return verifyReadsNoListHandle(getOperation(), getColumns().getTypes());
+    GroupAggregateBuffer buffer = getState().getDefiningOp<GroupAggregateBuffer>();
+    const bool tagged = buffer && buffer.getTagged();
+    if (tagged && !getTag()) {
+        return emitOpError("must name the row tag of its rows: its nl.group_aggregate_buffer is tagged");
+    } else if (!tagged && getTag()) {
+        return emitOpError("names a row tag, but its state is not a tagged nl.group_aggregate_buffer");
+    }
+
+    if (tagged) {
+        const ArrayRef<int64_t> kinds = buffer.getKinds();
+        if (columns.size() != buffer.getKeyCount() + kinds.size()) {
+            return emitOpError("expects one column per grouping key and aggregate");
+        }
+
+        if (failed(verifyFoldsInAnyOrder(getOperation(), kinds, columns.take_back(kinds.size())))) {
+            return failure();
+        }
+    }
+
+    return verifyReadsNoListHandle(getOperation(), columns.getTypes());
 }
 
 // The columns split into the buffer's grouping keys, the collected values and one input
@@ -304,18 +343,8 @@ LogicalResult CollectUpdate::verify() {
 
     if (tagged) {
         const llvm::ArrayRef<int64_t> kinds = buffer.getKinds().value_or(llvm::ArrayRef<int64_t> {});
-        const OperandRange aggregateInputs = columns.take_back(aggregateCount);
-
-        for (const auto [kind, input] : llvm::zip_equal(kinds, aggregateInputs)) {
-            const storage::GroupAggregateKind aggregateKind = static_cast<storage::GroupAggregateKind>(kind);
-            const Type valueType = aggregateValueType(input.getType());
-
-            if (!foldsInAnyOrder(aggregateKind, valueType)) {
-                return emitOpError("takes row tags, but its ") << storage::stringifyGroupAggregateKind(aggregateKind)
-                                                               << " of "
-                                                               << valueType
-                                                               << " depends on the order its rows come in";
-            }
+        if (failed(verifyFoldsInAnyOrder(getOperation(), kinds, columns.take_back(aggregateCount)))) {
+            return failure();
         }
     }
 
@@ -343,6 +372,10 @@ LogicalResult CollectBuffer::verify() {
 }
 
 bool CollectBuffer::takesRowTags() {
+    return getTagged();
+}
+
+bool GroupAggregateBuffer::takesRowTags() {
     return getTagged();
 }
 

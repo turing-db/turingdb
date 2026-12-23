@@ -613,13 +613,15 @@ void NLExecutor::runTaggedCollectReset(NLExecutionContext* context, NLFunctionDa
 
 void NLExecutor::runTaggedCollectUpdate(NLExecutionContext* context, NLFunctionData* data) {
     NLCollectUpdateData* update = static_cast<NLCollectUpdateData*>(data);
-    const uint64_t* rowTags = update->getRowTags()->getRaw().data();
+    NLCollectState* state = update->getState();
+    const ColumnVector<uint64_t>* rowTags = update->getRowTags();
 
-    for (NLCollectState::ValueColumn& valueColumn : update->getState()->valueColumns()) {
-        valueColumn._groups.bindRowTags(rowTags);
+    for (NLCollectState::ValueColumn& valueColumn : state->valueColumns()) {
+        valueColumn._groups.bindRowTags(rowTags->getRaw().data());
     }
 
     runCollectUpdate(context, data);
+    state->noteRowTags(rowTags);
 }
 
 void NLExecutor::runCollectRestoreStepOrder(NLExecutionContext* context, NLFunctionData* data) {
@@ -873,6 +875,16 @@ void NLExecutor::runUnwindCollectLoop(NLExecutionContext* context, NLFunctionDat
 
         runBody(context, loopBody);
     }
+}
+
+void NLExecutor::runTaggedUnwindCollectLoop(NLExecutionContext* context, NLFunctionData* data) {
+    static_cast<NLUnwindCollectLoopData*>(data)->getState()->applyEmissionOrder();
+    runUnwindCollectLoop(context, data);
+}
+
+void NLExecutor::runTaggedCollectLoop(NLExecutionContext* context, NLFunctionData* data) {
+    static_cast<NLCollectLoopData*>(data)->getState()->applyEmissionOrder();
+    runCollectLoop(context, data);
 }
 
 void NLExecutor::runCollectLoop(NLExecutionContext* context, NLFunctionData* data) {

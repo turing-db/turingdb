@@ -847,6 +847,28 @@ void NLExecutor::runGroupAggregateUpdate(NLExecutionContext* context, NLFunction
     aggregates.compactValues();
 }
 
+void NLExecutor::runTaggedGroupAggregateReset(NLExecutionContext* context, NLFunctionData* data) {
+    NLGroupAggregateState* state = static_cast<NLGroupAggregateResetData*>(data)->getState();
+    state->reset();
+    state->clearRowTags();
+}
+
+void NLExecutor::runTaggedGroupAggregateUpdate(NLExecutionContext* context, NLFunctionData* data) {
+    NLGroupAggregateUpdateData* update = static_cast<NLGroupAggregateUpdateData*>(data);
+
+    runGroupAggregateUpdate(context, data);
+    update->getState()->noteRowTags(update->getRowTags());
+}
+
+void NLExecutor::runGroupAggregateRestoreStepOrder(NLExecutionContext* context, NLFunctionData* data) {
+    static_cast<NLGroupAggregateResetData*>(data)->getState()->restoreStepOrder();
+}
+
+void NLExecutor::runTaggedGroupAggregateLoop(NLExecutionContext* context, NLFunctionData* data) {
+    static_cast<NLGroupAggregateLoopData*>(data)->getState()->applyEmissionOrder();
+    runGroupAggregateLoop(context, data);
+}
+
 void NLExecutor::runGroupAggregateLoop(NLExecutionContext* context, NLFunctionData* data) {
     NLGroupAggregateLoopData* loopData = static_cast<NLGroupAggregateLoopData*>(data);
     NLGroupAggregateState* state = loopData->getState();

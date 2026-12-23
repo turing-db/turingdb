@@ -38,6 +38,15 @@ using namespace db;
 namespace nl = mlir::nl;
 namespace storage = mlir::storage;
 
+namespace {
+
+bool takesRowTags(mlir::Value state) {
+    nl::RowTagStateOpInterface buffer = state.getDefiningOp<nl::RowTagStateOpInterface>();
+    return buffer && buffer.takesRowTags();
+}
+
+}
+
 NLTranslator::NLTranslator(NLProgram* program,
                            LocalMemory* memory,
                            const GraphView* view,
@@ -231,16 +240,19 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             IteratorConfig config;
             config._kind = IteratorKind::GroupAggregate;
             config._groupAggregateState = groupAggregateStateFor(groupAggregate.getState());
+            config._takesRowTags = takesRowTags(groupAggregate.getState());
             _iteratorConfigs[groupAggregate.getResult()] = config;
         } else if (nl::UnwindCollect unwind = mlir::dyn_cast<nl::UnwindCollect>(operation)) {
             IteratorConfig config;
             config._kind = IteratorKind::UnwindCollect;
             config._collectState = collectStateFor(unwind.getState());
+            config._takesRowTags = takesRowTags(unwind.getState());
             _iteratorConfigs[unwind.getResult()] = config;
         } else if (nl::Collect collect = mlir::dyn_cast<nl::Collect>(operation)) {
             IteratorConfig config;
             config._kind = IteratorKind::Collect;
             config._collectState = collectStateFor(collect.getState());
+            config._takesRowTags = takesRowTags(collect.getState());
             _iteratorConfigs[collect.getResult()] = config;
         } else if (nl::ShortestPath shortestPath = mlir::dyn_cast<nl::ShortestPath>(operation)) {
             IteratorConfig config;

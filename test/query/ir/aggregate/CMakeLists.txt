@@ -255,3 +255,6 @@ target_sources(test_query_ir_kept_value_views PRIVATE ${IR_TEST_DIR}/KeptViewsTe
 
 # A collect fed a step's rows out of the order of their row tags lists them in tag order once the step ends.
 add_turing_test(test_query_ir_collect_tag_merge CollectTagMergeTest.cpp)
+
+# A grouped sink fed a step's rows out of the order of their row tags emits its groups in the order the tags make them in.
+add_turing_test(test_query_ir_group_emission_order GroupEmissionOrderTest.cpp)

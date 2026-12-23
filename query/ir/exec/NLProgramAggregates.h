@@ -316,6 +316,9 @@ public:
     // Finalize the states of groups [begin, begin + count) into each aggregate's output
     void emit(size_t begin, size_t count, NLStepBuffers* stepBuffers);
 
+    // Move the block of group @param order[i] to group i
+    void permuteGroups(std::span<const size_t> order);
+
     // The values min, max and first keep
     NLValueStore& getValues() { return _values.getActive(); }
     void compactValues();
@@ -326,6 +329,7 @@ public:
 private:
     std::vector<Aggregate> _aggregates;
     std::vector<std::byte> _blocks;
+    std::vector<std::byte> _permutedBlocks;
     size_t _statesEnd {0};
     size_t _alignment {1};
     size_t _stride {0};
@@ -472,6 +476,10 @@ public:
     // Fill the outputs with the key values of the group each row of groups names
     void gatherKeys(const ColumnVector<size_t>* groups);
 
+    // Move the key values of group @param order[i] to group i, through the outputs a drain
+    // fills next. The hash table keeps the groups it made, so no row is assigned after.
+    void permuteGroups(std::span<const size_t> order);
+
     // The key values the groups keep, copied in as NLSortState::values' are
     NLValueStore& keyValues() { return _keyValues; }
 
@@ -488,6 +496,42 @@ private:
     std::vector<size_t> _heldGroups;
 
     void findHeldGroups(size_t keyIndex);
+};
+
+// The order the groups of a sink fed by row tag would have been made in, had the rows of each
+// step come in the order of their tags: the groups a step makes, by the first tag each takes,
+// ties in the order they were made. Every group is made by a row of the step it is made in.
+class NLGroupEmissionOrder {
+public:
+    NLGroupEmissionOrder();
+    ~NLGroupEmissionOrder();
+
+    // Note the tag of each row @param rowGroups assigns, of the @param groupCount groups
+    void noteRows(std::span<const size_t> rowGroups, const uint64_t* rowTags, size_t groupCount);
+
+    // Place the groups the step made, up to @param groupCount, and start the next step
+    void endStep(size_t groupCount);
+
+    // Whether a step's groups were placed out of the order they were made in
+    bool reorders() const { return _reorders; }
+
+    // Each group, by its place
+    const std::vector<size_t>& getOrder() const { return _order; }
+
+    // Each place, by its group
+    void invert(std::vector<size_t>& places) const;
+
+    // The groups were moved to their places, so the order is now the order they hold
+    void settle();
+
+    void clear();
+
+private:
+    std::vector<size_t> _order;
+    std::vector<uint64_t> _firstTags;
+    size_t _stepStart {0};
+    bool _reorders {false};
+    bool _settled {false};
 };
 
 // Runtime state of one grouped aggregation: the group table mapping each row's grouping keys to
@@ -513,9 +557,18 @@ public:
     // runs (once at function scope for a top-level grouped RETURN).
     void reset();
 
+    // For a buffer fed by row tag: note the tags of the rows the last update assigned, end a
+    // step, move the groups to the order they are emitted in before the drain, and empty the
+    // tags with the buffer
+    void noteRowTags(const ColumnVector<uint64_t>* rowTags);
+    void restoreStepOrder();
+    void applyEmissionOrder();
+    void clearRowTags();
+
 private:
     NLGroupTable _groupTable;
     NLGroupAggregates _aggregates;
+    NLGroupEmissionOrder _emissionOrder;
 };
 
 // nl.group_aggregate_buffer data: resets a grouped accumulator to empty each time
@@ -549,9 +602,14 @@ public:
     const std::vector<const Column*>& getInputs() const { return _inputs; }
     void addInput(const Column* input) { _inputs.push_back(input); }
 
+    // The row tag of each row, for an update of a buffer taking the tags
+    const ColumnVector<uint64_t>* getRowTags() const { return _rowTags; }
+    void setRowTags(const ColumnVector<uint64_t>* rowTags) { _rowTags = rowTags; }
+
 private:
     NLGroupAggregateState* _state {nullptr};
     std::vector<const Column*> _inputs;
+    const ColumnVector<uint64_t>* _rowTags {nullptr};
 };
 
 // nl.for over nl.group_aggregate data: the emit phase of a grouped aggregation.
@@ -633,6 +691,9 @@ public:
     // they came, and start the next step
     void restoreStepOrder();
     void clearRowTags();
+
+    // Move each value of group g to group @param places[g]
+    void renumberGroups(std::span<const size_t> places);
 
     // Sort the @param valueCount values the buffer holds into their @param groupCount groups,
     // unless no value and no group was added since the last sort
@@ -758,9 +819,12 @@ public:
     // with its single group, which the group table holds before any row arrives.
     void reset();
 
-    // For a buffer fed by row tag: order each value column's values of the step by their row
-    // tags, and empty the tags with the buffer
+    // For a buffer fed by row tag: note the tags of the rows the last update assigned, order
+    // the values and the groups of a step by their row tags, move the groups to the order they
+    // are emitted in before the drain, and empty the tags with the buffer
+    void noteRowTags(const ColumnVector<uint64_t>* rowTags);
     void restoreStepOrder();
+    void applyEmissionOrder();
     void clearRowTags();
 
 private:
@@ -771,6 +835,9 @@ private:
     NLValueStore _collectedValues;
 
     NLGroupAggregates _aggregates;
+
+    NLGroupEmissionOrder _emissionOrder;
+    std::vector<size_t> _groupPlaces;
 };
 
 // nl.collect_buffer data: resets a collect accumulator to empty each time the block it
