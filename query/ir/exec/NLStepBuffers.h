@@ -26,7 +26,7 @@ public:
     MapBuffer<>& mapBuffer();
     StringBuffer& stringBuffer();
     NLValueStore& valueStore();
-    ListStepSlots& listSlots();
+    ListSlotStorage& listSlots();
 
     // The handles a layout of a join has yet to walk
     std::vector<uint64_t>& listLayoutWork() { return _listLayoutWork; }
@@ -41,7 +41,7 @@ private:
     std::unique_ptr<MapBuffer<>> _maps;
     std::unique_ptr<StringBuffer> _strings;
     std::unique_ptr<NLValueStore> _values;
-    std::unique_ptr<ListStepSlots> _listSlots;
+    std::unique_ptr<ListSlotStorage> _listSlots;
     std::vector<uint64_t> _listLayoutWork;
     ListTable* _listTable {nullptr};
 };

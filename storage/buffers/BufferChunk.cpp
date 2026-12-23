@@ -52,4 +52,5 @@ template class BufferChunk<std::byte>;
 template class BufferChunk<CellView>;
 template class BufferChunk<MapEntryView>;
 template class BufferChunk<ListSlot>;
+template class BufferChunk<ListTransientSlot>;
 }
