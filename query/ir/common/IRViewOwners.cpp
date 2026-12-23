@@ -7,6 +7,8 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "StorageTypes.h"
+
 #include "IRViewSource.h"
 
 using namespace db;
@@ -29,6 +31,17 @@ mlir::Block* meet(mlir::Block* first, mlir::Block* second) {
     }
 
     return nullptr;
+}
+
+// A path holds its nodes and edges in its own row, which its column writes again at each step of
+// the column's block: a view of the path points at its column, whatever the column was made from
+bool holdsItsBytesInItsRow(mlir::Value column) {
+    bool holds = false;
+    column.getType().walkImmediateSubElements([](mlir::Attribute) {}, [&holds](mlir::Type element) {
+        holds = holds || mlir::isa<mlir::storage::PathType>(element);
+    });
+
+    return holds;
 }
 
 void collectSource(mlir::Value value, bool elements, ViewSource& source) {
@@ -163,6 +176,13 @@ mlir::Block* IRViewOwners::resolve(mlir::Value column, bool elements) {
     while (!worklist.empty()) {
         const OwnerQuery query = worklist.back();
         if (ownersOf(query._elements).contains(query._value)) {
+            worklist.pop_back();
+            continue;
+        }
+
+        mlir::Value column = query._value;
+        if (holdsItsBytesInItsRow(column)) {
+            ownersOf(query._elements)[column] = stepBlockOf(column.getParentBlock());
             worklist.pop_back();
             continue;
         }
