@@ -61,7 +61,7 @@ void expectedPositionsOf(const std::vector<size_t>& keptRows, std::vector<std::v
 }
 
 TEST(CollectFoldRunsTest, collectsTheStringsOfPresentRowsIntoTheStore) {
-    const NLCollectFoldFunction fold = NLExecutor::selectCollectFold(NLChunkKind::String);
+    const NLCollectFoldFunction fold = NLExecutor::selectCollectFold(NLChunkKind::String, true);
     std::vector<size_t> groups;
     groupsOfRows(groups);
 
@@ -110,7 +110,7 @@ TEST(CollectFoldRunsTest, collectsTheStringsOfPresentRowsIntoTheStore) {
 }
 
 TEST(CollectFoldRunsTest, sharesTheCopyOfAViewConsecutiveRowsRepeatWithinAChunk) {
-    const NLCollectFoldFunction fold = NLExecutor::selectCollectFold(NLChunkKind::String);
+    const NLCollectFoldFunction fold = NLExecutor::selectCollectFold(NLChunkKind::String, true);
     std::vector<size_t> groups;
     groupsOfRows(groups);
     groups.resize(4);
@@ -148,7 +148,7 @@ TEST(CollectFoldRunsTest, sharesTheCopyOfAViewConsecutiveRowsRepeatWithinAChunk)
 TEST(CollectFoldRunsTest, collectsEveryListOfAChunkIntoTheStore) {
     NLCollectFoldFunction fold = nullptr;
     NLCollectListEmitFunction listEmit = nullptr;
-    NLExecutor::selectCollectContainerHandlers<ListView>(false, fold, listEmit);
+    NLExecutor::selectCollectContainerHandlers<ListView>(false, true, fold, listEmit);
 
     std::vector<size_t> groups;
     groupsOfRows(groups);
@@ -193,7 +193,7 @@ TEST(CollectFoldRunsTest, collectsEveryListOfAChunkIntoTheStore) {
 TEST(CollectFoldRunsTest, collectsTheValidIDsOfAChunk) {
     NLCollectFoldFunction fold = nullptr;
     NLCollectListEmitFunction listEmit = nullptr;
-    NLExecutor::selectCollectPlainHandlers(NLChunkKind::NodeID, false, fold, listEmit);
+    NLExecutor::selectCollectPlainHandlers(NLChunkKind::NodeID, false, true, fold, listEmit);
 
     std::vector<size_t> groups;
     groupsOfRows(groups);
@@ -232,7 +232,7 @@ TEST(CollectFoldRunsTest, collectsTheValidIDsOfAChunk) {
 TEST(CollectFoldRunsTest, growsTheIDBufferGeometricallyOverChunksWithANullEntity) {
     NLCollectFoldFunction fold = nullptr;
     NLCollectListEmitFunction listEmit = nullptr;
-    NLExecutor::selectCollectPlainHandlers(NLChunkKind::NodeID, false, fold, listEmit);
+    NLExecutor::selectCollectPlainHandlers(NLChunkKind::NodeID, false, true, fold, listEmit);
 
     std::vector<size_t> groups;
     groupsOfRows(groups);
