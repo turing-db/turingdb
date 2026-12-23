@@ -169,6 +169,39 @@ TEST_F(DependentJoinOpTest, acceptsAFactorJoiningAFactorDefinedOutsideIt) {
     EXPECT_TRUE(module) << _diagnostic;
 }
 
+TEST_F(DependentJoinOpTest, acceptsAFactorYieldingItsKeyBesideAValueOfIt) {
+    const std::string body =
+        "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+        "    %name = db.get_node_properties(%n, \"name\") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>\n"
+        "    db.yield %n, %name : !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>\n";
+
+    const std::string join =
+        "  %k, %name, %a = db.dependent_join(%f, %p, {%age}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.nullable<i64>>) -> (!db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<i64>>)\n";
+
+    EXPECT_TRUE(verifies(body, join)) << _diagnostic;
+}
+
+TEST_F(DependentJoinOpTest, rejectsAFactorYieldingItsKeyBesideTheRowsOfAHop) {
+    const std::string body =
+        "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+        "    %s, %e, %t, %m = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)\n"
+        "    %name = db.get_node_properties(%m, \"name\") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>\n"
+        "    db.yield %n, %m, %name : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>\n";
+
+    expectRejected(body, FRIENDS_JOIN, "column 1 holds other rows than the columns before it");
+}
+
+TEST_F(DependentJoinOpTest, rejectsAFactorYieldingTheRowsOfTwoHops) {
+    const std::string body =
+        "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+        "    %s, %e, %t, %m = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)\n"
+        "    %s2, %e2, %t2, %m2 = db.get_in_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)\n"
+        "    %name = db.get_node_properties(%m2, \"name\") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>\n"
+        "    db.yield %s, %m, %name : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>\n";
+
+    expectRejected(body, FRIENDS_JOIN, "column 2 holds other rows than the columns before it");
+}
+
 TEST_F(DependentJoinOpTest, rejectsAFactorTakingNoKey) {
     const std::string body =
         "    %n = db.scan_nodes() : !db.column<!storage.node_id>\n"
@@ -391,4 +424,63 @@ TEST_F(DependentJoinOpTest, carriesItsKeyAndItsCarrySetRowForRow) {
     EXPECT_EQ(join.getKeyResults().size(), 1);
     EXPECT_EQ(join.getFactorResults().size(), 2);
     EXPECT_EQ(join.getCarriedResults().size(), 1);
+}
+
+TEST_F(DependentJoinOpTest, findsTheRowsOfADeepYieldedColumnInOneWalk) {
+    constexpr size_t DEPTH = 20000;
+
+    std::string body = "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+                       "    %a = db.get_node_properties(%n, \"age\") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>\n"
+                       "    %c = db.constant(0 : i64)\n"
+                       "    %o0 = db.eq %a, %c : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>\n";
+    for (size_t depth = 1; depth <= DEPTH; depth++) {
+        const std::string index = std::to_string(depth);
+        body += "    %b" + index + " = db.eq %a, %c : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>\n";
+        body += "    %o" + index + " = db.or %o" + std::to_string(depth - 1) + ", %b" + index
+              + " : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>\n";
+    }
+    body += "    db.yield %n, %o" + std::to_string(DEPTH) + " : !db.column<!storage.node_id>, !db.column<!storage.bool>\n";
+
+    const std::string join =
+        "  %k, %o = db.dependent_join(%f, %p, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.bool>)\n"
+        "  db.output(%k, %o) names [\"p\", \"o\"] : !db.column<!storage.node_id>, !db.column<!storage.bool>\n";
+
+    EXPECT_TRUE(verifies(body, join)) << _diagnostic;
+}
+
+TEST_F(DependentJoinOpTest, findsWhatItsBodyReadsRunInvariantInOneWalk) {
+    constexpr size_t DEPTH = 20000;
+
+    std::string program = "func.func @main() {\n"
+                          "  %c = db.constant(true)\n"
+                          "  %o0 = db.or %c, %c : (!db.column<i1>, !db.column<i1>) -> !db.column<!storage.bool>\n";
+    for (size_t depth = 1; depth <= DEPTH; depth++) {
+        program += "  %o" + std::to_string(depth) + " = db.or %o" + std::to_string(depth - 1)
+                 + ", %c : (!db.column<!storage.bool>, !db.column<i1>) -> !db.column<!storage.bool>\n";
+    }
+
+    program += "  %f = db.dependent_factor {\n"
+               "  ^bb0(%n: !db.column<!storage.node_id>):\n"
+               "    %x0 = db.and %o0, %o0 : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>\n";
+    for (size_t depth = 1; depth <= DEPTH; depth++) {
+        program += "    %x" + std::to_string(depth) + " = db.and %x" + std::to_string(depth - 1) + ", %o" + std::to_string(depth)
+                 + " : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>\n";
+    }
+
+    program += "    db.yield %n : !db.column<!storage.node_id>\n"
+               "  }\n"
+               "  %p = db.scan_nodes() : !db.column<!storage.node_id>\n"
+               "  %k = db.dependent_join(%f, %p, {}) : (!db.dependent_factor, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>\n"
+               "  db.output(%k) names [\"p\"] : !db.column<!storage.node_id>\n"
+               "  return\n"
+               "}\n";
+
+    const mlir::ScopedDiagnosticHandler handler(&_context, [this](mlir::Diagnostic& diagnostic) {
+        _diagnostic = diagnostic.str();
+        return mlir::success();
+    });
+
+    const mlir::OwningOpRef<mlir::ModuleOp> module = mlir::parseSourceString<mlir::ModuleOp>(program,
+                                                                                            mlir::ParserConfig(&_context));
+    EXPECT_TRUE(module) << _diagnostic;
 }

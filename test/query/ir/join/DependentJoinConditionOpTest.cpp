@@ -239,3 +239,26 @@ TEST_F(DependentJoinConditionOpTest, carriesItsConditionColumnsIntoItsCondition)
     EXPECT_EQ(join.getConditionColumns().size(), 1);
     EXPECT_EQ(join.getConditionYield().getColumns().size(), 1);
 }
+
+TEST_F(DependentJoinConditionOpTest, findsWhatItReadsRunInvariantInOneWalk) {
+    constexpr size_t DEPTH = 20000;
+
+    std::string chain = "  %c = db.constant(true)\n"
+                        "  %o0 = db.or %c, %c : (!db.column<i1>, !db.column<i1>) -> !db.column<!storage.bool>\n";
+    std::string body = "    %older = db.gt %friendAgeIn, %ageIn : (!db.column<!storage.nullable<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>\n"
+                       "    %x0 = db.and %older, %o0 : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>\n";
+    for (size_t depth = 1; depth <= DEPTH; depth++) {
+        const std::string index = std::to_string(depth);
+        const std::string previous = std::to_string(depth - 1);
+        chain += "  %o" + index + " = db.or %o" + previous + ", %c : (!db.column<!storage.bool>, !db.column<i1>) -> !db.column<!storage.bool>\n";
+        body += "    %x" + index + " = db.and %x" + previous + ", %o" + index
+              + " : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>\n";
+    }
+    body += "    db.yield %x" + std::to_string(DEPTH) + " : !db.column<!storage.bool>\n";
+
+    std::string program;
+    writeProgram("%age", CONDITION_ARGUMENTS, body, program);
+    program.insert(program.find('\n') + 1, chain);
+
+    EXPECT_TRUE(verifies(program)) << _diagnostic;
+}
