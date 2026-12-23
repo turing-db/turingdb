@@ -36,10 +36,8 @@ RawBuffer<T, N>::~RawBuffer() {
 // fits moves right behind _last, and a new chunk goes there when none does, so the chunks the
 // reservation does not fit stay behind it for the next ones.
 template <typename T, size_t N>
-void RawBuffer<T, N>::reserveContiguous(size_t numTs) {
-    if (_last->canFit(numTs)) {
-        return;
-    } else if (_first == BufferChunk<T>::empty()) {
+void RawBuffer<T, N>::reserveChunk(size_t numTs) {
+    if (_first == BufferChunk<T>::empty()) {
         _first = BufferChunk<T>::create(std::max(N, numTs));
         _last = _first;
         return;

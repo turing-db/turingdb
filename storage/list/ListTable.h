@@ -40,7 +40,9 @@ public:
     void setRunLived();
 
     // Whether this store holds its slots at least as long as @param other does
-    bool outlives(const ListSlotLifetime& other) const;
+    bool outlives(const ListSlotLifetime& other) const {
+        return _runLived || (_known && other._known && _begin <= other._begin && other._end <= _end);
+    }
 
     uint64_t getEpoch() const { return _epoch; }
     void nextEpoch() { _epoch++; }
@@ -76,34 +78,31 @@ public:
     ListTable(const ListTable&) = delete;
     ListTable& operator=(const ListTable&) = delete;
 
-    static uint64_t handleOf(const ListSlot* slot);
-    static uint64_t handleOf(const ListTransientSlot* slot);
+    static uint64_t handleOf(const ListSlot* slot) { return reinterpret_cast<uintptr_t>(slot); }
+    static uint64_t handleOf(const ListTransientSlot* slot) { return reinterpret_cast<uintptr_t>(slot) | TRANSIENT_BIT; }
 
-    static bool namesATransientSlot(uint64_t handle);
-    static const ListSlot& slotOf(uint64_t handle);
-    static ListTransientSlot& transientSlotOf(uint64_t handle);
+    static bool namesATransientSlot(uint64_t handle) { return (handle & TRANSIENT_BIT) != 0; }
+    static const ListSlot& slotOf(uint64_t handle) { return *reinterpret_cast<const ListSlot*>(handle & ~TRANSIENT_BIT); }
+    static ListTransientSlot& transientSlotOf(uint64_t handle) { return *reinterpret_cast<ListTransientSlot*>(handle & ~TRANSIENT_BIT); }
 
-    static size_t getSize(uint64_t handle);
+    static size_t getSize(uint64_t handle) { return slotOf(handle)._size; }
 
     // The list a flat slot names, where its elements are
-    static ListView flatView(const ListSlot& slot);
+    static ListView flatView(const ListSlot& slot) { return ListView {slot._elements, slot._size}; }
 
     // The list @param handle names: a flat slot's own view, a join laid out into @param layouts
     static ListView layOut(uint64_t handle, ListBuffer<>& layouts, std::vector<uint64_t>& pending);
 
     // The handle of this table standing for @param handle: itself where the slots it names
     // live for the run, or a copy, its parts owned first. A flat slot's elements are copied
-    // unless @param shallow says they live for the run already.
-    uint64_t own(uint64_t handle, bool shallow);
+    // unless they live for the run already.
+    uint64_t own(uint64_t handle);
 
     ListSlotLifetime& getLifetime() { return _lifetime; }
     const ListSlotLifetime& getLifetime() const { return _lifetime; }
 
     size_t getSlotCount() const { return _slotCount; }
     size_t getCopiedCellCount() const { return _copiedCellCount; }
-
-    uint64_t appendSlot(const ListSlot& slot);
-    ListView copyCells(ListView list);
 
     void clear();
 
@@ -116,6 +115,8 @@ private:
     std::vector<uint64_t> _pending;
     size_t _slotCount {0};
     size_t _copiedCellCount {0};
+
+    uint64_t ownParts(uint64_t handle, uint64_t pendingPart);
 };
 
 // The slots of lists named by handle that a store emptied with a step block holds: an op's
@@ -137,22 +138,25 @@ public:
 
     // The handle of this storage standing for @param handle: itself where the slots it names
     // live as long as this storage, or a copy, its parts owned first. A flat slot's elements
-    // are copied unless @param shallow says they live as long already.
-    uint64_t own(uint64_t handle, bool shallow);
+    // are copied unless they live as long already.
+    uint64_t own(uint64_t handle);
 
     ListSlotLifetime& getLifetime() { return _lifetime; }
     const ListSlotLifetime& getLifetime() const { return _lifetime; }
 
+    // How long the elements of its flat slots live: the lists an op names, or a store's own
+    // lifetime for the copies it holds
+    ListSlotLifetime& getElementsLifetime() { return _elementsLifetime; }
+    const ListSlotLifetime& getElementsLifetime() const { return _elementsLifetime; }
+
     size_t getSlotCount() const { return _slotCount; }
     size_t getCopiedCellCount() const { return _copiedCellCount; }
-
-    uint64_t appendSlot(const ListSlot& slot);
-    ListView copyCells(ListView list);
 
     void clear();
 
 private:
     ListSlotLifetime _lifetime;
+    ListSlotLifetime _elementsLifetime;
     RawBuffer<ListTransientSlot> _slots;
     std::unique_ptr<ListContainer> _cells;
     std::vector<uint64_t> _pending;
@@ -160,6 +164,7 @@ private:
     size_t _copiedCellCount {0};
 
     ListTransientSlot* nextSlot();
+    uint64_t ownParts(uint64_t handle, uint64_t pendingPart);
 };
 
 }

@@ -46,6 +46,7 @@ namespace {
 
 constexpr size_t SMALL_COUNT = 1000;
 constexpr size_t LARGE_COUNT = 200000;
+constexpr size_t SORTED_COUNT = 100;
 
 // Each branch of the WHEN joins two lists by handle, and its row buffer sits in the loop over
 // the unwound rows
@@ -54,6 +55,12 @@ std::string whenOfJoins(size_t count) {
            "NEXT WHEN i % 2 = 0 THEN UNWIND [0, 1] AS k RETURN [i] + [k] AS l ELSE RETURN [0] + [i] AS l";
 }
 
+}
+
+// A sort of the function body keeps each row's join of a constant list and a list of its own
+std::string sortOfJoins(size_t count) {
+    return "UNWIND range(1, " + std::to_string(count) + ") AS i "
+           "WITH i, [1, 2] + [i] AS l ORDER BY i DESC RETURN l";
 }
 
 // A row buffer emptied at each step of its loop keeps the list handles of the step in storage
@@ -65,6 +72,16 @@ protected:
     }
 
     void run(std::string_view query, size_t chunkSize, bool joinsEveryList, Rows& rows, size_t& runTableSlots) {
+        size_t copiedCells = 0;
+        run(query, chunkSize, joinsEveryList, rows, runTableSlots, copiedCells);
+    }
+
+    void run(std::string_view query,
+             size_t chunkSize,
+             bool joinsEveryList,
+             Rows& rows,
+             size_t& runTableSlots,
+             size_t& copiedCells) {
         IRListSettings::setJoinsEveryList(joinsEveryList);
 
         SystemAccessor system = _env->getSystemManager().accessUnique();
@@ -102,7 +119,7 @@ protected:
         mlir::func::FuncOp nlFunction = lowering.lower(dbFunction, *nlModule);
 
         if (joinsEveryList) {
-            expectARowBufferInALoopTakingJoins(nlFunction);
+            expectJoins(nlFunction);
         }
 
         NLProgram program;
@@ -119,14 +136,18 @@ protected:
         rows = sink.rows();
         std::ranges::sort(rows);
         runTableSlots = program.getListTable()->getSlotCount();
+        copiedCells = program.getListTable()->getCopiedCellCount();
     }
 
-    static void expectARowBufferInALoopTakingJoins(mlir::func::FuncOp function) {
-        bool bufferInALoop = false;
+    // The row buffer of a WHEN sits in the loop, and the sort of a function body outside it
+    static void expectJoins(mlir::func::FuncOp function) {
+        bool bufferPlaced = true;
         bool joinsLists = false;
         function.walk([&](mlir::Operation* op) {
             if (mlir::isa<mlir::nl::RowBuffer>(op)) {
-                bufferInALoop = bufferInALoop || op->getParentOfType<mlir::nl::For>();
+                bufferPlaced = bufferPlaced && op->getParentOfType<mlir::nl::For>();
+            } else if (mlir::isa<mlir::nl::SortBuffer>(op)) {
+                bufferPlaced = bufferPlaced && !op->getParentOfType<mlir::nl::For>();
             } else if (mlir::isa<mlir::nl::JoinLists>(op)) {
                 joinsLists = true;
             }
@@ -136,7 +157,7 @@ protected:
         llvm::raw_string_ostream planStream(plan);
         function.print(planStream);
 
-        EXPECT_TRUE(bufferInALoop) << plan;
+        EXPECT_TRUE(bufferPlaced) << plan;
         EXPECT_TRUE(joinsLists) << plan;
     }
 
@@ -171,5 +192,28 @@ TEST_F(ListTableBoundTest, keepsNoSlotInTheRunTableForAThousandRows) {
 TEST_F(ListTableBoundTest, keepsNoSlotInTheRunTableForTwoHundredThousandRows) {
     for (const size_t chunkSize : {size_t {7}, size_t {65536}}) {
         expectNoRunTableSlot(LARGE_COUNT, chunkSize);
+    }
+}
+
+// The constant list lives for the run, so the run table copies the slots naming it and none of
+// its elements
+TEST_F(ListTableBoundTest, copiesNoElementOfAListLivingForTheRun) {
+    for (const size_t chunkSize : {size_t {2}, size_t {7}, size_t {65536}}) {
+        SCOPED_TRACE(chunkSize);
+
+        const std::string query = sortOfJoins(SORTED_COUNT);
+
+        Rows joined;
+        size_t joinedSlots = 0;
+        size_t copiedCells = 0;
+        run(query, chunkSize, true, joined, joinedSlots, copiedCells);
+
+        Rows laidOut;
+        size_t laidOutSlots = 0;
+        run(query, chunkSize, false, laidOut, laidOutSlots);
+
+        EXPECT_EQ(joined, laidOut);
+        EXPECT_EQ(joinedSlots, 3 * SORTED_COUNT);
+        EXPECT_EQ(copiedCells, SORTED_COUNT);
     }
 }

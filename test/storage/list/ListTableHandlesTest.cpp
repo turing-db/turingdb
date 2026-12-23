@@ -87,7 +87,7 @@ TEST_F(ListTableHandlesTest, joinsTwoListsWithNoElementCopied) {
 
 TEST_F(ListTableHandlesTest, ownsACopyOfAFlatList) {
     const ListView source = nodes({1, 2, 3});
-    const uint64_t owned = _table.own(_slots.flat(source), false);
+    const uint64_t owned = _table.own(_slots.flat(source));
 
     _slots.clear();
     reuseTheBuffer();
@@ -103,7 +103,7 @@ TEST_F(ListTableHandlesTest, ownsACopyOfAFlatList) {
 TEST_F(ListTableHandlesTest, ownsTheTextOfAStringElement) {
     std::string text = "a text longer than a small string holds";
     const uint64_t left = _slots.flat(list({std::string_view(text), int64_t {1}}));
-    const uint64_t owned = _table.own(_slots.join(left, _slots.flat(list({std::string_view("b")}))), false);
+    const uint64_t owned = _table.own(_slots.join(left, _slots.flat(list({std::string_view("b")}))));
 
     text.assign(text.size(), 'x');
     _slots.clear();
@@ -119,8 +119,8 @@ TEST_F(ListTableHandlesTest, ownsTheTextOfAStringElement) {
 TEST_F(ListTableHandlesTest, ownsAStepHandleOncePerStep) {
     const uint64_t handle = _slots.flat(nodes({1, 2, 3}));
 
-    const uint64_t first = _table.own(handle, false);
-    const uint64_t second = _table.own(handle, false);
+    const uint64_t first = _table.own(handle);
+    const uint64_t second = _table.own(handle);
 
     EXPECT_EQ(first, second);
     EXPECT_EQ(_table.getSlotCount(), 1u);
@@ -128,18 +128,18 @@ TEST_F(ListTableHandlesTest, ownsAStepHandleOncePerStep) {
 }
 
 TEST_F(ListTableHandlesTest, ownsAHandleOfTheTableAsItIs) {
-    const uint64_t owned = _table.own(_slots.flat(nodes({1, 2, 3})), false);
+    const uint64_t owned = _table.own(_slots.flat(nodes({1, 2, 3})));
 
-    EXPECT_EQ(_table.own(owned, false), owned);
+    EXPECT_EQ(_table.own(owned), owned);
     EXPECT_EQ(_table.getSlotCount(), 1u);
 }
 
 TEST_F(ListTableHandlesTest, ownsAJoinOfTwoOwnedHandlesAsOneSlot) {
-    const uint64_t left = _table.own(_slots.flat(nodes({1, 2})), false);
-    const uint64_t right = _table.own(_slots.flat(nodes({3})), false);
+    const uint64_t left = _table.own(_slots.flat(nodes({1, 2})));
+    const uint64_t right = _table.own(_slots.flat(nodes({3})));
     const size_t copiedBefore = _table.getCopiedCellCount();
 
-    const uint64_t owned = _table.own(_slots.join(left, right), false);
+    const uint64_t owned = _table.own(_slots.join(left, right));
 
     EXPECT_EQ(_table.getCopiedCellCount(), copiedBefore);
     EXPECT_EQ(_table.getSlotCount(), 3u);
@@ -152,7 +152,7 @@ TEST_F(ListTableHandlesTest, ownsAJoinOfTwoOwnedHandlesAsOneSlot) {
 TEST_F(ListTableHandlesTest, ownsTheStepPartsOfAJoinOnce) {
     const uint64_t part = _slots.flat(nodes({7, 8}));
     const uint64_t twice = _slots.join(part, part);
-    const uint64_t owned = _table.own(_slots.join(twice, part), false);
+    const uint64_t owned = _table.own(_slots.join(twice, part));
 
     EXPECT_EQ(_table.getCopiedCellCount(), 2u);
     EXPECT_EQ(_table.getSlotCount(), 3u);
@@ -169,7 +169,7 @@ TEST_F(ListTableHandlesTest, joinsEmptyLists) {
     collectNodes(layOut(joined), ids);
     EXPECT_EQ(ids, (std::vector<uint64_t> {7}));
 
-    const uint64_t empty = _table.own(_slots.join(_slots.flat(nodes({})), _slots.flat(nodes({}))), false);
+    const uint64_t empty = _table.own(_slots.join(_slots.flat(nodes({})), _slots.flat(nodes({}))));
     EXPECT_EQ(ListTable::getSize(empty), 0u);
     EXPECT_TRUE(layOut(empty).empty());
 }
@@ -183,7 +183,7 @@ TEST_F(ListTableHandlesTest, ownsAndLaysOutAChainOfAHundredThousandJoins) {
         chain = _slots.join(chain, _slots.flat(nodes({index})));
     }
 
-    const uint64_t owned = _table.own(chain, false);
+    const uint64_t owned = _table.own(chain);
     _slots.clear();
     reuseTheBuffer();
 
@@ -197,7 +197,7 @@ TEST_F(ListTableHandlesTest, ownsAndLaysOutAChainOfAHundredThousandJoins) {
 }
 
 TEST_F(ListTableHandlesTest, isEmptiedByClear) {
-    _table.own(_slots.flat(nodes({1, 2, 3})), false);
+    _table.own(_slots.flat(nodes({1, 2, 3})));
     _table.clear();
 
     EXPECT_EQ(_table.getSlotCount(), 0u);

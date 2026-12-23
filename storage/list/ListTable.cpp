@@ -6,32 +6,94 @@ using namespace db;
 
 namespace {
 
+// Where own() copies into the run table: the table's own members
+struct RunTableDestination {
+    const ListSlotLifetime& _lifetime;
+    RawBuffer<ListSlot>& _slots;
+    ListContainer& _cells;
+    size_t& _slotCount;
+    size_t& _copiedCellCount;
+
+    const ListSlotLifetime& getLifetime() const { return _lifetime; }
+
+    uint64_t appendSlot(const ListSlot& slot) {
+        _slots.reserveContiguous(1);
+        ListSlot* const kept = _slots.nextPtr();
+        *kept = slot;
+        _slots.commit(1);
+        _slotCount++;
+
+        return ListTable::handleOf(kept);
+    }
+
+    ListView copyCells(ListView list) {
+        _copiedCellCount += list.size();
+
+        return _cells.copy(list);
+    }
+};
+
+// Where own() copies into a storage: the storage's own members
+struct StorageDestination {
+    ListSlotStorage* _storage {nullptr};
+    const ListSlotLifetime& _lifetime;
+    RawBuffer<ListTransientSlot>& _slots;
+    std::unique_ptr<ListContainer>& _cells;
+    size_t& _slotCount;
+    size_t& _copiedCellCount;
+
+    const ListSlotLifetime& getLifetime() const { return _lifetime; }
+
+    uint64_t appendSlot(const ListSlot& slot) {
+        _slots.reserveContiguous(1);
+        ListTransientSlot* const kept = _slots.nextPtr();
+        *kept = ListTransientSlot {._slot = slot, ._storage = _storage};
+        _slots.commit(1);
+        _slotCount++;
+
+        return ListTable::handleOf(kept);
+    }
+
+    ListView copyCells(ListView list) {
+        if (!_cells) {
+            _cells = std::make_unique<ListContainer>();
+        }
+
+        _copiedCellCount += list.size();
+
+        return _cells->copy(list);
+    }
+};
+
 // The handle of @param destination standing for @param handle without a copy: itself where the
 // slots it names live as long as the destination, the copy it forwards to where that copy still
 // does, or 0 where it needs a copy
 template <typename Destination>
-uint64_t keptHandleOf(const Destination& destination, uint64_t handle) {
+[[gnu::always_inline]] inline uint64_t keptHandleOf(const Destination& destination, uint64_t handle) {
     if (!ListTable::namesATransientSlot(handle)) {
         return handle;
     }
 
     const ListTransientSlot& slot = ListTable::transientSlotOf(handle);
     const ListSlotLifetime& lifetime = destination.getLifetime();
+    const ListSlotLifetime* const ownedBy = slot._ownedBy;
+    const bool forwardsHere = ownedBy == &lifetime && slot._ownedEpoch == lifetime.getEpoch();
+    if (forwardsHere) {
+        return slot._owned;
+    }
+
     const ListSlotLifetime& storageLifetime = slot._storage->getLifetime();
     if (&storageLifetime == &lifetime || storageLifetime.outlives(lifetime)) {
         return handle;
     }
 
-    const ListSlotLifetime* const ownedBy = slot._ownedBy;
-    const bool forwardHolds = ownedBy
-                           && ownedBy->getEpoch() == slot._ownedEpoch
-                           && (ownedBy == &lifetime || ownedBy->outlives(lifetime));
+    const bool forwardHolds = ownedBy && ownedBy->getEpoch() == slot._ownedEpoch && ownedBy->outlives(lifetime);
 
     return forwardHolds ? slot._owned : 0;
 }
 
 template <typename Destination>
-void forwardTo(Destination& destination, ListTransientSlot& slot, uint64_t owned) {
+[[gnu::always_inline]] inline void forwardTo(Destination& destination, ListTransientSlot& slot, uint64_t owned) {
     const ListSlotLifetime& lifetime = destination.getLifetime();
 
     slot._owned = owned;
@@ -39,46 +101,70 @@ void forwardTo(Destination& destination, ListTransientSlot& slot, uint64_t owned
     slot._ownedEpoch = lifetime.getEpoch();
 }
 
-// Copies the slots @param handle names that do not live as long as @param destination into it,
-// a join's parts before the join, and returns the handle standing for it there
 template <typename Destination>
-uint64_t ownInto(Destination& destination, uint64_t handle, bool shallow, std::vector<uint64_t>& pending) {
+[[gnu::always_inline]] inline uint64_t copyFlat(Destination& destination, ListTransientSlot& transient) {
+    const ListView elements = ListTable::flatView(transient._slot);
+    const bool keepsElements = transient._storage->getElementsLifetime().outlives(destination.getLifetime());
+    const ListView copied = keepsElements ? elements : destination.copyCells(elements);
+
+    const uint64_t owned = destination.appendSlot(ListSlot {._elements = copied.elements().data(), ._size = copied.size()});
+    forwardTo(destination, transient, owned);
+
+    return owned;
+}
+
+// The copy of @param transient in @param destination where none of its parts needs one first, or 0
+// with @param pendingPart set to the part that does
+template <typename Destination>
+[[gnu::always_inline]] inline uint64_t copyWherePartsAreKept(Destination& destination, ListTransientSlot& transient, uint64_t& pendingPart) {
+    const ListSlot& slot = transient._slot;
+    if (slot._left == 0) {
+        return copyFlat(destination, transient);
+    }
+
+    const uint64_t left = keptHandleOf(destination, slot._left);
+    const uint64_t right = left == 0 ? 0 : keptHandleOf(destination, slot._right);
+    if (left == 0) {
+        pendingPart = slot._left;
+        return 0;
+    } else if (right == 0) {
+        pendingPart = slot._right;
+        return 0;
+    }
+
+    const uint64_t owned = destination.appendSlot(ListSlot {._size = slot._size, ._left = left, ._right = right});
+    forwardTo(destination, transient, owned);
+
+    return owned;
+}
+
+// Copies the parts of @param handle that need a copy, @param pendingPart first, then the slot
+template <typename Destination>
+uint64_t ownPartsInto(Destination& destination, uint64_t handle, uint64_t pendingPart, std::vector<uint64_t>& pending) {
+    pending.clear();
+    pending.push_back(handle);
+    pending.push_back(pendingPart);
+
+    while (!pending.empty()) {
+        if (copyWherePartsAreKept(destination, ListTable::transientSlotOf(pending.back()), pendingPart) != 0) {
+            pending.pop_back();
+        } else {
+            pending.push_back(pendingPart);
+        }
+    }
+
+    return ListTable::transientSlotOf(handle)._owned;
+}
+
+// The handle of @param destination standing for @param handle where it needs no copy or only a
+// copy of its own slot, or 0 with @param pendingPart set to the part that needs a copy first
+template <typename Destination>
+[[gnu::always_inline]] inline uint64_t ownWherePartsAreKept(Destination& destination, uint64_t handle, uint64_t& pendingPart) {
     if (const uint64_t kept = keptHandleOf(destination, handle)) {
         return kept;
     }
 
-    pending.clear();
-    pending.push_back(handle);
-
-    while (!pending.empty()) {
-        const uint64_t next = pending.back();
-        ListTransientSlot& transient = ListTable::transientSlotOf(next);
-        const ListSlot& slot = transient._slot;
-
-        if (keptHandleOf(destination, next) != 0) {
-            pending.pop_back();
-        } else if (slot._left == 0) {
-            const ListView elements = ListTable::flatView(slot);
-            const ListView copied = shallow ? elements : destination.copyCells(elements);
-
-            forwardTo(destination, transient, destination.appendSlot(ListSlot {._elements = copied.elements().data(), ._size = copied.size()}));
-            pending.pop_back();
-        } else {
-            const uint64_t left = keptHandleOf(destination, slot._left);
-            const uint64_t right = keptHandleOf(destination, slot._right);
-
-            if (left == 0) {
-                pending.push_back(slot._left);
-            } else if (right == 0) {
-                pending.push_back(slot._right);
-            } else {
-                forwardTo(destination, transient, destination.appendSlot(ListSlot {._size = slot._size, ._left = left, ._right = right}));
-                pending.pop_back();
-            }
-        }
-    }
-
-    return keptHandleOf(destination, handle);
+    return copyWherePartsAreKept(destination, ListTable::transientSlotOf(handle), pendingPart);
 }
 
 }
@@ -100,50 +186,12 @@ void ListSlotLifetime::setRunLived() {
     _runLived = true;
 }
 
-bool ListSlotLifetime::outlives(const ListSlotLifetime& other) const {
-    if (_runLived) {
-        return true;
-    } else if (!_known || !other._known) {
-        return false;
-    }
-
-    return _begin <= other._begin && other._end <= _end;
-}
-
 ListTable::ListTable()
 {
     _lifetime.setRunLived();
 }
 
 ListTable::~ListTable() {
-}
-
-uint64_t ListTable::handleOf(const ListSlot* slot) {
-    return reinterpret_cast<uintptr_t>(slot);
-}
-
-uint64_t ListTable::handleOf(const ListTransientSlot* slot) {
-    return reinterpret_cast<uintptr_t>(slot) | TRANSIENT_BIT;
-}
-
-bool ListTable::namesATransientSlot(uint64_t handle) {
-    return (handle & TRANSIENT_BIT) != 0;
-}
-
-const ListSlot& ListTable::slotOf(uint64_t handle) {
-    return *reinterpret_cast<const ListSlot*>(handle & ~TRANSIENT_BIT);
-}
-
-ListTransientSlot& ListTable::transientSlotOf(uint64_t handle) {
-    return *reinterpret_cast<ListTransientSlot*>(handle & ~TRANSIENT_BIT);
-}
-
-size_t ListTable::getSize(uint64_t handle) {
-    return slotOf(handle)._size;
-}
-
-ListView ListTable::flatView(const ListSlot& slot) {
-    return ListView {slot._elements, slot._size};
 }
 
 ListView ListTable::layOut(uint64_t handle, ListBuffer<>& layouts, std::vector<uint64_t>& pending) {
@@ -175,24 +223,33 @@ ListView ListTable::layOut(uint64_t handle, ListBuffer<>& layouts, std::vector<u
     return cursor.getView();
 }
 
-uint64_t ListTable::own(uint64_t handle, bool shallow) {
-    return ownInto(*this, handle, shallow, _pending);
+uint64_t ListTable::own(uint64_t handle) {
+    RunTableDestination destination {
+        ._lifetime = _lifetime,
+        ._slots = _slots,
+        ._cells = _lists,
+        ._slotCount = _slotCount,
+        ._copiedCellCount = _copiedCellCount,
+    };
+
+    uint64_t pendingPart = 0;
+    if (const uint64_t owned = ownWherePartsAreKept(destination, handle, pendingPart)) {
+        return owned;
+    }
+
+    return ownParts(handle, pendingPart);
 }
 
-uint64_t ListTable::appendSlot(const ListSlot& slot) {
-    _slots.reserveContiguous(1);
-    ListSlot* const kept = _slots.nextPtr();
-    *kept = slot;
-    _slots.commit(1);
-    _slotCount++;
+[[gnu::noinline]] uint64_t ListTable::ownParts(uint64_t handle, uint64_t pendingPart) {
+    RunTableDestination destination {
+        ._lifetime = _lifetime,
+        ._slots = _slots,
+        ._cells = _lists,
+        ._slotCount = _slotCount,
+        ._copiedCellCount = _copiedCellCount,
+    };
 
-    return handleOf(kept);
-}
-
-ListView ListTable::copyCells(ListView list) {
-    _copiedCellCount += list.size();
-
-    return _lists.copy(list);
+    return ownPartsInto(destination, handle, pendingPart, _pending);
 }
 
 void ListTable::clear() {
@@ -234,25 +291,35 @@ uint64_t ListSlotStorage::join(uint64_t left, uint64_t right) {
     return ListTable::handleOf(slot);
 }
 
-uint64_t ListSlotStorage::own(uint64_t handle, bool shallow) {
-    return ownInto(*this, handle, shallow, _pending);
-}
+uint64_t ListSlotStorage::own(uint64_t handle) {
+    StorageDestination destination {
+        ._storage = this,
+        ._lifetime = _lifetime,
+        ._slots = _slots,
+        ._cells = _cells,
+        ._slotCount = _slotCount,
+        ._copiedCellCount = _copiedCellCount,
+    };
 
-uint64_t ListSlotStorage::appendSlot(const ListSlot& slot) {
-    ListTransientSlot* const kept = nextSlot();
-    *kept = ListTransientSlot {._slot = slot, ._storage = this};
-
-    return ListTable::handleOf(kept);
-}
-
-ListView ListSlotStorage::copyCells(ListView list) {
-    if (!_cells) {
-        _cells = std::make_unique<ListContainer>();
+    uint64_t pendingPart = 0;
+    if (const uint64_t owned = ownWherePartsAreKept(destination, handle, pendingPart)) {
+        return owned;
     }
 
-    _copiedCellCount += list.size();
+    return ownParts(handle, pendingPart);
+}
 
-    return _cells->copy(list);
+[[gnu::noinline]] uint64_t ListSlotStorage::ownParts(uint64_t handle, uint64_t pendingPart) {
+    StorageDestination destination {
+        ._storage = this,
+        ._lifetime = _lifetime,
+        ._slots = _slots,
+        ._cells = _cells,
+        ._slotCount = _slotCount,
+        ._copiedCellCount = _copiedCellCount,
+    };
+
+    return ownPartsInto(destination, handle, pendingPart, _pending);
 }
 
 void ListSlotStorage::clear() {
