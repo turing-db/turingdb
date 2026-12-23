@@ -94,13 +94,14 @@ protected:
     void expectOrderedRows(std::string_view query, const Rows& expected);
     void expectOrderedRows(std::string_view query, const db::ParameterMap& parameters, const Rows& expected);
 
+    void run(std::string_view query, const db::ParameterMap* parameters, Rows& rows);
+
 private:
     const std::string _graphName {"timetable"};
     std::unique_ptr<TuringTestEnv> _env;
     std::unique_ptr<db::QueryInterpreterV3> _interpreter;
 
     void buildTimetable(db::Graph* graph);
-    void run(std::string_view query, const db::ParameterMap* parameters, Rows& rows);
     void expectSortedRows(std::string_view query, const db::ParameterMap* parameters, const Rows& expected);
     void expectRowsInOrder(std::string_view query, const db::ParameterMap* parameters, const Rows& expected);
 };

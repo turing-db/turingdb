@@ -1,0 +1,109 @@
+#include <gtest/gtest.h>
+
+#include <stddef.h>
+
+#include <string>
+
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/MLIRContext.h"
+#include "mlir/IR/OwningOpRef.h"
+#include "mlir/IR/Verifier.h"
+#include "mlir/Parser/Parser.h"
+#include "mlir/Pass/PassManager.h"
+#include "llvm/Support/raw_ostream.h"
+
+#include "DBDialect.h"
+#include "DBOps.h"
+#include "DBPasses.h"
+#include "IRContext.h"
+#include "StorageDialect.h"
+
+#include "IRTestOps.h"
+
+using namespace turing::test;
+
+namespace {
+
+// Two hops of a chain, each formed into a factor reading the name of where it lands. The
+// second reads @param secondProperty.
+std::string twoFactorProgram(const std::string& secondProperty) {
+    return R"mlir(
+func.func @main() {
+  %n = db.scan_nodes() : !db.column<!storage.node_id>
+  %s, %e, %t, %m = db.get_out_edges(%n, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+  %f1 = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %k1, %e1, %t1, %o1 = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    %name = db.get_node_properties(%o1, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
+    db.yield %k1, %o1, %name : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>
+  }
+  %j1:4 = db.dependent_join(%f1, %m, {%s}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.node_id>)
+  %f2 = db.dependent_factor {
+  ^bb0(%k: !db.column<!storage.node_id>):
+    %k1, %e1, %t1, %o1 = db.get_out_edges(%k, {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
+    %name = db.get_node_properties(%o1, ")mlir" + secondProperty + R"mlir(") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
+    db.yield %k1, %o1, %name : !db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>
+  }
+  %j2:4 = db.dependent_join(%f2, %j1#1, {%j1#2}) : (!db.dependent_factor, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.string>>)
+  db.output(%j2#3, %j2#2) names ["first", "second"] : !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.string>>
+  return
+}
+)mlir";
+}
+
+}
+
+// share_dependent_factors makes one op of the factors whose bodies are equal op for op, so the
+// joins naming them share one table
+class ShareDependentFactorsTest : public ::testing::Test {
+protected:
+    ShareDependentFactorsTest() {
+        _context.getOrLoadDialect<mlir::func::FuncDialect>();
+        _context.getOrLoadDialect<mlir::storage::Storage>();
+        _context.getOrLoadDialect<mlir::db::DB>();
+    }
+
+    void shareFactors(const std::string& programText, mlir::OwningOpRef<mlir::ModuleOp>& module) {
+        module = mlir::parseSourceString<mlir::ModuleOp>(programText, mlir::ParserConfig(&_context));
+        ASSERT_TRUE(module);
+
+        mlir::PassManager passManager(&_context);
+        passManager.addPass(mlir::db::createShareDependentFactors());
+        ASSERT_TRUE(mlir::succeeded(passManager.run(*module)));
+        ASSERT_TRUE(mlir::succeeded(mlir::verify(*module)));
+    }
+
+    db::IRContext _context;
+};
+
+TEST_F(ShareDependentFactorsTest, makesOneOpOfTwoEqualFactors) {
+    mlir::OwningOpRef<mlir::ModuleOp> module;
+    shareFactors(twoFactorProgram("name"), module);
+
+    llvm::SmallVector<mlir::db::DependentFactor> factors = collect<mlir::db::DependentFactor>(*module);
+    ASSERT_EQ(factors.size(), 1u);
+
+    llvm::SmallVector<mlir::db::DependentJoin> joins = collect<mlir::db::DependentJoin>(*module);
+    ASSERT_EQ(joins.size(), 2u);
+    EXPECT_EQ(joins[0].getFactorOp(), factors.front());
+    EXPECT_EQ(joins[1].getFactorOp(), factors.front());
+}
+
+TEST_F(ShareDependentFactorsTest, keepsApartFactorsReadingAnotherProperty) {
+    mlir::OwningOpRef<mlir::ModuleOp> module;
+    shareFactors(twoFactorProgram("age"), module);
+
+    EXPECT_EQ(countOps<mlir::db::DependentFactor>(*module), 2u);
+}
+
+TEST_F(ShareDependentFactorsTest, placesTheSharedFactorBeforeItsFirstJoin) {
+    mlir::OwningOpRef<mlir::ModuleOp> module;
+    shareFactors(twoFactorProgram("name"), module);
+
+    llvm::SmallVector<mlir::db::DependentJoin> joins = collect<mlir::db::DependentJoin>(*module);
+    ASSERT_EQ(joins.size(), 2u);
+
+    mlir::Operation* const factor = joins[0].getFactorOp().getOperation();
+    EXPECT_EQ(factor->getNextNode(), joins[0].getOperation());
+}

@@ -257,6 +257,11 @@ def FormDependentFactors : Pass<"form_dependent_factors"> {
     let dependentDialects = ["mlir::db::DB"];
 }
 
+def ShareDependentFactors : Pass<"share_dependent_factors"> {
+    let summary = "Make the db.dependent_factor ops whose bodies are equal op for op one, which every join of theirs names, placed before the first of its joins in the innermost block holding them all";
+    let dependentDialects = ["mlir::db::DB"];
+}
+
 def FoldConstantMapKeys : Pass<"fold_constant_map_keys"> {
     let summary = "Fold a dynamic_map_key whose key column holds one string on every row into the static_map_key of that string, where every row of its map holds a map, a node, an edge or null";
     let dependentDialects = ["mlir::db::DB"];
