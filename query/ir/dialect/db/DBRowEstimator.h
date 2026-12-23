@@ -278,7 +278,8 @@ std::optional<double> estimateSourceRows(Operation* op, const RowEstimator& esti
 // rather than grow it. An unwind makes a row per element of each row's list, whose length
 // is a property of the rows themselves: no statistic of the graph measures it, so it reads
 // at the figure an uncountable source does - where a literal list or a range between
-// literal bounds, whose elements are in the IR, is counted exactly instead.
+// literal bounds, whose elements are in the IR, is counted exactly instead. A dependent join
+// makes the rows its factor makes for a key.
 std::optional<double> estimateRowMultiplier(Operation* op, const RowEstimator& estimator, WalkKnowledge& knowledge);
 
 // The rows a factor makes: the product of what its sources seed it with, a factor crossing
@@ -288,6 +289,10 @@ std::optional<double> estimateRowMultiplier(Operation* op, const RowEstimator& e
 // grouping key makes one row, whatever it reads. A factor seeded from somewhere the db
 // level cannot count - a procedure, a load - counts as an uncountable source's rows.
 double estimateFactorRows(Region& factor, const RowEstimator& estimator);
+
+// The rows a dependent factor makes for one key: what its hops and unwinds make of the key's
+// row, cut by its filters
+double estimateRowsPerKey(DependentFactor factor, const RowEstimator& estimator);
 
 // The rows the scan of a walk's first node makes, and the work the whole walk does. A walk
 // crossing the other side in after its last step, with only joins left, also states what

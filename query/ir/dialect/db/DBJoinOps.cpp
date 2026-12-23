@@ -112,6 +112,30 @@ LogicalResult verifyFactorResults(Operation* op, Region& leftFactor, Region& rig
     return success();
 }
 
+// Whether @param column holds the argument @param argument of the factor's body, as the body
+// left it: what the ops between them carried row for row, filtered and repeated
+bool holdsArgumentAsLeft(Value column, BlockArgument argument) {
+    Value climbed = column;
+    while (const OpResult result = dyn_cast<OpResult>(climbed)) {
+        ColumnCarrierOpInterface carrier = dyn_cast<ColumnCarrierOpInterface>(result.getOwner());
+        if (!carrier) {
+            return false;
+        }
+
+        climbed = carrier.getRowSource(result);
+        if (!climbed) {
+            return false;
+        }
+    }
+
+    return climbed == argument;
+}
+
+// Whether the rows @param op makes for one row depend on the other rows it reads
+bool mixesRows(Operation* op) {
+    return isa<AggregateOpInterface>(op) || isa<Limit, Skip, Sort, RemoveDuplicates, AllRows, EachRow, Output, Union>(op);
+}
+
 }
 
 // Builds the op from just the result types - the left factor's yielded columns
@@ -286,4 +310,164 @@ Value HashJoin::getRowSource(OpResult result) {
 bool HashJoin::getYieldedResultOffset(Region& region, size_t& resultOffset) {
     resultOffset = factorResultOffset(getLeftFactor(), region);
     return true;
+}
+
+void DependentFactor::build(OpBuilder& builder, OperationState& state, TypeRange keyTypes) {
+    const OpBuilder::InsertionGuard guard(builder);
+
+    state.addTypes(DependentFactorType::get(builder.getContext()));
+
+    const llvm::SmallVector<Location> locations(keyTypes.size(), state.location);
+    Region* body = state.addRegion();
+    builder.createBlock(body, {}, keyTypes, locations);
+}
+
+Yield DependentFactor::getBodyYield() {
+    Block& body = getBody().front();
+
+    return body.empty() ? Yield() : dyn_cast<Yield>(body.back());
+}
+
+size_t DependentFactor::getKeyCount() {
+    return getBody().front().getNumArguments();
+}
+
+LogicalResult DependentFactor::verify() {
+    Block& body = getBody().front();
+    const size_t keyCount = body.getNumArguments();
+    Yield yield = getBodyYield();
+
+    if (keyCount == 0) {
+        return emitOpError("takes its key as at least one argument");
+    } else if (!yield) {
+        return emitOpError("ends in a db.yield");
+    } else if (yield.getColumns().size() < keyCount) {
+        return emitOpError("leads its yield with its key, as the body left it");
+    }
+
+    const OperandRange yielded = yield.getColumns();
+    for (size_t keyIndex = 0; keyIndex < keyCount; keyIndex++) {
+        const BlockArgument argument = body.getArgument(static_cast<unsigned>(keyIndex));
+        if (!holdsArgumentAsLeft(yielded[keyIndex], argument)) {
+            return emitOpError("leads its yield with its key, as the body left it: column ")
+                   << keyIndex << " does not hold argument " << keyIndex;
+        }
+    }
+
+    llvm::SmallVector<Value> reads;
+    ::db::collectValuesRead(getOperation(), reads);
+    for (const Value read : reads) {
+        if (!::db::isRunInvariant(read)) {
+            return emitOpError("reads its key, constants and parameters alone");
+        }
+    }
+
+    const WalkResult writes = getOperation()->walk([](Operation* nested) {
+        return nested->hasTrait<OpTrait::WritesGraph>() ? WalkResult::interrupt() : WalkResult::advance();
+    });
+    if (writes.wasInterrupted()) {
+        return emitOpError("writes nothing");
+    }
+
+    for (Operation& op : body) {
+        if (mixesRows(&op)) {
+            return emitOpError("keeps the rows of each key apart, which ")
+                   << op.getName() << " does not";
+        }
+    }
+
+    return success();
+}
+
+DependentFactor DependentJoin::getFactorOp() {
+    return getFactor().getDefiningOp<DependentFactor>();
+}
+
+ResultRange DependentJoin::getKeyResults() {
+    return getResults().take_front(getKeys().size());
+}
+
+ResultRange DependentJoin::getFactorResults() {
+    return getResults().drop_front(getKeys().size()).drop_back(getColumnsToCarry().size());
+}
+
+ResultRange DependentJoin::getCarriedResults() {
+    return getResults().take_back(getColumnsToCarry().size());
+}
+
+LogicalResult DependentJoin::verify() {
+    DependentFactor factor = getFactorOp();
+    if (!factor) {
+        return emitOpError("names a db.dependent_factor");
+    }
+
+    Block& body = factor.getBody().front();
+    const OperandRange keys = getKeys();
+    if (keys.size() != body.getNumArguments()) {
+        return emitOpError("takes one key column per argument of its factor, ")
+               << body.getNumArguments() << ", but has " << keys.size();
+    }
+
+    for (size_t keyIndex = 0; keyIndex < keys.size(); keyIndex++) {
+        if (keys[keyIndex].getType() != body.getArgument(static_cast<unsigned>(keyIndex)).getType()) {
+            return emitOpError("key column ") << keyIndex << " must have the type of its factor's argument";
+        }
+    }
+
+    Yield yield = factor.getBodyYield();
+    if (!yield) {
+        return emitOpError("names a db.dependent_factor whose body ends in a db.yield");
+    }
+
+    llvm::SmallVector<Type> expectedTypes;
+    for (const Value key : keys) {
+        expectedTypes.push_back(key.getType());
+    }
+    for (const Value column : yield.getColumns().drop_front(keys.size())) {
+        expectedTypes.push_back(column.getType());
+    }
+    for (const Value column : getColumnsToCarry()) {
+        expectedTypes.push_back(column.getType());
+    }
+
+    const Operation::result_type_range resultTypes = getResultTypes();
+    if (resultTypes.size() != expectedTypes.size()) {
+        return emitOpError("expects ") << expectedTypes.size()
+                                       << " results, the key, the columns its factor adds and the carry set, but has "
+                                       << resultTypes.size();
+    }
+
+    for (size_t resultIndex = 0; resultIndex < expectedTypes.size(); resultIndex++) {
+        if (resultTypes[resultIndex] != expectedTypes[resultIndex]) {
+            return emitOpError("result ") << resultIndex << " must be " << expectedTypes[resultIndex];
+        }
+    }
+
+    return success();
+}
+
+bool DependentJoin::getCarrySet(CarrySet& carrySet) {
+    const MutableOperandRange carried = getCarrySetMutable();
+    carrySet = CarrySet {._operandOffset = operandRunOffset(carried),
+                         ._resultOffset = getNumResults() - carried.size(),
+                         ._count = carried.size()};
+    return true;
+}
+
+MutableOperandRange DependentJoin::getCarrySetMutable() {
+    return getColumnsToCarryMutable();
+}
+
+Value DependentJoin::getRowSource(OpResult result) {
+    const OperandRange keys = getKeys();
+    const size_t resultNumber = result.getResultNumber();
+    if (resultNumber < keys.size()) {
+        return keys[resultNumber];
+    }
+
+    return carrySetRowSource(getOperation(), result);
+}
+
+double DependentJoin::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
 }

@@ -40,6 +40,7 @@ add_mlir_library(turing_db_ir_storagedialect_s
   PropertyScanLiteral.cpp
   BoundEntityIDs.cpp
   BoundValueFormat.cpp
+  KeysAndCarrySetFormat.cpp
 
   DEPENDS
   StorageDialectIncGen
