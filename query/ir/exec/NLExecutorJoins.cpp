@@ -434,18 +434,33 @@ void NLExecutor::runDependentReset(NLExecutionContext* context, NLFunctionData* 
 
 void NLExecutor::runDependentEnter(NLExecutionContext* context, NLFunctionData* data) {
     NLDependentEnterData* enter = static_cast<NLDependentEnterData*>(data);
-    NLDependentBuffer* buffer = enter->getBuffer();
+    NLDependentSite* site = enter->getSite();
+    NLDependentBuffer* shared = site->getShared();
 
     const std::vector<const Column*>& keys = enter->getKeyColumns();
     const size_t rowCount = keys.front()->size();
-    buffer->enter(keys, rowCount);
+    shared->enter(keys, rowCount);
+
+    const NLDependentJoinSettings& settings = context->getDependentJoinSettings();
+    const double knownRows = static_cast<double>(shared->getKnownRowCount());
+    const bool repeatsKeys = rowCount == 0 || knownRows >= settings._minHitRate * static_cast<double>(rowCount);
+    const bool keepsRows = repeatsKeys && shared->getCellCount() < settings._maxTableCells;
+
+    NLDependentBuffer* buffer = shared;
+    if (!keepsRows) {
+        shared->abandonBatch();
+        buffer = site->getScratch();
+        buffer->reset();
+        buffer->enter(keys, rowCount);
+    }
+    site->setTarget(buffer);
 
     const std::vector<size_t>& rowSlots = buffer->getRowSlots();
     std::vector<uint64_t>& slots = enter->getSlots()->getRaw();
     slots.resize(rowCount);
     std::copy_n(rowSlots.begin(), rowCount, slots.begin());
 
-    const std::span<const size_t> newKeyRows = buffer->getNewKeyRows();
+    const std::span<const size_t> newKeyRows = buffer->getKeyRowsToCompute();
     for (const NLCarriedColumn& key : enter->getNewKeys()) {
         const NLGatherFunction gather = key.getGatherFunc();
         gather(key.getInput(), newKeyRows, key.getOutput());
@@ -454,19 +469,23 @@ void NLExecutor::runDependentEnter(NLExecutionContext* context, NLFunctionData* 
 
 void NLExecutor::runDependentCollect(NLExecutionContext* context, NLFunctionData* data) {
     NLDependentCollectData* collect = static_cast<NLDependentCollectData*>(data);
-    NLDependentBuffer* buffer = collect->getBuffer();
+    const NLDependentSite* site = collect->getSite();
+    NLDependentBuffer* buffer = site->getTarget();
 
     const std::vector<const Column*>& keys = collect->getKeyColumns();
     buffer->file(keys, keys.front()->size());
 
-    for (const NLSortCollectData::Append& append : collect->appends()) {
+    const std::vector<NLSortCollectData::Append>& appends = site->readsScratch() ? collect->scratchAppends() : collect->sharedAppends();
+    for (const NLSortCollectData::Append& append : appends) {
         appendCollectedChunk(append, buffer->values());
     }
 }
 
 void NLExecutor::runDependentProbeLoop(NLExecutionContext* context, NLFunctionData* data) {
     NLDependentProbeLoopData* probe = static_cast<NLDependentProbeLoopData*>(data);
-    NLDependentBuffer* buffer = probe->getBuffer();
+    const NLDependentSite* site = probe->getSite();
+    NLDependentBuffer* buffer = site->getTarget();
+    const std::vector<NLCarriedColumn>& tableColumns = site->readsScratch() ? probe->scratchTableColumns() : probe->sharedTableColumns();
     buffer->seal();
 
     const std::vector<uint64_t>& slots = probe->getSlots()->getRaw();
@@ -522,7 +541,7 @@ void NLExecutor::runDependentProbeLoop(NLExecutionContext* context, NLFunctionDa
             gather(column.getInput(), probePairs, column.getOutput());
         }
 
-        for (const NLCarriedColumn& column : probe->tableColumns()) {
+        for (const NLCarriedColumn& column : tableColumns) {
             const NLGatherFunction gather = column.getGatherFunc();
             gather(column.getInput(), tablePairs, column.getOutput());
         }

@@ -222,8 +222,18 @@ void NLTranslator::translateDependentEnter(nl::DependentEnter enter, NLStmtConta
     NLDependentBuffer* table = dependentBufferFor(state);
     keyDependentBuffer(state, enter.getKeys());
 
+    NLDependentSite* site = _program->allocDependentSite(table);
+    NLDependentBuffer* scratch = site->getScratch();
+    for (const NLGroupHashKey& key : table->getKeys()) {
+        scratch->addKey(key);
+    }
+    scratch->chooseTable();
+
+    _openDependentSites[state] = site;
+    _dependentSitesBySlots[enter.getSlots()] = site;
+
     ColumnVector<uint64_t>* slots = static_cast<ColumnVector<uint64_t>*>(allocColumn(enter.getSlots()));
-    NLDependentEnterData* data = _program->allocFunctionData<NLDependentEnterData>(table, slots);
+    NLDependentEnterData* data = _program->allocFunctionData<NLDependentEnterData>(site, slots);
 
     for (const auto [key, newKey] : llvm::zip_equal(enter.getKeys(), enter.getNewKeys())) {
         data->addKey(NLCarriedColumn(getColumn(key),
@@ -254,7 +264,20 @@ void NLTranslator::translateDependentCollect(nl::DependentCollect collect, NLStm
         throw IRException("every nl.dependent_collect of a table must collect its columns");
     }
 
-    NLDependentCollectData* data = _program->allocFunctionData<NLDependentCollectData>(table);
+    const auto siteIt = _openDependentSites.find(state);
+    if (siteIt == _openDependentSites.end()) {
+        throw IRException("an nl.dependent_collect must follow the nl.dependent_enter of its join");
+    }
+
+    NLDependentSite* site = siteIt->second;
+    NLDependentBuffer* scratch = site->getScratch();
+    if (scratch->getColumnBuffers().empty()) {
+        for (const mlir::Type columnType : columnTypes) {
+            scratch->addColumnBuffer(allocColumnForChunkType(columnType));
+        }
+    }
+
+    NLDependentCollectData* data = _program->allocFunctionData<NLDependentCollectData>(site);
     for (const mlir::Value key : collect.getKeys()) {
         data->addKeyColumn(getColumn(key));
     }
@@ -266,14 +289,18 @@ void NLTranslator::translateDependentCollect(nl::DependentCollect collect, NLStm
             throw IRException("every nl.dependent_collect of a table must collect columns of its types");
         }
 
-        Column* bufferColumn = table->getColumnBuffers()[columnIndex];
-        const NLOwnedAppendFunction appendOwned = NLExecutor::selectOwnedAppendFunction(bufferColumn);
-        const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(chunkType);
+        for (NLDependentBuffer* const kept : {table, scratch}) {
+            Column* bufferColumn = kept->getColumnBuffers()[columnIndex];
+            const NLOwnedAppendFunction appendOwned = NLExecutor::selectOwnedAppendFunction(bufferColumn);
+            const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(chunkType);
+            const NLSortCollectData::Append collected {getColumn(column), bufferColumn, append, appendOwned};
 
-        data->addAppend(NLSortCollectData::Append {getColumn(column),
-                                                   bufferColumn,
-                                                   append,
-                                                   appendOwned});
+            if (kept == table) {
+                data->addSharedAppend(collected);
+            } else {
+                data->addScratchAppend(collected);
+            }
+        }
     }
 
     body->emplaceStmt(&NLExecutor::runDependentCollect, data);
@@ -294,8 +321,14 @@ void NLTranslator::translateDependentProbeLoop(const IteratorConfig& config,
         throw IRException("nl.dependent_probe emits one column per column it pairs and per column of its table");
     }
 
+    const auto siteIt = _dependentSitesBySlots.find(config._dependentSlots);
+    if (siteIt == _dependentSitesBySlots.end()) {
+        throw IRException("nl.dependent_probe must read the slots of an nl.dependent_enter");
+    }
+
+    NLDependentSite* site = siteIt->second;
     const ColumnVector<uint64_t>* slots = static_cast<const ColumnVector<uint64_t>*>(getColumn(config._dependentSlots));
-    NLDependentProbeLoopData* data = _program->allocFunctionData<NLDependentProbeLoopData>(table, slots);
+    NLDependentProbeLoopData* data = _program->allocFunctionData<NLDependentProbeLoopData>(site, slots);
     data->setLimit(limit);
 
     data->getProbeIndices()->reserve(_program->getChunkSize());
@@ -323,9 +356,9 @@ void NLTranslator::translateDependentProbeLoop(const IteratorConfig& config,
         Column* output = allocColumnForChunkType(tableType);
         _valueSlots[bound] = output;
 
-        data->addTableColumn(NLCarriedColumn(table->getColumnBuffers()[columnIndex],
-                                             output,
-                                             selectGatherForChunkType(tableType)));
+        const NLGatherFunction gather = selectGatherForChunkType(tableType);
+        data->addSharedTableColumn(NLCarriedColumn(table->getColumnBuffers()[columnIndex], output, gather));
+        data->addScratchTableColumn(NLCarriedColumn(site->getScratch()->getColumnBuffers()[columnIndex], output, gather));
     }
 
     body->emplaceStmt(&NLExecutor::runDependentProbeLoop, data);

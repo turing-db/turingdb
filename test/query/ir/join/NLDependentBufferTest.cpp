@@ -67,7 +67,7 @@ TEST(NLDependentBufferTest, numbersEachKeyOnceInTheOrderItFirstAppears) {
     enter(buffer, {7, 3, 7, 7, 5}, keys);
 
     EXPECT_EQ(buffer.getRowSlots(), (std::vector<size_t> {0, 1, 0, 0, 2}));
-    EXPECT_EQ(buffer.getNewKeyRows(), (std::vector<size_t> {0, 1, 4}));
+    EXPECT_EQ(buffer.getKeyRowsToCompute(), (std::vector<size_t> {0, 1, 4}));
     EXPECT_EQ(buffer.getSlotCount(), 3);
 }
 
@@ -83,7 +83,48 @@ TEST(NLDependentBufferTest, entersNoNewKeyForKeysSeenInAnEarlierChunk) {
     enter(buffer, {3, 9, 7}, keys);
 
     EXPECT_EQ(buffer.getRowSlots(), (std::vector<size_t> {1, 2, 0}));
-    EXPECT_EQ(buffer.getNewKeyRows(), (std::vector<size_t> {1}));
+    EXPECT_EQ(buffer.getKeyRowsToCompute(), (std::vector<size_t> {1}));
+}
+
+TEST(NLDependentBufferTest, countsTheRowsWhoseKeyAnEarlierEnterNumbered) {
+    NLDependentBuffer buffer;
+    addNodeKey(buffer);
+    buffer.chooseTable();
+
+    ColumnVector<NodeID> keys;
+    enter(buffer, {7, 3, 7}, keys);
+    EXPECT_EQ(buffer.getKnownRowCount(), 0u);
+    buffer.seal();
+
+    enter(buffer, {7, 5, 5, 3}, keys);
+    EXPECT_EQ(buffer.getKnownRowCount(), 2u);
+}
+
+// A join that keeps no row of a chunk abandons its batch: the keys stay numbered, and the next
+// enter that brings them runs the body for them again
+TEST(NLDependentBufferTest, computesAgainTheKeysOfAnAbandonedBatch) {
+    NLDependentBuffer buffer;
+    addNodeKey(buffer);
+    buffer.chooseTable();
+
+    ColumnVector<NodeID> keys;
+    enter(buffer, {7, 3}, keys);
+    buffer.abandonBatch();
+
+    enter(buffer, {3, 9, 7}, keys);
+
+    EXPECT_EQ(buffer.getRowSlots(), (std::vector<size_t> {1, 2, 0}));
+    EXPECT_EQ(buffer.getKeyRowsToCompute(), (std::vector<size_t> {0, 1, 2}));
+    EXPECT_EQ(buffer.getKnownRowCount(), 2u);
+
+    file(buffer, {3, 7, 9, 3}, keys);
+    buffer.seal();
+
+    std::vector<size_t> rows;
+    collectRun(buffer, 1, rows);
+    EXPECT_EQ(rows, (std::vector<size_t> {0, 3}));
+    collectRun(buffer, 0, rows);
+    EXPECT_EQ(rows, (std::vector<size_t> {1}));
 }
 
 TEST(NLDependentBufferTest, holdsTheRowsOfEachKeyAsOneRunInTheOrderTheyWereFiled) {
@@ -163,6 +204,6 @@ TEST(NLDependentBufferTest, forgetsEveryKeyAndRowWhenReset) {
     enter(buffer, {3}, keys);
 
     EXPECT_EQ(buffer.getRowSlots(), (std::vector<size_t> {0}));
-    EXPECT_EQ(buffer.getNewKeyRows(), (std::vector<size_t> {0}));
+    EXPECT_EQ(buffer.getKeyRowsToCompute(), (std::vector<size_t> {0}));
     EXPECT_EQ(buffer.getRowCount(), 0);
 }

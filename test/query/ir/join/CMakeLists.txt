@@ -103,3 +103,6 @@ add_ir_tests(test_query_ir_dependent_join DependentJoinTest.cpp)
 # The chunked dependent join cases bring keys all new, all seen and mixed, and keys whose
 # rows span chunks.
 add_ir_tests(test_query_ir_dependent_join_chunked DependentJoinChunkedTest.cpp)
+add_ir_tests(test_query_ir_dependent_join_bypass DependentJoinBypassTest.cpp)
+target_sources(test_query_ir_dependent_join_bypass PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../memory/HeapSamplingSink.cpp)
+target_include_directories(test_query_ir_dependent_join_bypass PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../memory)

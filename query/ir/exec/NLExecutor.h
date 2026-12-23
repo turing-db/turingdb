@@ -33,6 +33,8 @@ public:
 
     void run();
 
+    NLExecutionContext& getContext() { return _ctxt; }
+
     static void runScanNodesLoop(NLExecutionContext* context, NLFunctionData* data);
     static void runScanNodesByLabelLoop(NLExecutionContext* context, NLFunctionData* data);
 
