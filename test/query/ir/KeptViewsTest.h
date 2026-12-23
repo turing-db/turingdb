@@ -1,0 +1,54 @@
+#pragma once
+
+#include <stddef.h>
+
+#include <string_view>
+
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+
+#include "NLFunctionData.h"
+
+#include "IRTestRows.h"
+#include "WriteQueryTest.h"
+
+namespace turing::test {
+
+// What a buffer keeps of a query's views: the rows it emits at small chunk sizes, which must be
+// those of one step, and the values its store copied once a run at function scope ended
+class KeptViewsTest : public WriteQueryTest {
+public:
+    // The values the store of a buffer's reset data holds
+    using ValueCountFunction = size_t (*)(const db::NLFunctionData* resetData);
+
+protected:
+    void expectTheRowsOfOneStep(std::string_view query);
+
+    // The values the buffer whose reset @param reset runs at function scope copied in a run of
+    // @param query at chunk size 2
+    void storedValueCount(std::string_view query,
+                          db::NLHandlerFunction reset,
+                          ValueCountFunction valueCount,
+                          size_t& count);
+
+    // The rows of the nl program @param programText at @param chunkSize, sorted, and the values
+    // the buffer whose reset @param reset runs at function scope copied
+    void runProgram(std::string_view programText,
+                    size_t chunkSize,
+                    db::NLHandlerFunction reset,
+                    ValueCountFunction valueCount,
+                    Rows& rows,
+                    size_t& count);
+
+private:
+    void sortedRowsAt(std::string_view query, size_t chunkSize, Rows& rows);
+
+    void executeFunction(mlir::func::FuncOp function,
+                         const db::GraphView& view,
+                         size_t chunkSize,
+                         db::NLHandlerFunction reset,
+                         ValueCountFunction valueCount,
+                         Rows& rows,
+                         size_t& count);
+};
+
+}

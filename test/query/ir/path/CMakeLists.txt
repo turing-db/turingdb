@@ -203,3 +203,6 @@ add_call_v3_test(test_query_ir_quantified_hop_pattern_comprehension QuantifiedHo
 add_turing_test(test_query_ir_explore_every_hop_ends ExploreEveryHopEndsTest.cpp)
 
 add_turing_test(test_query_ir_explore_repeated_seed ExploreRepeatedSeedTest.cpp)
+
+# A sort and a row buffer keep a variable-length path past the step that matched it.
+add_call_v3_test(test_query_ir_path_ref_buffer PathRefBufferTest.cpp)
