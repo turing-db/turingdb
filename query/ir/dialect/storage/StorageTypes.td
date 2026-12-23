@@ -195,6 +195,51 @@ def Map : StorageType<"Map", "map"> {
         }];
 }
 
+def Record : StorageType<"Record", "record"> {
+    let summary = "A map whose keys the query spells";
+    let description = [{
+        The element type of a chunk holding one map per row, where the query spells the
+        keys and the values under one key share a type - what `{arrival: t, path: p}`
+        builds:
+
+          !storage.record<arrival: i64, path: !storage.list<!storage.node_id>>
+
+        The fields are sorted by name and no name repeats, as the keys of a stored map
+        are, so one set of fields is one type in whatever order the query wrote them. A
+        name that is not a bare identifier is quoted. A record is a map to whatever reads
+        it: the type adds which keys every row holds and the type of each one's values.
+    }];
+
+    let parameters = (ins ArrayRefParameter<"::mlir::StringAttr">:$fieldNames,
+                          ArrayRefParameter<"::mlir::Type">:$fieldTypes);
+
+    let skipDefaultBuilders = 1;
+
+    let builders = [
+        TypeBuilder<(ins "::llvm::MutableArrayRef<std::pair<::mlir::StringAttr, ::mlir::Type>>":$fields), [{
+            ::llvm::SmallVector<::mlir::StringAttr> fieldNames;
+            ::llvm::SmallVector<::mlir::Type> fieldTypes;
+            splitSortedFields(fields, fieldNames, fieldTypes);
+
+            return $_get($_ctxt, fieldNames, fieldTypes);
+        }]>
+    ];
+
+    let extraClassDeclaration = [{
+        size_t size() const { return getFieldNames().size(); }
+
+        // The type of the values under @param name, or no type for a key the record lacks
+        ::mlir::Type lookup(::llvm::StringRef name) const;
+
+        static void splitSortedFields(::llvm::MutableArrayRef<std::pair<::mlir::StringAttr, ::mlir::Type>> fields,
+                                      ::llvm::SmallVectorImpl<::mlir::StringAttr>& fieldNames,
+                                      ::llvm::SmallVectorImpl<::mlir::Type>& fieldTypes);
+    }];
+
+    let hasCustomAssemblyFormat = 1;
+    let genVerifyDecl = 1;
+}
+
 // One string array per entity of a MERGE pattern: the label set of each chain node,
 // or the property names of each node and each hop. Both db.merge and nl.merge carry
 // these lists, so the constraint lives beside the types the two dialects share.

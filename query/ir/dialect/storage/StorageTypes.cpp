@@ -1,5 +1,7 @@
 #include "StorageTypes.h"
 
+#include <algorithm>
+
 #include "StorageDialect.h"
 #include "NullLiteralType.h"
 
@@ -89,6 +91,105 @@ mlir::Type mlir::storage::joinedElementType(Type lhs, Type rhs) {
 
 bool mlir::storage::namesASchemaID(Type type) {
     return isa<LabelIDType, EdgeTypeIDType, PropertyTypeIDType, ValueTypeType>(type);
+}
+
+void RecordType::splitSortedFields(llvm::MutableArrayRef<std::pair<mlir::StringAttr, mlir::Type>> fields,
+                                   llvm::SmallVectorImpl<mlir::StringAttr>& fieldNames,
+                                   llvm::SmallVectorImpl<mlir::Type>& fieldTypes) {
+    std::ranges::stable_sort(fields, [](const auto& lhs, const auto& rhs) {
+        return lhs.first.getValue() < rhs.first.getValue();
+    });
+
+    fieldNames.reserve(fields.size());
+    fieldTypes.reserve(fields.size());
+
+    for (const auto& [name, type] : fields) {
+        fieldNames.push_back(name);
+        fieldTypes.push_back(type);
+    }
+}
+
+mlir::Type RecordType::lookup(llvm::StringRef name) const {
+    const llvm::ArrayRef<mlir::StringAttr> fieldNames = getFieldNames();
+    const auto nameIt = std::ranges::lower_bound(fieldNames, name, {}, &mlir::StringAttr::getValue);
+
+    const bool holdsTheField = nameIt != fieldNames.end() && nameIt->getValue() == name;
+    if (!holdsTheField) {
+        return {};
+    }
+
+    return getFieldTypes()[nameIt - fieldNames.begin()];
+}
+
+mlir::LogicalResult RecordType::verify(llvm::function_ref<mlir::InFlightDiagnostic()> emitError,
+                                       llvm::ArrayRef<mlir::StringAttr> fieldNames,
+                                       llvm::ArrayRef<mlir::Type> fieldTypes) {
+    if (fieldNames.size() != fieldTypes.size()) {
+        return emitError() << "a record holds one type per field, not " << fieldTypes.size() << " for " << fieldNames.size();
+    }
+
+    for (size_t index = 0; index < fieldNames.size(); index++) {
+        const bool holdsAField = fieldNames[index] && fieldTypes[index];
+        if (!holdsAField) {
+            return emitError() << "a record field needs a name and a type";
+        } else if (index == 0) {
+            continue;
+        }
+
+        const llvm::StringRef previous = fieldNames[index - 1].getValue();
+        const llvm::StringRef current = fieldNames[index].getValue();
+
+        if (previous >= current) {
+            return emitError() << "the fields of a record are sorted and distinct, and '" << current
+                               << "' follows '" << previous << "'";
+        }
+    }
+
+    return mlir::success();
+}
+
+mlir::Type RecordType::parse(mlir::AsmParser& parser) {
+    const llvm::SMLoc location = parser.getCurrentLocation();
+    llvm::SmallVector<std::pair<mlir::StringAttr, mlir::Type>> fields;
+
+    const auto parseField = [&]() -> mlir::ParseResult {
+        std::string name;
+        mlir::Type type;
+
+        if (parser.parseKeywordOrString(&name) || parser.parseColon() || parser.parseType(type)) {
+            return mlir::failure();
+        }
+
+        fields.emplace_back(mlir::StringAttr::get(parser.getContext(), name), type);
+        return mlir::success();
+    };
+
+    if (parser.parseCommaSeparatedList(mlir::AsmParser::Delimiter::LessGreater, parseField)) {
+        return {};
+    }
+
+    return RecordType::getChecked([&]() { return parser.emitError(location); },
+                                  parser.getContext(),
+                                  llvm::MutableArrayRef<std::pair<mlir::StringAttr, mlir::Type>> {fields});
+}
+
+void RecordType::print(mlir::AsmPrinter& printer) const {
+    const llvm::ArrayRef<mlir::StringAttr> fieldNames = getFieldNames();
+    const llvm::ArrayRef<mlir::Type> fieldTypes = getFieldTypes();
+
+    printer << "<";
+
+    for (size_t index = 0; index < fieldNames.size(); index++) {
+        if (index > 0) {
+            printer << ", ";
+        }
+
+        printer.printKeywordOrString(fieldNames[index].getValue());
+        printer << ": ";
+        printer.printType(fieldTypes[index]);
+    }
+
+    printer << ">";
 }
 
 #define GET_TYPEDEF_CLASSES
