@@ -8,11 +8,20 @@
 
 namespace db {
 
+// Under ASan an emptied buffer frees its chunks, so a view read past the clear reads freed
+// memory and is reported, where a kept chunk would hand it the next fill's bytes
+#if defined(__SANITIZE_ADDRESS__)
+inline constexpr bool BUFFERS_KEEP_CHUNKS = false;
+#else
+inline constexpr bool BUFFERS_KEEP_CHUNKS = true;
+#endif
+
 // A linked list of chunks that never move, so a pointer into one stays valid until clear().
 // The first chunk holds N elements and each next one twice the last, up to 1 MiB, or the
 // reservation it is made for when that is larger. clear() keeps the chunks of up to 1 MiB,
-// MAX_KEPT_BYTES of them at most, and the next fills reuse them. A buffer holding no chunk
-// points at BufferChunk::empty(), which the first reservation replaces.
+// MAX_KEPT_BYTES of them at most, and the next fills reuse them; it keeps none where
+// BUFFERS_KEEP_CHUNKS is false. A buffer holding no chunk points at BufferChunk::empty(),
+// which the first reservation replaces.
 template <typename T, size_t N = 4096>
 class RawBuffer {
 public:
