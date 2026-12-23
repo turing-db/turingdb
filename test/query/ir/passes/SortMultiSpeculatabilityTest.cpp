@@ -103,9 +103,9 @@ TEST_F(SortMultiSpeculatabilityTest, sortsANullElement) {
   %one = db.constant(1 : i64)
   %m = db.make_map(%one) keys ["a"] : !integers
   %null = db.constant("" : !storage.nullable<none>)
-  %maps = db.make_list(%m, %null) : (!db.column<!storage.map>, !db.column<!storage.nullable<none>>) -> !maps
+  %maps = db.make_list(%m, %null) : (!db.column<!storage.record<a: i64>>, !db.column<!storage.nullable<none>>) -> !db.column<!storage.list<!storage.record<a: i64>>>
   %fields = db.constant(["a" : !storage.string])
-  %r = db.sort_multi(%maps) fields %fields : (!maps, !fields) -> !unresolved
+  %r = db.sort_multi(%maps) fields %fields : (!db.column<!storage.list<!storage.record<a: i64>>>, !fields) -> !unresolved
 )mlir"),
               Speculatable);
 }

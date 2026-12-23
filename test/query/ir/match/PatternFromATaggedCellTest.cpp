@@ -73,7 +73,7 @@ TEST_F(PatternFromATaggedCellTest, raisesOnAValueThatIsNotANode) {
 }
 
 TEST_F(PatternFromATaggedCellTest, raisesOnARelationshipWhereANodeIsExpected) {
-    runQueryExpectingError("MATCH (:Person {name: 'Remy'})-[r:KNOWS_WELL]->() WITH {rel: r} AS m WITH m.rel AS p "
+    runQueryExpectingError("MATCH (:Person {name: 'Remy'})-[r:KNOWS_WELL]->() WITH [{rel: r}][0] AS m WITH m.rel AS p "
                            "MATCH (p)-[:KNOWS_WELL]->(f) RETURN f.name",
                            "A pattern reads a node");
 }
@@ -226,7 +226,7 @@ TEST_F(PatternFromATaggedCellTest, matchesNothingFromANullRelationship) {
 }
 
 TEST_F(PatternFromATaggedCellTest, raisesOnANodeWhereARelationshipIsExpected) {
-    runQueryExpectingError("MATCH (n:Person {name: 'Remy'}) WITH {rel: n} AS m WITH m.rel AS r "
+    runQueryExpectingError("MATCH (n:Person {name: 'Remy'}) WITH [{rel: n}][0] AS m WITH m.rel AS r "
                            "MATCH (x)-[r]->(y) RETURN x.name",
                            "A pattern reads a relationship");
 }

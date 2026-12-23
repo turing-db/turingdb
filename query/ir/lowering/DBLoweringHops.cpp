@@ -17,7 +17,7 @@ void DBLowering::lowerGetOutEdges(mlir::db::GetOutEdges getOutEdges) {
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : getOutEdges.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     setInsertionInto(ownerBlock(inputChunk));
@@ -36,7 +36,7 @@ void DBLowering::lowerGetInEdges(mlir::db::GetInEdges getInEdges) {
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : getInEdges.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     setInsertionInto(ownerBlock(inputChunk));
@@ -52,7 +52,7 @@ void DBLowering::lowerGetEdges(mlir::db::GetEdges getEdges) {
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : getEdges.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     setInsertionInto(ownerBlock(inputChunk));
@@ -69,7 +69,7 @@ void DBLowering::lowerGetOutEdgesByType(mlir::db::GetOutEdgesByType getOutEdgesB
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : getOutEdgesByType.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     setInsertionInto(ownerBlock(inputChunk));
@@ -89,7 +89,7 @@ void DBLowering::lowerGetInEdgesByType(mlir::db::GetInEdgesByType getInEdgesByTy
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : getInEdgesByType.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     setInsertionInto(ownerBlock(inputChunk));
@@ -108,7 +108,7 @@ void DBLowering::lowerGetOutEdgesByLabel(mlir::db::GetOutEdgesByLabel getOutEdge
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : getOutEdgesByLabel.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     setInsertionInto(ownerBlock(inputChunk));
@@ -129,7 +129,7 @@ void DBLowering::lowerGetInEdgesByLabel(mlir::db::GetInEdgesByLabel getInEdgesBy
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : getInEdgesByLabel.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     setInsertionInto(ownerBlock(inputChunk));
@@ -147,7 +147,7 @@ void DBLowering::lowerGetOutEdgesByTypeAndLabel(mlir::db::GetOutEdgesByTypeAndLa
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : getOutEdgesByTypeAndLabel.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     setInsertionInto(ownerBlock(inputChunk));
@@ -166,7 +166,7 @@ void DBLowering::lowerGetInEdgesByTypeAndLabel(mlir::db::GetInEdgesByTypeAndLabe
 
     llvm::SmallVector<mlir::Value, 4> carriedChunks;
     for (const mlir::Value carriedColumn : getInEdgesByTypeAndLabel.getColumnsToFilter()) {
-        carriedChunks.push_back(mapValue(carriedColumn));
+        carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     setInsertionInto(ownerBlock(inputChunk));

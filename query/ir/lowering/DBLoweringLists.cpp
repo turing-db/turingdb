@@ -10,6 +10,7 @@
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SetVector.h"
 
+#include "NLChunkTypes.h"
 #include "NLOps.h"
 #include "DBLoweringChunkTypes.h"
 
@@ -73,7 +74,7 @@ bool holdsAMapPerRow(mlir::Type chunkType) {
     const auto nullable = mlir::dyn_cast<storage::NullableType>(element);
     const mlir::Type read = nullable ? nullable.getValueType() : element;
 
-    return mlir::isa<storage::MapType, storage::AnyType>(read);
+    return mlir::isa<storage::MapType, storage::RecordType, storage::AnyType>(read);
 }
 
 bool holdsAnEntityPerRow(mlir::Type chunkType) {
@@ -105,13 +106,13 @@ void DBLowering::lowerElementOperands(mlir::Operation* op,
     mlir::MLIRContext* const context = _builder.getContext();
 
     for (const mlir::Value carriedColumn : carried) {
-        operands._carriedChunks.push_back(mapValue(carriedColumn));
+        operands._carriedChunks.push_back(carriedValue(carriedColumn));
     }
 
     // A constant source holds one cell standing for every row rather than one per row, so
     // it is laid out over the rows it is read against - as lowerUnwind lays its own out
     const mlir::Value cardinality = cardinalityDriver(operands._carriedChunks);
-    operands._sourceChunk = rowAlignedChunk(mapValue(source), cardinality);
+    operands._sourceChunk = rowAlignedChunk(carriedValue(source), cardinality);
 
     const mlir::Type sourceElement = mlir::cast<nl::ChunkType>(operands._sourceChunk.getType()).getElementType();
 
@@ -130,7 +131,7 @@ void DBLowering::lowerElementOperands(mlir::Operation* op,
     mlir::getUsedValuesDefinedAbove(op->getRegions(), readAbove);
 
     for (const mlir::Value value : readAbove) {
-        operands._readAboveChunks.push_back(mapValue(value));
+        operands._readAboveChunks.push_back(carriedValue(value));
     }
 
     llvm::SmallVector<mlir::Value, 8> operandChunks {operands._sourceChunk};
@@ -176,7 +177,7 @@ mlir::Operation* DBLowering::lowerElementBody(mlir::Block& dbBody,
         }
 
         rowTagChunk = mapValue(yield.getRowTags());
-        valueChunk = mapValue(yield.getValue());
+        valueChunk = carriedValue(yield.getValue());
     }
 
     _innermostLoopBody = previousInnermostLoopBody;
@@ -512,13 +513,63 @@ void DBLowering::lowerContainerIndex(mlir::db::ContainerIndex index) {
     _valueMap[index.getResult()] = element.getResult();
 }
 
-void DBLowering::lowerStaticMapKey(mlir::db::StaticMapKey mapKey) {
-    mlir::Value mapChunk = mapValue(mapKey.getMap());
+mlir::Value DBLowering::rowsOfConstant(mlir::Value chunk) {
+    if (nl::RowConstant constant = chunk.getDefiningOp<nl::RowConstant>()) {
+        return constant.getRow();
+    } else if (yieldsConstantColumn(chunk, _constantColumns)) {
+        return rowAlignedChunk(chunk, mlir::Value());
+    }
 
+    return chunk;
+}
+
+mlir::Value DBLowering::recordFieldChunk(mlir::Value recordChunk, llvm::StringRef key) {
+    if (nl::MakeMap build = recordChunk.getDefiningOp<nl::MakeMap>()) {
+        for (const auto [fieldKey, fieldChunk] : llvm::zip_equal(build.getKeys(), build.getValues())) {
+            if (mlir::cast<mlir::StringAttr>(fieldKey).getValue() == key) {
+                return fieldChunk;
+            }
+        }
+
+        return {};
+    }
+
+    const mlir::Type fieldType = nl::RecordField::fieldChunkType(recordChunk.getType(), key);
+    if (!fieldType) {
+        return {};
+    }
+
+    setInsertionForUnaryOp(recordChunk);
+
+    return _builder.create<nl::RecordField>(_builder.getUnknownLoc(), fieldType, recordChunk, key).getResult();
+}
+
+void DBLowering::lowerStaticMapKey(mlir::db::StaticMapKey mapKey) {
     // A cell carries its own null in its tag, so the result is never wrapped in a
     // nullable: a missing key and an absent map both read back as a Null-tagged cell
     const nl::ChunkType resultType = nl::ChunkType::get(_builder.getContext(),
                                                         storage::AnyType::get(_builder.getContext()));
+
+    const bool readsACell = mlir::isa<storage::AnyType>(mlir::cast<mlir::db::ColumnType>(mapKey.getResult().getType()).getType());
+
+    // A field is read row by row, so a record holding one value for every row is read over
+    // the one row it stands for, and what is read there is that constant's field
+    const mlir::Value recordChunk = carriedValue(mapKey.getMap());
+    const mlir::Value recordRows = rowsOfConstant(recordChunk);
+
+    mlir::Value fieldChunk = recordFieldChunk(recordRows, mapKey.getKey());
+    if (fieldChunk) {
+        if (readsACell && !nl::holdsCells(fieldChunk.getType())) {
+            fieldChunk = toAnyChunk(fieldChunk, resultType);
+        }
+
+        _valueMap[mapKey.getResult()] = recordRows == recordChunk ? fieldChunk : rowAsConstant(fieldChunk);
+        return;
+    } else if (!readsACell) {
+        throw IRException("db.static_map_key reads a field under its own type out of a column of records");
+    }
+
+    mlir::Value mapChunk = mapValue(mapKey.getMap());
 
     const mlir::Type mapChunkType = mapChunk.getType();
     if (holdsAnEntityPerRow(mapChunkType)) {
@@ -594,7 +645,7 @@ void DBLowering::lowerListSlice(mlir::db::ListSlice slice) {
     // A list or a bound holding one value for every row rather than one per row is laid
     // out over the rows the others carry, as lowerRange lays its bounds out
     std::array<mlir::Value, 3> chunks {
-        mapValue(slice.getList()),
+        carriedValue(slice.getList()),
         from ? mapValue(from) : mlir::Value {},
         to ? mapValue(to) : mlir::Value {},
     };
@@ -717,6 +768,7 @@ void DBLowering::lowerMakeMap(mlir::db::MakeMap makeMap) {
 
     nl::MakeMap maps = _builder.create<nl::MakeMap>(_builder.getUnknownLoc(), chunks, makeMap.getKeys());
     _valueMap[makeMap.getResult()] = maps.getResult();
+    _buildsRecordMaps = true;
 }
 
 void DBLowering::lowerMergeMaps(mlir::db::MergeMaps merge) {

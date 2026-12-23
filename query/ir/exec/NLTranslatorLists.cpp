@@ -30,7 +30,7 @@ NLListItemReadFunction NLTranslator::selectListItemRead(mlir::Type chunkType) {
         return NLExecutor::selectPathListItemRead();
     } else if (mlir::isa<storage::ListType>(elementType)) {
         return NLExecutor::selectNestedListItemRead();
-    } else if (mlir::isa<storage::MapType>(elementType)) {
+    } else if (storage::namesAMap(elementType)) {
         return NLExecutor::selectNestedMapListItemRead();
     } else if (mlir::isa<storage::AnyType>(elementType)) {
         return NLExecutor::selectTaggedListItemRead();
@@ -74,7 +74,7 @@ NLMapValueReadFunction NLTranslator::selectMapValueRead(mlir::Type chunkType) {
         return NLExecutor::selectEdgeMapValueRead();
     } else if (mlir::isa<storage::PathType>(elementType)) {
         return NLExecutor::selectPathMapValueRead();
-    } else if (mlir::isa<storage::MapType>(elementType)) {
+    } else if (storage::namesAMap(elementType)) {
         return NLExecutor::selectNestedMapValueRead();
     } else if (mlir::isa<storage::ListType>(elementType)) {
         return NLExecutor::selectNestedListMapValueRead();

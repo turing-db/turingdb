@@ -184,8 +184,12 @@ mlir::Value DBProgramGenerator::translatePropertyExpr(const PropertyExpr* propEx
     const mlir::Value value = translatePropertyRead(propExpr);
     const std::optional<ValueComponent>& component = propExpr->getComponent();
 
-    if (propExpr->readsAMapKey()) {
-        return emitStaticMapKey(value, propExpr->getMapKey());
+    const EvaluatedType readType = propExpr->getType();
+
+    if (propExpr->readsAMapKey() && readType == EvaluatedType::Null) {
+        return nullConstantColumn();
+    } else if (propExpr->readsAMapKey()) {
+        return emitStaticMapKey(value, propExpr->getMapKey(), readType);
     } else if (component) {
         return emitComponent(*component, value);
     }
@@ -208,13 +212,13 @@ mlir::Value DBProgramGenerator::translatePropertyLookupExpr(const PropertyLookup
     const std::optional<ValueComponent>& component = lookupExpr->getComponent();
 
     if (lookupExpr->readsAMapKey()) {
-        return emitStaticMapKey(baseColumn, lookupExpr->getPropName());
+        return emitStaticMapKey(baseColumn, lookupExpr->getPropName(), readType);
     }
 
     if (component) {
         return emitComponent(*component, baseColumn);
     } else if (readType == EvaluatedType::Any) {
-        return emitStaticMapKey(baseColumn, lookupExpr->getPropName());
+        return emitStaticMapKey(baseColumn, lookupExpr->getPropName(), readType);
     }
 
     const mlir::Location loc = _opBuilder.getUnknownLoc();
@@ -240,12 +244,24 @@ mlir::Value DBProgramGenerator::translatePropertyLookupExpr(const PropertyLookup
     }
 }
 
-mlir::Value DBProgramGenerator::emitStaticMapKey(mlir::Value map, std::string_view key) {
+mlir::Value DBProgramGenerator::emitStaticMapKey(mlir::Value map, std::string_view key, EvaluatedType readType) {
     const mlir::Location loc = _opBuilder.getUnknownLoc();
-    const mlir::db::ColumnType cellType = allocColumnType(mlir::storage::AnyType::get(_mlirCtxt));
-    const mlir::StringAttr keyAttr = _opBuilder.getStringAttr(llvm::StringRef(key.data(), key.size()));
+    const llvm::StringRef keyName(key.data(), key.size());
+    const mlir::StringAttr keyAttr = _opBuilder.getStringAttr(keyName);
 
-    return _opBuilder.create<mlir::db::StaticMapKey>(loc, cellType, map, keyAttr).getResult();
+    // A read the analyzer typed is of a field of a record: under the field's type where the
+    // column names its record, and under one lowering resolves where it is an element of a
+    // list. Any other read is a tagged cell.
+    mlir::Type readElement = mlir::storage::AnyType::get(_mlirCtxt);
+
+    if (readType != EvaluatedType::Any) {
+        const mlir::storage::RecordType record = mlir::storage::recordTypeOf(mlir::cast<mlir::db::ColumnType>(map.getType()).getType());
+        const mlir::Type field = record ? record.lookup(keyName) : mlir::Type();
+
+        readElement = field ? mlir::db::StaticMapKey::fieldReadType(field) : mlir::Type(_opBuilder.getNoneType());
+    }
+
+    return _opBuilder.create<mlir::db::StaticMapKey>(loc, allocColumnType(readElement), map, keyAttr).getResult();
 }
 
 mlir::Value DBProgramGenerator::emitDynamicMapKey(mlir::Value map, mlir::Value key) {
@@ -465,7 +481,7 @@ mlir::Value DBProgramGenerator::translatePropertyRead(const PropertyExpr* propEx
         const mlir::Value entityColumn = resolveEntityColumn(entityDecl);
         bioassert(entityColumn, "Property access on unknown variable: {}", varName);
 
-        return emitStaticMapKey(entityColumn, propName);
+        return emitStaticMapKey(entityColumn, propName, readType);
     }
 
     // The value of a property a CREATE wrote is the column it wrote it from, which saves

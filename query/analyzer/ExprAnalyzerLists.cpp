@@ -16,6 +16,7 @@
 #include "stmt/LoadCSVStmt.h"
 #include "decl/DeclContext.h"
 #include "decl/EvaluatedType.h"
+#include "decl/MapShape.h"
 #include "decl/VarDecl.h"
 
 #include "expr/All.h"
@@ -284,6 +285,7 @@ void ExprAnalyzer::analyzeListSliceExpr(ListSliceExpr* expr) {
 
     expr->setType(slicedType);
     expr->setListShape(base->getListShape());
+    expr->setMapShape(base->getMapShape());
 
     if (dynamic) {
         expr->setDynamic();
@@ -332,9 +334,12 @@ void ExprAnalyzer::analyzeListComprehensionExpr(ListComprehensionExpr* expr) {
     const EvaluatedType itemType = sourceType == EvaluatedType::Null ? EvaluatedType::Null
                                                                      : sourceShape.unwoundType();
 
+    const bool iteratesListElements = sourceType == EvaluatedType::List;
+
     VarDecl* const itemDecl = _ctxt->getOrCreateNamedVariable(_ast, itemType, itemName);
     itemDecl->setIsUnwound(true);
     itemDecl->setListShape(sourceShape.unwound());
+    itemDecl->setMapShape(iteratesListElements ? source->getMapShape() : nullptr);
 
     expr->setDecl(itemDecl);
 
@@ -376,8 +381,10 @@ void ExprAnalyzer::analyzeListComprehensionExpr(ListComprehensionExpr* expr) {
     // the list gathers whatever it computes - what an UNWIND of the comprehension binds
     if (projection) {
         expr->setListShape(ListShape::collecting(projection->getType(), projection->getListShape()));
+        expr->setMapShape(projection->getMapShape());
     } else {
         expr->setListShape(sourceShape);
+        expr->setMapShape(iteratesListElements ? source->getMapShape() : nullptr);
     }
 
     // The elements are read row by row, so the list is never the compile-time value an
@@ -449,9 +456,13 @@ void ExprAnalyzer::openFoldScope(FoldExpr* expr, std::string_view foldName) {
     VarDecl* const itemDecl = _ctxt->getOrCreateNamedVariable(_ast, itemType, itemName);
     itemDecl->setIsUnwound(true);
     itemDecl->setListShape(sourceShape.unwound());
+    itemDecl->setMapShape(sourceType == EvaluatedType::List ? source->getMapShape() : nullptr);
 
+    // The accumulator holds what each round computes, whose keys and their types no round
+    // promises the next, so it names no map shape
     VarDecl* const accumulatorDecl = _ctxt->getOrCreateNamedVariable(_ast, initialValue->getType(), accumulatorName);
     accumulatorDecl->setExprType(initialValue->getExprType());
+    accumulatorDecl->setMapShape(nullptr);
 
     expr->setItemDecl(itemDecl);
     expr->setAccumulatorDecl(accumulatorDecl);
@@ -751,6 +762,37 @@ void ExprAnalyzer::analyzeListElements(Expr* expr, std::span<Expr* const> elemen
     }
 
     expr->setListShape(sharedListShape(elements));
+}
+
+const MapShape* ExprAnalyzer::mapShapeOf(const MapLiteral* map) {
+    if (map->isLiteralTree()) {
+        return nullptr;
+    }
+
+    const std::span<const MapLiteral::Entry> entries = map->getHeldEntries();
+
+    const auto holdsAValue = [](const MapLiteral::Entry& entry) {
+        return namesAValue(entry.second->getType());
+    };
+
+    if (!std::ranges::all_of(entries, holdsAValue)) {
+        return nullptr;
+    }
+
+    MapShape* const shape = MapShape::create(_ast);
+
+    for (const auto& [key, value] : entries) {
+        ExprType fieldType = value->getExprType();
+
+        // A one-character literal is a string to whatever reads the field
+        if (fieldType._type == EvaluatedType::Char) {
+            fieldType._type = EvaluatedType::String;
+        }
+
+        shape->addField(key->getName(), fieldType);
+    }
+
+    return shape;
 }
 
 void ExprAnalyzer::analyzeMapEntries(Expr* expr, const MapLiteral* map) {

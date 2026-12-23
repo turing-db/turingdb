@@ -254,6 +254,7 @@ void ExprAnalyzer::analyzeFuncInvocExpr(FunctionInvocationExpr* expr, const Func
         if (signature->collectsItsArgument() && !providedArgs.empty()) {
             const Expr* collected = providedArgs.front();
             expr->setListShape(ListShape::collecting(collected->getType(), collected->getListShape()));
+            expr->setMapShape(collected->getMapShape());
         }
 
         // A tail nests as deeply over the same elements as the list it drops one from, so

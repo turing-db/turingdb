@@ -4,6 +4,10 @@ add_ir_tests(test_query_ir_record_type RecordTypeTest.cpp)
 # !storage.record_ref: the handle of a row of a record table, and the record type it names.
 add_ir_tests(test_query_ir_record_ref_type RecordRefTypeTest.cpp)
 
+# A map literal as a record: its type, a key read off the column it was built from, and the
+# map built where it is read as one.
+add_call_v3_test(test_query_ir_record RecordTest.cpp)
+
 # The distinct-key rule nl.make_map shares with db.make_map.
 add_ir_tests(test_query_ir_nl_make_map_keys NLMakeMapKeysTest.cpp)
 

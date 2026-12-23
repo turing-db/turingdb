@@ -6,6 +6,7 @@ set(ir_common_sources
     IRContext.cpp
     IRRaiseEffect.cpp
     IRRange.cpp
+    IRRecordSettings.cpp
     IRRowAlignment.cpp
     IRValueTypes.cpp
     IRException.cpp)

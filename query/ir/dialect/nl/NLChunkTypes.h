@@ -1,5 +1,8 @@
 #pragma once
 
+#include "mlir/IR/BuiltinAttributes.h"
+#include "mlir/IR/ValueRange.h"
+
 #include "NLTypes.h"
 
 namespace mlir::nl {
@@ -10,9 +13,23 @@ Type valueElementOf(Type chunkType);
 
 Type getEdgeIDChunkType(MLIRContext* context);
 
-// Whether a key read can be answered over this chunk: a chunk of maps, or one of tagged
-// cells, which a read of a nested container hands back and whose row says what it holds
+// Whether a key read can be answered over this chunk: a chunk of maps or of records, or one of
+// tagged cells, which a read of a nested container hands back and whose row says what it holds
 bool holdsAMapPerRow(Type chunkType);
+
+// Whether a chunk holds, nullable or not, records built as maps, and whether it holds handles
+// of records kept in their table
+bool holdsRecords(Type chunkType);
+bool holdsRecordHandles(Type chunkType);
+
+// Whether a chunk holds record handles, or lists of them at any depth, nullable or not: what
+// is built into maps where it is read as a value
+bool namesRecordsByHandle(Type chunkType);
+
+// The chunk of the record a make_map or a keep_records of @param keys over @param values
+// names, each key under the element type of its chunk, or the chunk of its handles. A key
+// written twice names its first chunk, which leaves the op's verifier to turn the keys away.
+Type recordChunkType(MLIRContext* context, ArrayAttr keys, ValueRange values, bool byHandle);
 
 // What a chunk holds, nullable or not, among the kinds the condition of an nl.dependent_probe
 // reads: signed 64-bit integers, booleans, or tagged cells

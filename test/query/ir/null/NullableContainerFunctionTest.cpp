@@ -70,19 +70,19 @@ func.func @main() {
   %one = nl.constant(1 : i64)
   %oneRows = nl.broadcast_constant %one : (!nl.chunk<i64>) -> !nl.chunk<!storage.nullable<i64>>
   %mapRows = nl.make_map(%oneRows) keys ["a"] : !nl.chunk<!storage.nullable<i64>>
-  %map = nl.row_constant %mapRows : <!storage.map>
-  %present = nl.to_nullable %map : (!nl.chunk<!storage.map>) -> !nl.chunk<!storage.nullable<!storage.map>>
+  %map = nl.row_constant %mapRows : <!storage.record<a: !storage.nullable<i64>>>
+  %present = nl.to_nullable %map : (!nl.chunk<!storage.record<a: !storage.nullable<i64>>>) -> !nl.chunk<!storage.nullable<!storage.record<a: !storage.nullable<i64>>>>
   %text = nl.constant("x" : !storage.string)
   %absentInteger = nl.to_integer %text : (!nl.chunk<!storage.string>) -> !nl.chunk<!storage.nullable<i64>>
   %held = nl.is_not_null %absentInteger : (!nl.chunk<!storage.nullable<i64>>) -> !nl.chunk<!storage.bool>
   %heldRows = nl.broadcast_constant %held : (!nl.chunk<!storage.bool>) -> !nl.chunk<!storage.bool>
-  %heldMap = nl.broadcast_constant %map, %heldRows : (!nl.chunk<!storage.map>, !nl.chunk<!storage.bool>) -> !nl.chunk<!storage.map>
-  %mapOrNull = nl.case({%heldRows}, {%heldMap}) : (!nl.chunk<!storage.bool>, !nl.chunk<!storage.map>) -> !nl.chunk<!storage.nullable<!storage.map>>
-  %absent = nl.row_constant %mapOrNull : <!storage.nullable<!storage.map>>
-  %presentA = nl.static_map_key %present key "a" : (!nl.chunk<!storage.nullable<!storage.map>>) -> !nl.chunk<!storage.any>
-  %absentA = nl.static_map_key %absent key "a" : (!nl.chunk<!storage.nullable<!storage.map>>) -> !nl.chunk<!storage.any>
-  %presentMerged = nl.merge_maps(%present, %map) : (!nl.chunk<!storage.nullable<!storage.map>>, !nl.chunk<!storage.map>) -> !nl.chunk<!storage.nullable<!storage.map>>
-  %absentMerged = nl.merge_maps(%absent, %map) : (!nl.chunk<!storage.nullable<!storage.map>>, !nl.chunk<!storage.map>) -> !nl.chunk<!storage.nullable<!storage.map>>
+  %heldMap = nl.broadcast_constant %map, %heldRows : (!nl.chunk<!storage.record<a: !storage.nullable<i64>>>, !nl.chunk<!storage.bool>) -> !nl.chunk<!storage.record<a: !storage.nullable<i64>>>
+  %mapOrNull = nl.case({%heldRows}, {%heldMap}) : (!nl.chunk<!storage.bool>, !nl.chunk<!storage.record<a: !storage.nullable<i64>>>) -> !nl.chunk<!storage.nullable<!storage.record<a: !storage.nullable<i64>>>>
+  %absent = nl.row_constant %mapOrNull : <!storage.nullable<!storage.record<a: !storage.nullable<i64>>>>
+  %presentA = nl.static_map_key %present key "a" : (!nl.chunk<!storage.nullable<!storage.record<a: !storage.nullable<i64>>>>) -> !nl.chunk<!storage.any>
+  %absentA = nl.static_map_key %absent key "a" : (!nl.chunk<!storage.nullable<!storage.record<a: !storage.nullable<i64>>>>) -> !nl.chunk<!storage.any>
+  %presentMerged = nl.merge_maps(%present, %map) : (!nl.chunk<!storage.nullable<!storage.record<a: !storage.nullable<i64>>>>, !nl.chunk<!storage.record<a: !storage.nullable<i64>>>) -> !nl.chunk<!storage.nullable<!storage.map>>
+  %absentMerged = nl.merge_maps(%absent, %map) : (!nl.chunk<!storage.nullable<!storage.record<a: !storage.nullable<i64>>>>, !nl.chunk<!storage.record<a: !storage.nullable<i64>>>) -> !nl.chunk<!storage.nullable<!storage.map>>
   nl.output(%presentA, %absentA, %presentMerged, %absentMerged) : !nl.chunk<!storage.any>, !nl.chunk<!storage.any>, !nl.chunk<!storage.nullable<!storage.map>>, !nl.chunk<!storage.nullable<!storage.map>>
   func.return
 }

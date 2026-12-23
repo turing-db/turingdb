@@ -49,7 +49,7 @@ constexpr std::string_view BOOL = "!db.column<!storage.bool>";
 constexpr std::string_view CELL = "!db.column<!storage.any>";
 constexpr std::string_view EXACT = "!db.column<!storage.nullable<f64>>";
 constexpr std::string_view TEXT = "!db.column<!storage.nullable<!storage.string>>";
-constexpr std::string_view MAP = "!db.column<!storage.map>";
+constexpr std::string_view MAP = "!db.column<!storage.record<after: !storage.nullable<i64>, exact: !storage.nullable<f64>, text: !storage.nullable<!storage.string>>>";
 
 // MATCH (p:Passenger)-[:AT]->(s:Station)-[:DEPARTS]->(d) WHERE <test> RETURN p, s, d, d.minute.
 // The test reads the passenger's window, %after and %before, and the departure's %minute, %start,

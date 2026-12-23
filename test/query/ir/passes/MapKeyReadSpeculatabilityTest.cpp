@@ -362,8 +362,8 @@ TEST_F(MapKeyReadSpeculatabilityTest, readsTheMapsAnUnwoundListHolds) {
   ^bb0(%in: !nodes):
     %name = db.get_node_properties(%in, "name") : (!nodes) -> !db.column<!storage.nullable<!storage.string>>
     %m = db.make_map(%name) keys ["a"] : !db.column<!storage.nullable<!storage.string>>
-    %xs = db.make_list(%m) : (!maps) -> !db.column<!storage.list<!storage.map>>
-    db.unwind_yield %xs : !db.column<!storage.list<!storage.map>>
+    %xs = db.make_list(%m) : (!db.column<!storage.record<a: !storage.nullable<!storage.string>>>) -> !db.column<!storage.list<!storage.record<a: !storage.nullable<!storage.string>>>>
+    db.unwind_yield %xs : !db.column<!storage.list<!storage.record<a: !storage.nullable<!storage.string>>>>
   } : (!nodes) -> (!cells, !nodes)
   %r = db.static_map_key %x key "a" : (!cells) -> !cells
 )mlir"),

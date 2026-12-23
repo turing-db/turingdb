@@ -39,13 +39,13 @@ struct CellShape {
 };
 
 constexpr std::array<CellShape, 2> CELL_SHAPES {{
-    {"{a: ", "}.a"},
+    {"[{a: ", "}][0].a"},
     {"([", "] + [1])[0]"},
 }};
 
 // fuse_hash_join takes no key computed through a concatenation
 constexpr std::array<CellShape, 2> JOIN_KEY_CELL_SHAPES {{
-    {"{a: ", "}.a"},
+    {"[{a: ", "}][0].a"},
     {"[", ", 1][0]"},
 }};
 
@@ -122,8 +122,8 @@ TEST_F(SchemaIDAgainstACellTest, comparesACellHoldingAnotherValue) {
         const std::array<std::string, 5> cells {
             "{a: 1}.a",
             "{a: 'Person'}.a",
-            "{a: [" + column + "]}.a",
-            "{a: {b: " + column + "}}.a",
+            "[{a: [" + column + "]}][0].a",
+            "[{a: {b: " + column + "}}][0].a",
             "([1, " + column + "])[0]",
         };
 
@@ -144,7 +144,7 @@ TEST_F(SchemaIDAgainstACellTest, comparesACellHoldingAnIDOfAnotherKind) {
 
             const std::string column(schema._column);
 
-            expectRows(std::string(held._call) + " WITH {a: " + std::string(held._column) + "} AS m "
+            expectRows(std::string(held._call) + " WITH [{a: " + std::string(held._column) + "}][0] AS m "
                            + std::string(schema._call) + " RETURN m.a = " + column + ", " + column + " <> m.a, count(*)",
                        {{"false", "true", std::to_string(held._rows * schema._rows)}});
         }

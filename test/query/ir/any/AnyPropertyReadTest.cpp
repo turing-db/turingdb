@@ -110,5 +110,5 @@ TEST_F(AnyPropertyReadTest, raisesOnAListCellByAKeyComputedPerRow) {
 }
 
 TEST_F(AnyPropertyReadTest, raisesOnADatetimeCellByAKeyComputedPerRow) {
-    expectKeyError("WITH 'year' AS k, {d: datetime('2020-03-04T00:00:00Z')} AS m WITH k, m.d AS d RETURN d[k]", "DateTime");
+    expectKeyError("WITH 'year' AS k, [{d: datetime('2020-03-04T00:00:00Z')}][0] AS m WITH k, m.d AS d RETURN d[k]", "DateTime");
 }

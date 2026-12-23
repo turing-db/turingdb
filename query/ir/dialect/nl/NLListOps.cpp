@@ -6,6 +6,7 @@
 #include "llvm/ADT/STLExtras.h"
 
 #include "NLChunkTypes.h"
+#include "NullLiteralType.h"
 
 using namespace mlir;
 using namespace mlir::nl;
@@ -124,6 +125,126 @@ LogicalResult MakeList::verify() {
     return verifyReadAsCells(getOperation(), getElements().getTypes());
 }
 
+namespace {
+
+// The keys of a record build: one per value chunk, each named once
+LogicalResult verifyRecordKeys(Operation* op, ArrayAttr keys, OperandRange values) {
+    if (values.empty()) {
+        return op->emitOpError("requires at least one value chunk");
+    } else if (keys.size() != values.size()) {
+        return op->emitOpError("requires one key per value chunk");
+    }
+
+    llvm::SmallDenseSet<StringRef, 8> seenKeys;
+    for (const Attribute key : keys) {
+        if (!seenKeys.insert(llvm::cast<StringAttr>(key).getValue()).second) {
+            return op->emitOpError("requires distinct keys");
+        }
+    }
+
+    return success();
+}
+
+// The element a field of @param fieldType is read into, a row holding no record reading null
+Type nullableFieldType(Type fieldType) {
+    if (isa<storage::NullableType>(fieldType) || holdsItsOwnNull(fieldType)) {
+        return fieldType;
+    }
+
+    return storage::NullableType::get(fieldType.getContext(), fieldType);
+}
+
+// @param element with the handle at its leaf, below any nullable and any list, replaced by
+// the record it names; no type where the leaf is no handle
+Type mapElementOf(Type element) {
+    if (const auto nullable = dyn_cast<storage::NullableType>(element)) {
+        const Type value = mapElementOf(nullable.getValueType());
+        return value ? Type(storage::NullableType::get(element.getContext(), value)) : Type();
+    } else if (const auto list = dyn_cast<storage::ListType>(element)) {
+        const Type listElement = mapElementOf(list.getElementType());
+        return listElement ? Type(storage::ListType::get(element.getContext(), listElement)) : Type();
+    } else if (const auto handle = dyn_cast<storage::RecordRefType>(element)) {
+        return handle.getRecord();
+    }
+
+    return {};
+}
+
+}
+
+LogicalResult MakeMap::inferReturnTypes(MLIRContext* context,
+                                        std::optional<Location> location,
+                                        MakeMap::Adaptor adaptor,
+                                        SmallVectorImpl<Type>& inferredReturnTypes) {
+    inferredReturnTypes.push_back(recordChunkType(context, adaptor.getKeys(), adaptor.getValues(), /*byHandle=*/false));
+    return success();
+}
+
+LogicalResult KeepRecords::inferReturnTypes(MLIRContext* context,
+                                            std::optional<Location> location,
+                                            KeepRecords::Adaptor adaptor,
+                                            SmallVectorImpl<Type>& inferredReturnTypes) {
+    inferredReturnTypes.push_back(recordChunkType(context, adaptor.getKeys(), adaptor.getValues(), /*byHandle=*/true));
+    return success();
+}
+
+LogicalResult KeepRecords::verify() {
+    if (failed(verifyRecordKeys(getOperation(), getKeys(), getValues()))) {
+        return failure();
+    }
+
+    return verifyReadAsCells(getOperation(), getValues().getTypes());
+}
+
+Type RecordField::fieldChunkType(Type recordChunkType, StringRef key) {
+    const auto chunk = dyn_cast<ChunkType>(recordChunkType);
+    if (!chunk) {
+        return {};
+    }
+
+    const storage::RecordType record = storage::recordTypeOf(chunk.getElementType());
+    const Type field = record ? record.lookup(key) : Type();
+    if (!field) {
+        return {};
+    }
+
+    return ChunkType::get(chunk.getContext(), nullableFieldType(field));
+}
+
+LogicalResult RecordField::verify() {
+    const Type recordChunk = getRecord().getType();
+    if (!holdsRecords(recordChunk) && !holdsRecordHandles(recordChunk)) {
+        return emitOpError("reads a chunk of records or of record handles, optionally nullable");
+    }
+
+    const Type field = fieldChunkType(recordChunk, getKey());
+    if (!field) {
+        return emitOpError("reads a key its record holds");
+    } else if (getResult().getType() != field) {
+        return emitOpError("result must be the chunk the record gives the field, ") << field;
+    }
+
+    return success();
+}
+
+Type RecordToMap::mapChunkType(Type handleChunkType) {
+    const auto chunk = dyn_cast<ChunkType>(handleChunkType);
+    const Type element = chunk ? mapElementOf(chunk.getElementType()) : Type();
+
+    return element ? Type(ChunkType::get(chunk.getContext(), element)) : Type();
+}
+
+LogicalResult RecordToMap::verify() {
+    const Type maps = mapChunkType(getRecords().getType());
+    if (!maps) {
+        return emitOpError("reads a chunk of record handles, or of lists of them, optionally nullable");
+    } else if (getResult().getType() != maps) {
+        return emitOpError("result must be the chunk of the records the handles name, ") << maps;
+    }
+
+    return success();
+}
+
 LogicalResult StaticMapKey::verify() {
     if (!holdsAMapPerRow(getMap().getType())) {
         return emitOpError("reads a chunk of maps or of tagged cells, optionally nullable");
@@ -186,7 +307,7 @@ LogicalResult SortMulti::verify() {
 
 LogicalResult ContainerIndex::verify() {
     const Type base = valueElementOf(getBase().getType());
-    if (!isa<storage::ListType, storage::MapType, storage::AnyType>(base)) {
+    if (!isa<storage::ListType, storage::MapType, storage::RecordType, storage::AnyType>(base)) {
         return emitOpError("reads a chunk of lists, of maps or of tagged cells, optionally nullable");
     }
 
@@ -207,21 +328,8 @@ LogicalResult ContainerIndex::verify() {
 }
 
 LogicalResult MakeMap::verify() {
-    const size_t valueCount = getValues().size();
-    if (valueCount == 0) {
-        return emitOpError("requires at least one value chunk");
-    }
-
-    const ArrayAttr keys = getKeys();
-    if (keys.size() != valueCount) {
-        return emitOpError("requires one key per value chunk");
-    }
-
-    llvm::SmallDenseSet<StringRef, 8> seenKeys;
-    for (const Attribute key : keys) {
-        if (!seenKeys.insert(llvm::cast<StringAttr>(key).getValue()).second) {
-            return emitOpError("requires distinct keys");
-        }
+    if (failed(verifyRecordKeys(getOperation(), getKeys(), getValues()))) {
+        return failure();
     }
 
     return verifyReadAsCells(getOperation(), getValues().getTypes());
@@ -248,7 +356,7 @@ LogicalResult MergeMaps::verify() {
 // nullable.
 Type MergeMaps::resultChunkType(MLIRContext* context, TypeRange mapTypes) {
     const bool everyRowHoldsAMap = llvm::all_of(mapTypes, [](Type mapType) {
-        return isa<storage::MapType>(cast<ChunkType>(mapType).getElementType());
+        return storage::namesAMap(cast<ChunkType>(mapType).getElementType());
     });
 
     const Type map = storage::MapType::get(context);

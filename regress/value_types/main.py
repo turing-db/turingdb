@@ -228,7 +228,7 @@ def cases(change: int) -> list[dict]:
          "query": "MATCH (n:T) RETURN [n.i, n.name][0] AS first ORDER BY n.name",
          "dtypes": ["Cell"], "rows": [[1], [None]]},
         {"name": "a nullable Cell column from an aggregate",
-         "query": "MATCH (n:T) WITH {id: n.i} AS m RETURN sum(m.id % 10) AS total",
+         "query": "MATCH (n:T) WITH [{id: n.i}][0] AS m RETURN sum(m.id % 10) AS total",
          "dtypes": ["Cell"], "rows": [[1]]},
         {"name": "a Cell constant",
          "query": "WITH {a: 1} AS m RETURN m.a AS a",
