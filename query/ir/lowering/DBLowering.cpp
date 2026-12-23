@@ -179,7 +179,7 @@ mlir::func::FuncOp DBLowering::lower(mlir::func::FuncOp dbFunction, mlir::Module
     _blocksHoldingAWrite.clear();
     _dependentBuffers.clear();
     _blockLowering = nullptr;
-    _dependentStream = nullptr;
+    _rowStream = nullptr;
     _buildsRecordMaps = false;
     _keepsRecords = false;
     _laysOutLists = false;

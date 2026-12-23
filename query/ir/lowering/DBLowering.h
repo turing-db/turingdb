@@ -145,8 +145,8 @@ private:
         bool _lowersTerminatorOnEachPath {false};
     };
 
-    // A sink the tail of a dependent join feeds: its buffer, made in the root the join is
-    // lowered in, and its update, lowered in the tail
+    // A sink the tail of a row stream feeds: its buffer, made in the root the stream starts
+    // in, and its update, lowered in the tail
     struct StreamSink {
         mlir::Operation* _sink {nullptr};
         mlir::Value _state;
@@ -154,13 +154,13 @@ private:
         mlir::Operation* _update {nullptr};
     };
 
-    // The ops after the first dependent join of a stream, which the two paths of its joins
-    // run: they are lowered once, in the tail each path calls. The tail feeds the sinks among
-    // them, drained once after. It ends in a row buffer before _cut where it cannot lower the
-    // rest, unless a column the rest reads holds for its step only: then the join runs its
-    // chain alone. Ops making no rows, such as constants and the factors of later joins, are
-    // lowered ahead.
-    struct DependentStream {
+    // The ops after the op starting a stream, such as the first dependent join of a stream,
+    // which the paths of that op run: they are lowered once, in the tail each path calls. The
+    // tail feeds the sinks among them, drained once after. It ends in a row buffer before _cut
+    // where it cannot lower the rest, unless a column the rest reads holds for its step only:
+    // then a join runs its chain alone. Ops making no rows, such as constants and the factors
+    // of later joins, are lowered ahead.
+    struct RowStream {
         mlir::Operation* _start {nullptr};
         mlir::Block* _root {nullptr};
         mlir::Operation* _cut {nullptr};
@@ -338,7 +338,7 @@ private:
 
     // The stream whose paths are being lowered, and the seen-set of each dedup the paths
     // share
-    DependentStream* _dependentStream {nullptr};
+    RowStream* _rowStream {nullptr};
 
     // Whether the function being lowered built a map of a record, and whether a collect of
     // it keeps records by handle: a function that did neither pays for neither the sweep of
@@ -725,14 +725,15 @@ private:
                    mlir::nl::Call keptCall,
                    mlir::nl::Call chainCall);
 
-    // The ops after @param join its tail holds. At an op the tail cannot lower, or at a
-    // terminator its block's driver lowers once only, the tail ends in a row buffer.
-    void matchDependentStream(mlir::db::DependentJoin join, DependentStream& stream);
-    void openDependentStream(DependentStream& stream);
+    // The ops after @param start, reading its results, its tail holds. At an op the tail
+    // cannot lower, or at a terminator its block's driver lowers once only, the tail ends in a
+    // row buffer.
+    void matchRowStream(mlir::Operation* start, RowStream& stream);
+    void openRowStream(RowStream& stream);
     void lowerStreamFrom(mlir::Operation* operation);
     void lowerStreamOperation(mlir::Operation& operation);
     void lowerStreamSink(StreamSink& sink);
-    void closeDependentStream(DependentStream& stream);
+    void closeRowStream(RowStream& stream);
 
     // Lowers the body of @param factor over @param newKeys, rooted in @param rootBlock, and
     // files the rows it yields in the table @param state. Fills @param factorTypes with the
