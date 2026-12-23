@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <vector>
 
+#include "NLDependentBuffer.h"
 #include "NLHashJoinIndex.h"
 #include "NLValueStore.h"
 #include "columns/ColumnVector.h"
@@ -241,6 +242,100 @@ private:
     PairIndices _probeIndices;
     PairIndices _buildIndices;
 
+    NLStmtContainer _stmts;
+};
+
+
+// nl.dependent_buffer data: empties a dependent factor's table once, at the start of the run
+class NLDependentResetData : public NLFunctionData {
+public:
+    explicit NLDependentResetData(NLDependentBuffer* buffer);
+    ~NLDependentResetData() override;
+
+    NLDependentBuffer* getBuffer() const { return _buffer; }
+
+private:
+    NLDependentBuffer* _buffer {nullptr};
+};
+
+// nl.dependent_enter data: the key chunks a step numbers, the slot each row gets, and per key
+// the gather writing the rows of the keys new to the table into the chunk the body runs over
+class NLDependentEnterData : public NLFunctionData {
+public:
+    NLDependentEnterData(NLDependentBuffer* buffer, ColumnVector<uint64_t>* slots);
+    ~NLDependentEnterData() override;
+
+    NLDependentBuffer* getBuffer() const { return _buffer; }
+    ColumnVector<uint64_t>* getSlots() const { return _slots; }
+
+    const std::vector<const Column*>& getKeyColumns() const { return _keyColumns; }
+    const std::vector<NLCarriedColumn>& getNewKeys() const { return _newKeys; }
+
+    void addKey(const NLCarriedColumn& key);
+
+private:
+    NLDependentBuffer* _buffer {nullptr};
+    ColumnVector<uint64_t>* _slots {nullptr};
+    std::vector<const Column*> _keyColumns;
+    std::vector<NLCarriedColumn> _newKeys;
+};
+
+// nl.dependent_collect data: the key chunks naming the slot of each row the body made, and the
+// appends of the columns the table keeps
+class NLDependentCollectData : public NLFunctionData {
+public:
+    explicit NLDependentCollectData(NLDependentBuffer* buffer);
+    ~NLDependentCollectData() override;
+
+    NLDependentBuffer* getBuffer() const { return _buffer; }
+
+    const std::vector<const Column*>& getKeyColumns() const { return _keyColumns; }
+    void addKeyColumn(const Column* key) { _keyColumns.push_back(key); }
+
+    const std::vector<NLSortCollectData::Append>& appends() const { return _appends; }
+    void addAppend(const NLSortCollectData::Append& append) { _appends.push_back(append); }
+
+private:
+    NLDependentBuffer* _buffer {nullptr};
+    std::vector<const Column*> _keyColumns;
+    std::vector<NLSortCollectData::Append> _appends;
+};
+
+// nl.dependent_probe data: the slot of each row, the columns paired with the rows of their
+// slot, each repeated once per pair, and the table's columns read at the paired rows
+class NLDependentProbeLoopData : public NLFunctionData {
+public:
+    NLDependentProbeLoopData(NLDependentBuffer* buffer, const ColumnVector<uint64_t>* slots);
+    ~NLDependentProbeLoopData() override;
+
+    NLDependentBuffer* getBuffer() const { return _buffer; }
+    const ColumnVector<uint64_t>* getSlots() const { return _slots; }
+
+    const std::vector<NLCarriedColumn>& probeColumns() const { return _probeColumns; }
+    const std::vector<NLCarriedColumn>& tableColumns() const { return _tableColumns; }
+
+    void addProbeColumn(const NLCarriedColumn& column) { _probeColumns.push_back(column); }
+    void addTableColumn(const NLCarriedColumn& column) { _tableColumns.push_back(column); }
+
+    NLLimitState* getLimit() const { return _limit; }
+    void setLimit(NLLimitState* limit) { _limit = limit; }
+
+    // This step's pairs: output row i reads row _probeIndices[i] of the chunk and row
+    // _tableIndices[i] of the table
+    ColumnVector<size_t>* getProbeIndices() { return &_probeIndices; }
+    ColumnVector<size_t>* getTableIndices() { return &_tableIndices; }
+
+    NLStmtContainer* getStmts() { return &_stmts; }
+    const NLStmtContainer* getStmts() const { return &_stmts; }
+
+private:
+    NLDependentBuffer* _buffer {nullptr};
+    const ColumnVector<uint64_t>* _slots {nullptr};
+    std::vector<NLCarriedColumn> _probeColumns;
+    std::vector<NLCarriedColumn> _tableColumns;
+    NLLimitState* _limit {nullptr};
+    ColumnVector<size_t> _probeIndices;
+    ColumnVector<size_t> _tableIndices;
     NLStmtContainer _stmts;
 };
 

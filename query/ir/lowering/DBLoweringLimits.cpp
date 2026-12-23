@@ -224,6 +224,7 @@ bool opensRowLoop(mlir::Operation* operation) {
         || accumulatesThenEmits(operation)
         || mlir::isa<mlir::db::CrossProduct,
                      mlir::db::HashJoin,
+                     mlir::db::DependentJoin,
                      mlir::db::OptionalMatch>(operation);
 }
 
@@ -254,6 +255,7 @@ bool dropsRows(mlir::Operation* operation) {
                      mlir::db::FetchNodes,
                      mlir::db::FetchEdges,
                      mlir::db::HashJoin,
+                     mlir::db::DependentJoin,
                      mlir::db::Skip,
                      mlir::db::Limit,
                      mlir::db::RemoveDuplicates>(operation);
@@ -579,6 +581,7 @@ void DBLowering::visitProducer(mlir::Value column,
     const bool opensLoop = opensSourceLoop(definingOp);
     const bool isCrossProduct = mlir::isa<mlir::db::CrossProduct>(definingOp);
     const bool isHashJoin = mlir::isa<mlir::db::HashJoin>(definingOp);
+    mlir::db::DependentJoin dependentJoin = mlir::dyn_cast<mlir::db::DependentJoin>(definingOp);
     const bool yieldsFromRegions = emitsWhatItsRegionsYield(definingOp);
 
     const bool emitsThroughLoop = (yieldsFromRegions && !keepsItsInputRows(definingOp))
@@ -593,7 +596,7 @@ void DBLowering::visitProducer(mlir::Value column,
                                      || mlir::isa<mlir::db::Materialize>(definingOp);
     const bool breaksPipeline = accumulatesTheRelation || reducesToOneRow(definingOp);
 
-    const bool pairsRows = isCrossProduct || isHashJoin;
+    const bool pairsRows = isCrossProduct || isHashJoin || dependentJoin;
     const bool takesTheHandle = opensLoop || pairsRows || emitsThroughLoop;
     frame._reachedALoop = takesTheHandle;
 
@@ -608,7 +611,17 @@ void DBLowering::visitProducer(mlir::Value column,
         return;
     }
 
-    if (isHashJoin) {
+    if (dependentJoin) {
+        // A factor's body has to make every row of a key it runs over, since its table keeps
+        // them for the joins after, so the budget reaches the loops binding the keys and the
+        // carried columns, not the body
+        for (const mlir::Value key : dependentJoin.getKeys()) {
+            frame._operands.push_back(key);
+        }
+        for (const mlir::Value carried : dependentJoin.getColumnsToCarry()) {
+            frame._operands.push_back(carried);
+        }
+    } else if (isHashJoin) {
         // A hash join's built side has to be read whole - a build loop stopped short of
         // its rows would leave the probe unable to match them - so the budget reaches only
         // the probed factor's loops. That is the left factor, the one the probe walks.

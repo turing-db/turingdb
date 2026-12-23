@@ -549,6 +549,22 @@ void NLTranslator::translateBlock(mlir::Block& block, NLStmtContainer* body) {
             config._probeColumns.assign(probeColumns.begin(), probeColumns.end());
 
             _iteratorConfigs[hashJoinProbe.getResult()] = config;
+        } else if (nl::DependentBuffer dependentBuffer = mlir::dyn_cast<nl::DependentBuffer>(operation)) {
+            translateDependentBuffer(dependentBuffer, body);
+        } else if (nl::DependentEnter dependentEnter = mlir::dyn_cast<nl::DependentEnter>(operation)) {
+            translateDependentEnter(dependentEnter, body);
+        } else if (nl::DependentCollect dependentCollect = mlir::dyn_cast<nl::DependentCollect>(operation)) {
+            translateDependentCollect(dependentCollect, body);
+        } else if (nl::DependentProbe dependentProbe = mlir::dyn_cast<nl::DependentProbe>(operation)) {
+            IteratorConfig config;
+            config._kind = IteratorKind::DependentProbe;
+            config._dependentState = dependentProbe.getState();
+            config._dependentSlots = dependentProbe.getSlots();
+
+            const mlir::OperandRange probeColumns = dependentProbe.getColumns();
+            config._probeColumns.assign(probeColumns.begin(), probeColumns.end());
+
+            _iteratorConfigs[dependentProbe.getResult()] = config;
         } else if (nl::Distinct distinct = mlir::dyn_cast<nl::Distinct>(operation)) {
             translateDistinctState(distinct, body);
         } else if (nl::DistinctFilter distinctFilter = mlir::dyn_cast<nl::DistinctFilter>(operation)) {
@@ -722,6 +738,8 @@ void NLTranslator::translateFor(nl::For forLoop, NLStmtContainer* body) {
         // A probe expands the rows it is given the way a product does, so a downstream
         // LIMIT bounds its loop through the same early-exit.
         translateHashJoinProbeLoop(config, loopBody, limit, body);
+    } else if (config._kind == IteratorKind::DependentProbe) {
+        translateDependentProbeLoop(config, loopBody, limit, body);
     } else if (config._kind == IteratorKind::EachRow) {
         translateEachRowLoop(config, loopBody, limit, body);
     } else if (config._kind == IteratorKind::AllRows) {

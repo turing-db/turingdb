@@ -260,6 +260,21 @@ public:
     // the matched pairs into fresh output chunks. A null probe key matches nothing.
     static void runHashJoinProbeLoop(NLExecutionContext* context, NLFunctionData* data);
 
+    // Empty a dependent factor's table, once at the start of the run.
+    static void runDependentReset(NLExecutionContext* context, NLFunctionData* data);
+
+    // Number the keys of the step in a dependent factor's table: the slot of each row, and
+    // the rows of the keys new to the table for the factor's body to run over.
+    static void runDependentEnter(NLExecutionContext* context, NLFunctionData* data);
+
+    // File the rows the factor's body made under the slots of their keys, and append the
+    // columns the table keeps.
+    static void runDependentCollect(NLExecutionContext* context, NLFunctionData* data);
+
+    // Seal the rows the body filed, then emit each row of the step paired with the rows of
+    // its slot, in order, a chunk at a time.
+    static void runDependentProbeLoop(NLExecutionContext* context, NLFunctionData* data);
+
     // Empty the seen-set of a DISTINCT; runs each time its block runs.
     static void runDistinctReset(NLExecutionContext* context, NLFunctionData* data);
 
