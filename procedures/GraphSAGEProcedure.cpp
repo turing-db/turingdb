@@ -206,7 +206,7 @@ void executeImpl(ProcedureState* state) {
         budget -= sampledRows;
 
         if (indices) {
-            std::vector<size_t>& inputRows = indices->getRaw();
+            ChunkVector<size_t>& inputRows = indices->getRaw();
             inputRows.resize(inputRows.size() + sampledRows, data._row);
         }
 

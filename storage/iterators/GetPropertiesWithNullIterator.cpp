@@ -143,7 +143,7 @@ void GetPropertiesWithNullChunkWriter<ID, T>::fill(size_t maxCount) {
     const size_t rangeSize = std::min(maxCount, availableSize);
 
     output.resizeValid(rangeSize);
-    std::vector<typename T::Primitive>& values = output.getValues();
+    ChunkVector<typename T::Primitive>& values = output.getValues();
 
     output.assignValidityWords([&](size_t word) {
         const size_t start = word * BITS_PER_WORD;

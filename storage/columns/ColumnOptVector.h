@@ -81,7 +81,7 @@ public:
         return std::nullopt;
     }
 
-    typename std::vector<T>::const_reference getValue(size_t row) const {
+    typename ChunkVector<T>::const_reference getValue(size_t row) const {
         bioassert(isValid(row), "getValue on a null row");
         return _data[row];
     }
@@ -164,7 +164,7 @@ public:
 
         reserveForAppend(rowCount);
 
-        const typename std::vector<T>::const_iterator sourceStart = source._data.cbegin() + startLine;
+        const typename ChunkVector<T>::const_iterator sourceStart = source._data.cbegin() + startLine;
         _data.insert(_data.end(), sourceStart, sourceStart + rowCount);
 
         if (!needsMask) {
@@ -240,8 +240,8 @@ public:
     size_t getNullCount() const { return _nullCount; }
     bool hasMask() const { return !_mask.empty(); }
 
-    std::vector<T>& getValues() { return _data; }
-    const std::vector<T>& getValues() const { return _data; }
+    ChunkVector<T>& getValues() { return _data; }
+    const ChunkVector<T>& getValues() const { return _data; }
     T* getChunkValues() { return _data.data(); }
 
     ValidityMask* getValidity() { return hasMask() ? &_mask : nullptr; }
@@ -431,7 +431,7 @@ public:
 
         bioassert(otherColumn != this, "ColumnOptVector::assignFromLine: the source is the destination");
 
-        const typename std::vector<T>::const_iterator otherStart = otherColumn->_data.cbegin() + startLine;
+        const typename ChunkVector<T>::const_iterator otherStart = otherColumn->_data.cbegin() + startLine;
         _data.assign(otherStart, otherStart + rowCount);
         _mask.resize(0);
         _nullCount = 0;
@@ -468,7 +468,7 @@ public:
     std::string_view getTypeName() const override { return NameOf<ColumnOptVector<T>>::get(); }
 
 private:
-    std::vector<T> _data;
+    ChunkVector<T> _data;
     ValidityMask _mask {0};
     size_t _nullCount {0};
 

@@ -44,7 +44,7 @@ TEST(ColumnAppendTest, appendsAWindowOfPlainBooleans) {
     appendColumnRows(&chunk, &buffered, 1, 2);
 
     const std::vector<CustomBool> expected {CustomBool {false}, CustomBool {true}};
-    EXPECT_EQ(buffered.getRaw(), expected);
+    EXPECT_EQ(std::vector<CustomBool>(buffered.begin(), buffered.end()), expected);
 }
 
 TEST(ColumnAppendTest, appendsAWindowOfNullableBooleans) {
@@ -65,5 +65,5 @@ TEST(ColumnAppendTest, appendsAWindowOfStrings) {
     appendColumnRows(&chunk, &buffered, 2, 1);
 
     const std::vector<std::string_view> expected {"z", "c"};
-    EXPECT_EQ(buffered.getRaw(), expected);
+    EXPECT_EQ(std::vector<std::string_view>(buffered.begin(), buffered.end()), expected);
 }

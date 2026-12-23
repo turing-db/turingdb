@@ -161,7 +161,7 @@ public:
         const auto* counts = dynamic_cast<const ColumnVector<uint64_t>*>(chunks[0]);
         ASSERT_NE(counts, nullptr);
 
-        const std::vector<uint64_t>& raw = counts->getRaw();
+        const ChunkVector<uint64_t>& raw = counts->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             _values.push_back(raw[rowIndex]);
         }
@@ -190,7 +190,7 @@ public:
         ASSERT_TRUE(integerKeys || cellKeys);
         ASSERT_NE(counts, nullptr);
 
-        const std::vector<uint64_t>& countRaw = counts->getRaw();
+        const ChunkVector<uint64_t>& countRaw = counts->getRaw();
 
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             const std::optional<types::Int64::Primitive> key = integerKeys

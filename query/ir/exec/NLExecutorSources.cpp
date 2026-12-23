@@ -69,7 +69,7 @@ public:
 
     // Takes the next @param chunkSize integers, or what is left of them, with the row each
     // one came from. @param values is null where nothing reads the integers.
-    void fillChunk(size_t chunkSize, ColumnOptVector<types::Int64::Primitive>* values, std::vector<size_t>& rows) {
+    void fillChunk(size_t chunkSize, ColumnOptVector<types::Int64::Primitive>* values, ChunkVector<size_t>& rows) {
         rows.clear();
         if (values) {
             values->clear();
@@ -84,7 +84,7 @@ public:
 
             if (values) {
                 values->resizeValid(filled + count);
-                std::vector<types::Int64::Primitive>& valuesRaw = values->getValues();
+                ChunkVector<types::Int64::Primitive>& valuesRaw = values->getValues();
 
                 for (size_t index = 0; index < count; index++) {
                     valuesRaw[filled + index] = _span.at(_position + index);
@@ -135,7 +135,7 @@ void fillListElementChunk(Column* output, const ListView list, size_t offset, si
     ColumnVector<CellView>* typed = static_cast<ColumnVector<CellView>*>(output);
     const std::span<const CellView> elements = list.elements();
 
-    std::vector<CellView>& raw = typed->getRaw();
+    ChunkVector<CellView>& raw = typed->getRaw();
     raw.assign(elements.begin() + offset, elements.begin() + offset + rows);
 }
 
@@ -223,10 +223,10 @@ void unwindListElementEmit(const Column* source,
                            const ColumnVector<size_t>* positions,
                            Column* output) {
     const SourceColumn* lists = static_cast<const SourceColumn*>(source);
-    const std::vector<size_t>& rowsRaw = rows->getRaw();
-    const std::vector<size_t>& positionsRaw = positions->getRaw();
+    const ChunkVector<size_t>& rowsRaw = rows->getRaw();
+    const ChunkVector<size_t>& positionsRaw = positions->getRaw();
 
-    std::vector<CellView>& outputRaw = static_cast<ColumnVector<CellView>*>(output)->getRaw();
+    ChunkVector<CellView>& outputRaw = static_cast<ColumnVector<CellView>*>(output)->getRaw();
     outputRaw.resize(rowsRaw.size());
 
     for (size_t index = 0; index < rowsRaw.size(); index++) {
@@ -245,8 +245,8 @@ void unwindListValueEmit(const Column* source,
                          const ColumnVector<size_t>* positions,
                          Column* output) {
     const SourceColumn* lists = static_cast<const SourceColumn*>(source);
-    const std::vector<size_t>& rowsRaw = rows->getRaw();
-    const std::vector<size_t>& positionsRaw = positions->getRaw();
+    const ChunkVector<size_t>& rowsRaw = rows->getRaw();
+    const ChunkVector<size_t>& positionsRaw = positions->getRaw();
 
     ColumnOptVector<Primitive>* typedOutput = static_cast<ColumnOptVector<Primitive>*>(output);
 
@@ -275,10 +275,10 @@ void unwindListValidIDEmit(const Column* source,
                            const ColumnVector<size_t>* positions,
                            Column* output) {
     const SourceColumn* lists = static_cast<const SourceColumn*>(source);
-    const std::vector<size_t>& rowsRaw = rows->getRaw();
-    const std::vector<size_t>& positionsRaw = positions->getRaw();
+    const ChunkVector<size_t>& rowsRaw = rows->getRaw();
+    const ChunkVector<size_t>& positionsRaw = positions->getRaw();
 
-    std::vector<IDType>& outputRaw = static_cast<ColumnVector<IDType>*>(output)->getRaw();
+    ChunkVector<IDType>& outputRaw = static_cast<ColumnVector<IDType>*>(output)->getRaw();
     outputRaw.resize(rowsRaw.size());
 
     constexpr CellTag expectedTag = TypeToCellTag<IDType>::Tag;
@@ -306,10 +306,10 @@ void unwindListPathEmit(const Column* source,
                         const ColumnVector<size_t>* positions,
                         Column* output) {
     const SourceColumn* lists = static_cast<const SourceColumn*>(source);
-    const std::vector<size_t>& rowsRaw = rows->getRaw();
-    const std::vector<size_t>& positionsRaw = positions->getRaw();
+    const ChunkVector<size_t>& rowsRaw = rows->getRaw();
+    const ChunkVector<size_t>& positionsRaw = positions->getRaw();
 
-    std::vector<GraphPath>& outputRaw = static_cast<ColumnVector<GraphPath>*>(output)->getRaw();
+    ChunkVector<GraphPath>& outputRaw = static_cast<ColumnVector<GraphPath>*>(output)->getRaw();
     outputRaw.resize(rowsRaw.size());
 
     for (size_t index = 0; index < rowsRaw.size(); index++) {
@@ -352,11 +352,11 @@ void unwindTaggedElementEmit(const Column* source,
                              const ColumnVector<size_t>* rows,
                              const ColumnVector<size_t>* positions,
                              Column* output) {
-    const std::vector<CellView>& elements = static_cast<const ColumnVector<CellView>*>(source)->getRaw();
-    const std::vector<size_t>& rowsRaw = rows->getRaw();
-    const std::vector<size_t>& positionsRaw = positions->getRaw();
+    const ChunkVector<CellView>& elements = static_cast<const ColumnVector<CellView>*>(source)->getRaw();
+    const ChunkVector<size_t>& rowsRaw = rows->getRaw();
+    const ChunkVector<size_t>& positionsRaw = positions->getRaw();
 
-    std::vector<CellView>& outputRaw = static_cast<ColumnVector<CellView>*>(output)->getRaw();
+    ChunkVector<CellView>& outputRaw = static_cast<ColumnVector<CellView>*>(output)->getRaw();
     outputRaw.resize(rowsRaw.size());
 
     for (size_t index = 0; index < rowsRaw.size(); index++) {
@@ -503,7 +503,7 @@ void gatherProcedureCarriedColumns(NLProcedureLoopData* loopData) {
     ColumnIndices* indices = loopData->getIndices();
 
     const size_t emittedRows = state->getRowCount();
-    const std::vector<size_t>& indicesRaw = indices->getRaw();
+    const ChunkVector<size_t>& indicesRaw = indices->getRaw();
     if (indicesRaw.size() != emittedRows) {
         throw IRException(fmt::format("Procedure '{}' emitted {} rows but reported the input row of "
                                       "{} of them, so the columns carried past the call cannot be "
@@ -792,7 +792,7 @@ void NLExecutor::runVectorSearchLoop(NLExecutionContext* context, NLFunctionData
         const size_t remaining = totalCount - cursor;
         const size_t rows = std::min(stepRows, remaining);
 
-        std::vector<NodeID>& rawIDs = idColumn->getRaw();
+        ChunkVector<NodeID>& rawIDs = idColumn->getRaw();
         rawIDs.resize(rows);
         std::copy(ids.begin() + cursor, ids.begin() + cursor + rows, rawIDs.begin());
 
@@ -901,8 +901,8 @@ void NLExecutor::runUnwindComputedLoop(NLExecutionContext* context, NLFunctionDa
     ColumnVector<size_t>* runRows = loopData->getRunRows();
     ColumnVector<size_t>* rows = loopData->getRows();
     ColumnVector<size_t>* positions = loopData->getPositions();
-    std::vector<size_t>& runRaw = runRows->getRaw();
-    std::vector<size_t>& rowsRaw = rows->getRaw();
+    ChunkVector<size_t>& runRaw = runRows->getRaw();
+    ChunkVector<size_t>& rowsRaw = rows->getRaw();
 
     const size_t inputRows = loopData->getInputRows();
 

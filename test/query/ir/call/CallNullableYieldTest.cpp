@@ -95,7 +95,7 @@ public:
             return;
         }
 
-        const std::vector<NodeID>& raw = neighbours->getRaw();
+        const ChunkVector<NodeID>& raw = neighbours->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             _values.push_back(raw[rowIndex]);
         }

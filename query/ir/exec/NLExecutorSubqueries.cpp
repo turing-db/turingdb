@@ -29,7 +29,7 @@ uint64_t untaggedRow(const ColumnVector<uint64_t>* row) {
 // column and reads the row each of its rows belongs to off it. Nothing else writes the tag,
 // so its rows already hold their positions and a step writes only the rows it adds.
 void extendRowTag(ColumnVector<uint64_t>* tag, size_t rowCount) {
-    std::vector<uint64_t>& tagRaw = tag->getRaw();
+    ChunkVector<uint64_t>& tagRaw = tag->getRaw();
     const size_t taggedRows = std::min(tagRaw.size(), rowCount);
 
     tagRaw.resize(rowCount);
@@ -89,7 +89,7 @@ void NLExecutor::runRowListsCollect(NLExecutionContext* context, NLFunctionData*
         return;
     }
 
-    const std::vector<uint64_t>& tagRaw = tag->getRaw();
+    const ChunkVector<uint64_t>& tagRaw = tag->getRaw();
 
     bioassert(value->size() == tagRaw.size(),
               "Yielded value of a row lists body is not row-aligned with its row tags.");
@@ -158,7 +158,7 @@ void NLExecutor::runOptionalDrainLoop(NLExecutionContext* context, NLFunctionDat
     const NLLimitState* limit = loopData->getLimit();
 
     const std::vector<NLOptionalDrainLoopData::DrainColumn>& columns = loopData->columns();
-    const std::vector<size_t>& missedRaw = state->missedRows().getRaw();
+    const ChunkVector<size_t>& missedRaw = state->missedRows().getRaw();
 
     NLStepBudget budget(limit, chunkSize);
 

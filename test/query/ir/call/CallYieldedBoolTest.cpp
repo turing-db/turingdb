@@ -97,7 +97,7 @@ public:
             return;
         }
 
-        const std::vector<types::Bool::Primitive>& raw = flags->getRaw();
+        const ChunkVector<types::Bool::Primitive>& raw = flags->getRaw();
         for (size_t rowIndex = offset; rowIndex < offset + rowCount; rowIndex++) {
             _values.push_back(static_cast<bool>(raw[rowIndex]));
         }

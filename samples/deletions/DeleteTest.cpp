@@ -110,7 +110,7 @@ bool DeleteTest::runDeleteQueries(bool nodes) {
 
 template <TypedInternalID IDT>
 void DeleteTest::filterColumn(ColumnVector<IDT>* col) {
-    std::vector<IDT>& raw = col->getRaw();
+    ChunkVector<IDT>& raw = col->getRaw();
     if constexpr (std::is_same_v<IDT, NodeID>) {
         std::erase_if(raw, [this](NodeID id) {
             return std::ranges::binary_search(_nodesToDelete, id);

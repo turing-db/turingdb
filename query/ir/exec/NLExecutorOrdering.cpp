@@ -54,7 +54,7 @@ int compareOptColumn(const Column* column, size_t a, size_t b) {
         return aNull ? 1 : -1;
     }
 
-    const std::vector<Primitive>& values = typedColumn->getValues();
+    const ChunkVector<Primitive>& values = typedColumn->getValues();
     const Primitive& valueA = values[a];
     const Primitive& valueB = values[b];
 
@@ -103,7 +103,7 @@ int compareContainerColumn(const Column* column, size_t a, size_t b) {
 // 3-way compare two rows of a path column. The empty path a null is spelled as sorts after
 // every path, as compareOptColumn places a null after every value.
 int comparePathColumn(const Column* column, size_t a, size_t b) {
-    const std::vector<GraphPath>& raw = static_cast<const ColumnVector<GraphPath>*>(column)->getRaw();
+    const ChunkVector<GraphPath>& raw = static_cast<const ColumnVector<GraphPath>*>(column)->getRaw();
     const GraphPath& pathA = raw[a];
     const GraphPath& pathB = raw[b];
 

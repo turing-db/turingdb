@@ -215,7 +215,7 @@ NLUnaryFunctionKernel selectNullReadingFunction(const Column* input, bool inputN
 // A column holding no number names no node or edge on any row
 template <TypedInternalID IDType>
 void namesNoEntityKernel(NLExecutionContext* context, Column* result, const Column* input, NLStepBuffers* memory) {
-    std::vector<IDType>& resultRaw = static_cast<ColumnVector<IDType>*>(result)->getRaw();
+    ChunkVector<IDType>& resultRaw = static_cast<ColumnVector<IDType>*>(result)->getRaw();
     resultRaw.assign(input->size(), IDType {});
 }
 
@@ -262,7 +262,7 @@ void functionEntityToEntityKernel(NLExecutionContext* context, Column* result, c
     const ColumnVector<Arg>* typedInput = static_cast<const ColumnVector<Arg>*>(input);
     ColumnVector<Res>* output = static_cast<ColumnVector<Res>*>(result);
 
-    const std::vector<Arg>& inputRaw = typedInput->getRaw();
+    const ChunkVector<Arg>& inputRaw = typedInput->getRaw();
     const size_t size = inputRaw.size();
 
     output->resize(size);

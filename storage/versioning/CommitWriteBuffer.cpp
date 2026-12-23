@@ -129,7 +129,7 @@ CommitWriteBuffer::PendingEdge& CommitWriteBuffer::newPendingEdge(ExistingOrPend
 }
 
 // Called when executing a DELETE NODES query
-void CommitWriteBuffer::addDeletedNodes(const std::vector<NodeID>& newDeletedNodes) {
+void CommitWriteBuffer::addDeletedNodes(std::span<const NodeID> newDeletedNodes) {
     _deletedNodes.insert(newDeletedNodes.begin(), newDeletedNodes.end());
 }
 
@@ -138,7 +138,7 @@ void CommitWriteBuffer::addDeletedNode(const NodeID& newDeletedNode) {
 }
 
 // Called when executing a DELETE EDGES query
-void CommitWriteBuffer::addDeletedEdges(const std::vector<EdgeID>& newDeletedEdges) {
+void CommitWriteBuffer::addDeletedEdges(std::span<const EdgeID> newDeletedEdges) {
     _deletedEdges.insert(newDeletedEdges.begin(), newDeletedEdges.end());
 }
 

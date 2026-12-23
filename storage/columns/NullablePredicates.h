@@ -84,7 +84,7 @@ struct NullablePredicateExecutor : private NullableOperands {
         const size_t size = operand->size();
         const CustomBool* operandValues = operand->getValues().data();
 
-        std::vector<CustomBool>& resultRaw = result->getRaw();
+        ChunkVector<CustomBool>& resultRaw = result->getRaw();
         resultRaw.resize(size);
 
         writeRowsByValidity(resultRaw.data(), operandValidity(operand), size, [operandValues](size_t row, bool valid) {
@@ -95,9 +95,9 @@ struct NullablePredicateExecutor : private NullableOperands {
     template <bool TESTS_NULL, typename T>
     static void testNull(ColumnVector<CustomBool>* result, const ColumnOptVector<T>* operand) {
         const size_t size = operand->size();
-        const std::vector<T>& operandValues = operand->getValues();
+        const ChunkVector<T>& operandValues = operand->getValues();
 
-        std::vector<CustomBool>& resultRaw = result->getRaw();
+        ChunkVector<CustomBool>& resultRaw = result->getRaw();
         resultRaw.resize(size);
 
         writeRowsByValidity(resultRaw.data(), operandValidity(operand), size, [&operandValues](size_t row, bool valid) {

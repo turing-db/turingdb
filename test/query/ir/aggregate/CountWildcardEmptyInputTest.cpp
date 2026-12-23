@@ -54,10 +54,10 @@ public:
         _signedColumn = signedValues != nullptr;
 
         if (signedValues) {
-            const std::vector<int64_t>& raw = signedValues->getRaw();
+            const ChunkVector<int64_t>& raw = signedValues->getRaw();
             _values.insert(_values.end(), raw.begin() + offset, raw.begin() + offset + rowCount);
         } else {
-            const std::vector<uint64_t>& raw = unsignedValues->getRaw();
+            const ChunkVector<uint64_t>& raw = unsignedValues->getRaw();
             std::transform(raw.begin() + offset,
                            raw.begin() + offset + rowCount,
                            std::back_inserter(_values),

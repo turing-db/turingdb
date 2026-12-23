@@ -48,7 +48,7 @@ ReversedPathExplorator::ReversedPathExplorator(const GraphView& view,
         }
     }
 
-    const std::vector<NodeID>& seeds = inputNodeIDs->getRaw();
+    const ChunkVector<NodeID>& seeds = inputNodeIDs->getRaw();
     _seedRows.resize(seeds.size());
     for (size_t row = 0; row < seeds.size(); row++) {
         _seedRows[row] = SeedRow {._node = seeds[row], ._row = row};
@@ -114,10 +114,10 @@ void ReversedPathExplorator::startWalkRow() {
 }
 
 void ReversedPathExplorator::fill(size_t maxCount) {
-    std::vector<size_t>& indices = _indices->getRaw();
+    ChunkVector<size_t>& indices = _indices->getRaw();
     indices.clear();
 
-    std::vector<NodeID>* targets = _targets ? &_targets->getRaw() : nullptr;
+    ChunkVector<NodeID>* targets = _targets ? &_targets->getRaw() : nullptr;
     if (targets) {
         targets->clear();
     }

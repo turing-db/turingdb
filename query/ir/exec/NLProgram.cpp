@@ -293,7 +293,7 @@ void NLNodeSetState::reset() {
     _ordered = false;
 }
 
-void NLNodeSetState::add(const std::vector<NodeID>& nodes) {
+void NLNodeSetState::add(std::span<const NodeID> nodes) {
     _nodes.insert(_nodes.end(), nodes.begin(), nodes.end());
     _ordered = false;
 }
@@ -429,7 +429,7 @@ const ColumnVector<size_t>& NLOptionalState::missedRows() {
         return _missedRows;
     }
 
-    std::vector<size_t>& missedRaw = _missedRows.getRaw();
+    ChunkVector<size_t>& missedRaw = _missedRows.getRaw();
     missedRaw.resize(std::ranges::count(_matched, false));
 
     const auto isMissed = [this](size_t row) { return !_matched[row]; };
@@ -441,7 +441,7 @@ const ColumnVector<size_t>& NLOptionalState::missedRows() {
 }
 
 void NLOptionalState::appendMissedTags() {
-    const std::vector<size_t>& missed = missedRows().getRaw();
+    const ChunkVector<size_t>& missed = missedRows().getRaw();
     _missedTags.assign(missed.begin(), missed.end());
     _tagOrder.append(_missedTags);
 }
@@ -477,13 +477,13 @@ void NLCountSubqueryState::reset() {
 }
 
 void NLCountSubqueryState::addRows(uint64_t row, size_t rowCount) {
-    std::vector<uint64_t>& counts = _counts->getRaw();
+    ChunkVector<uint64_t>& counts = _counts->getRaw();
     bioassert(row < counts.size(), "Row {} is outside the {} rows of the step", row, counts.size());
     counts[row] += rowCount;
 }
 
 void NLCountSubqueryState::addTaggedRows(std::span<const uint64_t> tag) {
-    std::vector<uint64_t>& counts = _counts->getRaw();
+    ChunkVector<uint64_t>& counts = _counts->getRaw();
 
     for (const uint64_t row : tag) {
         bioassert(row < counts.size(), "Row tag {} is outside the {} rows of the step", row, counts.size());
@@ -522,7 +522,7 @@ void NLRowListsState::stage(size_t row, ListBuffer<>::ListItemVariant& value) {
     _rows.push_back(row);
 }
 
-void NLRowListsState::buildLists(ListBuffer<>& listBuffer, std::vector<ListView>& lists) {
+void NLRowListsState::buildLists(ListBuffer<>& listBuffer, ChunkVector<ListView>& lists) {
     _starts.assign(_rowCount + 1, 0);
 
     for (const size_t row : _rows) {
@@ -862,7 +862,7 @@ void NLGroupAggregates::grow(size_t groupCount) {
 
 void NLGroupAggregates::fold(const ColumnVector<size_t>* rowGroups) {
     NLValueStore& values = _values.getActive();
-    const std::vector<size_t>& groups = rowGroups->getRaw();
+    const ChunkVector<size_t>& groups = rowGroups->getRaw();
     const size_t rowCount = groups.size();
 
     for (const Aggregate& aggregate : _aggregates) {
@@ -966,12 +966,12 @@ void NLGroupAggregateState::clearRowTags() {
 }
 
 void NLGroupAggregateState::noteRowTags(const ColumnVector<uint64_t>* rowTags) {
-    const std::vector<uint64_t>& tags = rowTags->getRaw();
+    const ChunkVector<uint64_t>& tags = rowTags->getRaw();
     if (tags.empty()) {
         return;
     }
 
-    const std::vector<size_t>& rowGroups = _groupTable.getRowGroups();
+    const std::span<const size_t> rowGroups = _groupTable.getRowGroups();
     bioassert(rowGroups.size() == tags.size(), "A sink fed by row tag takes one tag per row");
 
     _emissionOrder.noteRows(rowGroups, tags.data(), _groupTable.getGroupCount());
@@ -1194,12 +1194,12 @@ void NLCollectState::clearRowTags() {
 }
 
 void NLCollectState::noteRowTags(const ColumnVector<uint64_t>* rowTags) {
-    const std::vector<uint64_t>& tags = rowTags->getRaw();
+    const ChunkVector<uint64_t>& tags = rowTags->getRaw();
     if (tags.empty()) {
         return;
     }
 
-    const std::vector<size_t>& rowGroups = _groupTable.getRowGroups();
+    const std::span<const size_t> rowGroups = _groupTable.getRowGroups();
     bioassert(rowGroups.size() == tags.size(), "A sink fed by row tag takes one tag per row");
 
     _emissionOrder.noteRows(rowGroups, tags.data(), _groupTable.getGroupCount());
@@ -1324,7 +1324,7 @@ void NLSortState::ownAppendedRows(size_t firstNewRow, bool trimmed) {
     _appendedRows.clear();
 
     if (trimmed) {
-        const std::vector<size_t>& kept = _keptIndices.getRaw();
+        const ChunkVector<size_t>& kept = _keptIndices.getRaw();
         std::ranges::copy_if(std::views::iota(size_t {0}, kept.size()),
                              std::back_inserter(_appendedRows),
                              [&kept, firstNewRow](size_t position) { return kept[position] >= firstNewRow; });
@@ -1344,7 +1344,7 @@ void NLSortState::trimToTopK(size_t rowCount) {
     // Select the best topK rows: nth_element partitions the index permutation so
     // its first topK entries are the smallest by the sort order (ties at the
     // boundary broken arbitrarily, as LIMIT allows), then we keep that prefix.
-    std::vector<size_t>& kept = _keptIndices.getRaw();
+    ChunkVector<size_t>& kept = _keptIndices.getRaw();
     kept.resize(rowCount);
     std::iota(kept.begin(), kept.end(), size_t {0});
 
@@ -1375,7 +1375,7 @@ void NLSortState::sort() {
     // left), not the full input.
     const size_t rowCount = _buffers.empty() ? 0 : _buffers.front()->size();
 
-    std::vector<size_t>& permutation = _permutation.getRaw();
+    ChunkVector<size_t>& permutation = _permutation.getRaw();
     permutation.resize(rowCount);
     std::iota(permutation.begin(), permutation.end(), size_t {0});
 

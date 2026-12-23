@@ -247,7 +247,7 @@ public:
         } else {
             static_assert(std::is_trivially_copyable_v<T>,
                           "TuringProtoEncoder only supports trivially copyable types and string");
-            const std::vector<T>& columnValues = col->getValues();
+            const db::ChunkVector<T>& columnValues = col->getValues();
             const std::span<const T> values = columnWindow(columnValues.data(), columnValues.size());
             _outBuf->copyVector<T>(values.data(), values.size_bytes());
         }

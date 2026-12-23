@@ -49,8 +49,8 @@ void writeListRefs(const NLListHandlesData* data) {
             return ListRef(slots.flat(lists->getValue(row)));
         });
     } else {
-        const std::vector<ListView>& lists = static_cast<const ColumnVector<ListView>*>(data->getLhs())->getRaw();
-        std::vector<ListRef>& resultRaw = static_cast<ColumnVector<ListRef>*>(data->getResult())->getRaw();
+        const ChunkVector<ListView>& lists = static_cast<const ColumnVector<ListView>*>(data->getLhs())->getRaw();
+        ChunkVector<ListRef>& resultRaw = static_cast<ColumnVector<ListRef>*>(data->getResult())->getRaw();
         resultRaw.resize(lists.size());
 
         for (size_t row = 0; row < lists.size(); row++) {
@@ -81,9 +81,9 @@ void writeJoinedLists(const NLListHandlesData* data) {
             return ListRef(slots.join(*left, *right));
         });
     } else {
-        const std::vector<ListRef>& lefts = static_cast<const ColumnVector<ListRef>*>(lhs)->getRaw();
-        const std::vector<ListRef>& rights = static_cast<const ColumnVector<ListRef>*>(rhs)->getRaw();
-        std::vector<ListRef>& resultRaw = static_cast<ColumnVector<ListRef>*>(data->getResult())->getRaw();
+        const ChunkVector<ListRef>& lefts = static_cast<const ColumnVector<ListRef>*>(lhs)->getRaw();
+        const ChunkVector<ListRef>& rights = static_cast<const ColumnVector<ListRef>*>(rhs)->getRaw();
+        ChunkVector<ListRef>& resultRaw = static_cast<ColumnVector<ListRef>*>(data->getResult())->getRaw();
         resultRaw.resize(rowCount);
 
         for (size_t row = 0; row < rowCount; row++) {
@@ -111,8 +111,8 @@ void layOutHandles(const NLLayOutListsData* data) {
             return ListTable::layOut(*handle, listBuffer, work);
         });
     } else {
-        const std::vector<ListRef>& handlesRaw = static_cast<const ColumnVector<ListRef>*>(handles)->getRaw();
-        std::vector<ListView>& resultRaw = static_cast<ColumnVector<ListView>*>(data->getResult())->getRaw();
+        const ChunkVector<ListRef>& handlesRaw = static_cast<const ColumnVector<ListRef>*>(handles)->getRaw();
+        ChunkVector<ListView>& resultRaw = static_cast<ColumnVector<ListView>*>(data->getResult())->getRaw();
         resultRaw.resize(handlesRaw.size());
 
         for (size_t row = 0; row < handlesRaw.size(); row++) {

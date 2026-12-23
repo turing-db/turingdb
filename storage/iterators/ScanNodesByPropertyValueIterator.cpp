@@ -292,7 +292,7 @@ void ScanNodesByPropertyValueChunkWriter<T>::fill(size_t maxCount) {
     bioassert(_nodeIDs, "ScanNodesByPropertyValueChunkWriter must be initialized with a valid column");
     bioassert(maxCount > 0, "ScanNodesByPropertyValueChunkWriter cannot fill an empty chunk");
 
-    std::vector<NodeID>& hits = _nodeIDs->getRaw();
+    ChunkVector<NodeID>& hits = _nodeIDs->getRaw();
 
     size_t count = 0;
     while (isValid() && count < maxCount) {

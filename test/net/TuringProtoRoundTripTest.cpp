@@ -59,6 +59,11 @@ void expectNullableRows(const db::ColumnOptVector<T>* column, const std::vector<
     }
 }
 
+template <typename T>
+void expectRows(const db::ColumnVector<T>* column, const std::vector<T>& expected) {
+    EXPECT_EQ(std::vector<T>(column->begin(), column->end()), expected);
+}
+
 std::string framePacket(net::proto::MessageTypes type, std::string_view payload) {
     net::proto::TuringProtoOutBuf packetBuf(
         net::proto::ProtoHeader::wireSize() + payload.size());
@@ -286,10 +291,8 @@ TEST(TuringProtoRoundTripTest, RoundTripsNumericColumnsAcrossChunkSizes) {
         ASSERT_NE(decodedIds, nullptr);
         ASSERT_NE(decodedScores, nullptr);
 
-        EXPECT_EQ(decodedIds->getRaw(),
-                  (std::vector<UInt64> {1, 2, 3, 4, 5, 6}));
-        EXPECT_EQ(decodedScores->getRaw(),
-                  (std::vector<Int64> {-10, 25, 99, -42, 0, 7}));
+        expectRows(decodedIds, {1, 2, 3, 4, 5, 6});
+        expectRows(decodedScores, {-10, 25, 99, -42, 0, 7});
     }
 }
 
@@ -336,11 +339,11 @@ TEST(TuringProtoRoundTripTest, RoundTripsDateTimeColumnsAcrossChunkSizes) {
         ASSERT_NE(decodedCreated, nullptr);
         ASSERT_NE(decodedJoined, nullptr);
 
-        EXPECT_EQ(decodedCreated->getRaw(),
-                  (std::vector<DateTime> {DateTime {0},
-                                          DateTime {microsecondsPerHour},
-                                          DateTime {-microsecondsPerHour},
-                                          DateTime {1790172300LL * 1000000}}));
+        expectRows(decodedCreated,
+                   {DateTime {0},
+                    DateTime {microsecondsPerHour},
+                    DateTime {-microsecondsPerHour},
+                    DateTime {1790172300LL * 1000000}});
 
         expectNullableRows<DateTime>(decodedJoined,
                                      {DateTime {microsecondsPerHour},
@@ -442,11 +445,11 @@ TEST(TuringProtoRoundTripTest, RoundTripsDurationColumnsAcrossChunkSizes) {
         ASSERT_NE(decodedTook, nullptr);
         ASSERT_NE(decodedWaited, nullptr);
 
-        EXPECT_EQ(decodedTook->getRaw(),
-                  (std::vector<Duration> {Duration {0},
-                                          Duration {microsecondsPerMinute},
-                                          Duration {-microsecondsPerMinute},
-                                          Duration {std::numeric_limits<int64_t>::max()}}));
+        expectRows(decodedTook,
+                   {Duration {0},
+                    Duration {microsecondsPerMinute},
+                    Duration {-microsecondsPerMinute},
+                    Duration {std::numeric_limits<int64_t>::max()}});
 
         expectNullableRows<Duration>(decodedWaited,
                                      {Duration {microsecondsPerMinute},
@@ -507,7 +510,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsPointColumnsAcrossChunkSizes) {
         ASSERT_NE(decodedHome, nullptr);
         ASSERT_NE(decodedRoute, nullptr);
 
-        EXPECT_EQ(decodedAt->getRaw(), (std::vector<Point> {cartesian, cartesian3D, wgs84, wgs84With3D}));
+        expectRows(decodedAt, {cartesian, cartesian3D, wgs84, wgs84With3D});
         expectNullableRows<Point>(decodedHome, {wgs84, std::nullopt, cartesian3D, std::nullopt});
 
         const std::span<const db::CellView> elements = decodedRoute->at(0).elements();
@@ -546,7 +549,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsMaskColumns) {
     const auto* decodedFlags = decoded.cols()[0].as<db::ColumnVector<Bool>>();
     ASSERT_NE(decodedFlags, nullptr);
 
-    EXPECT_EQ(decodedFlags->getRaw(), (std::vector<Bool> {true, false, false, true}));
+    expectRows(decodedFlags, {true, false, false, true});
 }
 
 // Optional string columns combine two harder cases: variable-length data
@@ -593,8 +596,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsOptionalStringColumnsAcrossChunkSizes) 
         ASSERT_NE(decodedIds, nullptr);
         ASSERT_NE(decodedLabels, nullptr);
 
-        EXPECT_EQ(decodedIds->getRaw(),
-                  (std::vector<UInt64> {101, 102, 103, 104}));
+        expectRows(decodedIds, {101, 102, 103, 104});
         expectNullableRows<StringView>(decodedLabels,
                                        {"alpha"sv,
                                         std::nullopt,
@@ -771,7 +773,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsHugeStringsAcrossMultipleBuffers) {
         ASSERT_NE(decodedIds, nullptr);
         ASSERT_NE(decodedLabels, nullptr);
 
-        EXPECT_EQ(decodedIds->getRaw(), (std::vector<UInt64> {1}));
+        expectRows(decodedIds, {1});
         ASSERT_EQ(decodedLabels->size(), 1u);
         EXPECT_EQ(decodedLabels->at(0), hugeLabel);
     }
@@ -812,7 +814,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsHugeEmbeddingsAcrossMultipleBuffers) {
         ASSERT_NE(decodedIds, nullptr);
         ASSERT_NE(decodedEmbeddings, nullptr);
 
-        EXPECT_EQ(decodedIds->getRaw(), (std::vector<UInt64> {99}));
+        expectRows(decodedIds, {99});
         ASSERT_EQ(decodedEmbeddings->size(), 1u);
         expectEmbedding(decodedEmbeddings->at(0), std::span<const float>(hugeEmbedding));
     }
@@ -1939,7 +1941,7 @@ TEST(TuringProtoRoundTripTest, RoundTripsGraphPathColumnsAcrossChunkSizes) {
         ASSERT_EQ(decoded.cols().size(), 1u);
         const auto* decodedPaths = decoded.cols()[0].as<db::ColumnVector<db::GraphPath>>();
         ASSERT_NE(decodedPaths, nullptr);
-        EXPECT_EQ(decodedPaths->getRaw(), paths);
+        expectRows(decodedPaths, paths);
     }
 }
 

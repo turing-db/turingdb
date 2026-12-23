@@ -112,7 +112,7 @@ void NLPropertyValueScan<T>::dropNodesThatLostTheValue() {
         return;
     }
 
-    std::vector<NodeID>& nodes = _nodeIDs->getRaw();
+    ChunkVector<NodeID>& nodes = _nodeIDs->getRaw();
     size_t kept = 0;
 
     for (const NodeID node : nodes) {

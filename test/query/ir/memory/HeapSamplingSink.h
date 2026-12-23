@@ -9,9 +9,10 @@
 
 namespace turing::test {
 
-// Samples the heap as the program starts and at every chunk it emits. getGrowth is what the
-// heap grew past the first chunk: the memory the query holds on to while it runs.
-// getGrowthSinceStart is what it grew past the start, which counts what one step holds too.
+// Samples the heap, the C library's and the chunk cache's blocks out, as the program starts and
+// at every chunk it emits. getGrowth is what the heap grew past the first chunk: the memory the
+// query holds on to while it runs. getGrowthSinceStart is what it grew past the start, which
+// counts what one step holds too.
 class HeapSamplingSink : public db::NLOutputSink {
 public:
     HeapSamplingSink();

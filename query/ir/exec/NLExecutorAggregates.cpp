@@ -39,13 +39,13 @@ size_t countNonNullElementsColumn(const Column* column) {
 // a missing optional.
 template <typename ID>
 size_t countValidIDs(const Column* column) {
-    const std::vector<ID>& raw = static_cast<const ColumnVector<ID>*>(column)->getRaw();
+    const ChunkVector<ID>& raw = static_cast<const ColumnVector<ID>*>(column)->getRaw();
 
     return std::ranges::count_if(raw, [](const ID id) { return id.isValid(); });
 }
 
 size_t countPresentPaths(const Column* column) {
-    const std::vector<GraphPath>& raw = static_cast<const ColumnVector<GraphPath>*>(column)->getRaw();
+    const ChunkVector<GraphPath>& raw = static_cast<const ColumnVector<GraphPath>*>(column)->getRaw();
 
     return std::ranges::count_if(raw, [](const GraphPath& path) { return !path.isNull(); });
 }
@@ -111,7 +111,7 @@ void aggregateFoldAvg(std::byte* place, const Column* input, NLCompactingValueSt
     State& average = placedState<State>(place);
     const ColumnOptVector<Primitive>* typedInput = static_cast<const ColumnOptVector<Primitive>*>(input);
 
-    const std::vector<Primitive>& inputValues = typedInput->getValues();
+    const ChunkVector<Primitive>& inputValues = typedInput->getValues();
 
     AverageTotal<Primitive> total = average._total;
     uint64_t count = average._count;
@@ -241,7 +241,7 @@ void aggregateFoldTaggedSum(std::byte* place, const Column* input, NLCompactingV
     using State = std::conditional_t<Averages, NLAverageState<NLTaggedSum>, NLTaggedSum>;
 
     State& state = placedState<State>(place);
-    const std::vector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
+    const ChunkVector<CellView>& inputRaw = static_cast<const ColumnVector<CellView>*>(input)->getRaw();
 
     State running = state;
     for (const CellView& cell : inputRaw) {
@@ -446,7 +446,7 @@ void NLExecutor::runCountResult(NLExecutionContext* context, NLFunctionData* dat
     // dataflow's count; nl.output emits this chunk at function scope.
     const size_t count = result->getState()->getCount();
     ColumnVector<uint64_t>* output = static_cast<ColumnVector<uint64_t>*>(result->getOutput());
-    std::vector<uint64_t>& raw = output->getRaw();
+    ChunkVector<uint64_t>& raw = output->getRaw();
     raw.assign(1, static_cast<uint64_t>(count));
 }
 
@@ -454,7 +454,7 @@ void NLExecutor::runCountScanRows(NLExecutionContext* context, NLFunctionData* d
     const NLCountScanRowsData* scanRows = static_cast<NLCountScanRowsData*>(data);
 
     ColumnVector<uint64_t>* output = static_cast<ColumnVector<uint64_t>*>(scanRows->getOutput());
-    std::vector<uint64_t>& raw = output->getRaw();
+    ChunkVector<uint64_t>& raw = output->getRaw();
 
     // A conjunction naming a label, or a property, the schema never had matches no node, so
     // the scan it stands for contributes no row and the product is empty.

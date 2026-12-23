@@ -521,7 +521,7 @@ TEST_F(NullableRowMoverMaskTest, functionReadingItsNulls) {
             head(nullptr, result, &input, nullptr);
 
             ASSERT_EQ(output->size(), rowCount);
-            const std::vector<CellView>& heads = output->getRaw();
+            const ChunkVector<CellView>& heads = output->getRaw();
             for (size_t row = 0; row < rowCount; row++) {
                 const CellView& expected = nullRows.contains(row) ? nullElement : element;
                 EXPECT_EQ(heads[row].getData(), expected.getData()) << "row " << row;
