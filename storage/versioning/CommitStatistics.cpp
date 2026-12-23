@@ -64,6 +64,10 @@ size_t CommitStatistics::countNodes(DataPartSpan parts, const Tombstones& tombst
     std::scoped_lock lock(_mutex);
     sumNodeCountsIfStale(parts, tombstones);
 
+    if (labels.empty()) {
+        return _nodeTotal;
+    }
+
     return sumMatchingCounts(_nodeCounts, labels);
 }
 
@@ -145,6 +149,7 @@ void CommitStatistics::load(const CommitStatisticsCounts& counts) {
     _degreeProducts.build(summedProducts.getProducts());
 
     sumEndpointCounts();
+    sumNodeTotal();
 
     _nodeCountsDatapartCount = 0;
     _deletedNodeCount = 0;
@@ -184,6 +189,8 @@ void CommitStatistics::sumNodeCountsIfStale(DataPartSpan parts, const Tombstones
 
         count--;
     }
+
+    sumNodeTotal();
 
     _nodeCountsDatapartCount = parts.size();
     _deletedNodeCount = deletedNodeCount;
@@ -232,6 +239,13 @@ void CommitStatistics::sumEdgeStatisticsIfStale(DataPartSpan parts, const Tombst
     _edgeStatisticsDatapartCount = parts.size();
     _deletedEdgeCount = deletedEdgeCount;
     _areEdgeStatisticsSummed = true;
+}
+
+void CommitStatistics::sumNodeTotal() {
+    _nodeTotal = 0;
+    for (const auto& [labelSet, count] : _nodeCounts) {
+        _nodeTotal += count;
+    }
 }
 
 void CommitStatistics::sumEndpointCounts() {

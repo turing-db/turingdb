@@ -296,6 +296,63 @@ TEST_F(CommitStatisticsTest, sumsAgainOnceTheCommitHoldsMoreDeletedNodes) {
     EXPECT_EQ(statistics.countNodes(parts, tombstones, persons.handle()), livePersons);
 }
 
+TEST_F(CommitStatisticsTest, countsEveryNodeAndEdgeUnderNoLabelThroughDeletes) {
+    GraphWriter writer(_graph.get(), _jobSystem.get());
+    const NodeID bob = writer.addNode({"Person", "Founder"});
+    writer.addEdge("KNOWS_WELL", bob, REMY);
+    writer.addEdge("KNOWS_WELL", GHOSTS, bob);
+    ASSERT_TRUE(writer.submit());
+
+    EdgeID adamRemy;
+    {
+        const FrozenCommitTx transaction = _graph->openTransaction();
+        const GraphReader reader = transaction.readGraph();
+        adamRemy = findEdge(reader, ADAM, REMY);
+    }
+
+    ASSERT_TRUE(adamRemy.isValid());
+
+    writer.deleteNode(bob);
+    writer.deleteEdge(adamRemy);
+    ASSERT_TRUE(writer.submit());
+
+    const FrozenCommitTx transaction = _graph->openTransaction();
+    const GraphReader reader = transaction.readGraph();
+    const GraphView view = reader.getView();
+    const DataPartSpan parts = view.dataparts();
+    const Tombstones& tombstones = view.tombstones();
+    CommitStatistics& statistics = view.statistics();
+
+    size_t liveEdges = 0;
+    size_t storedEdges = 0;
+    for (const EdgeRecord& edge : reader.scanOutEdges()) {
+        storedEdges++;
+        if (!reader.edgeIsDeleted(edge._edgeID)) {
+            liveEdges++;
+        }
+    }
+
+    const LabelSet noLabel;
+    const size_t liveNodes = reader.getNodeCountMatchingLabelset(noLabel.handle());
+    ASSERT_EQ(storedEdges, liveEdges + 3);
+
+    EXPECT_EQ(statistics.countNodes(parts, tombstones, noLabel.handle()), liveNodes);
+    EXPECT_EQ(statistics.countEdges(parts, tombstones, noLabel.handle(), noLabel.handle()), liveEdges);
+
+    const Tombstones noTombstones;
+    CommitStatistics beforeTheDeletes;
+    EXPECT_EQ(beforeTheDeletes.countNodes(parts, noTombstones, noLabel.handle()), liveNodes + 1);
+    EXPECT_EQ(beforeTheDeletes.countEdges(parts, noTombstones, noLabel.handle(), noLabel.handle()), storedEdges);
+
+    CommitStatisticsCounts counts;
+    statistics.getCounts(parts, tombstones, counts);
+
+    CommitStatistics loaded;
+    loaded.load(counts);
+    EXPECT_EQ(loaded.countNodes(DataPartSpan {}, noTombstones, noLabel.handle()), liveNodes);
+    EXPECT_EQ(loaded.countEdges(DataPartSpan {}, noTombstones, noLabel.handle(), noLabel.handle()), liveEdges);
+}
+
 TEST_F(CommitStatisticsTest, sumsAgainOnceTheCommitGainsAPart) {
     std::unique_ptr<Change> change = _graph->newChange();
     const GraphView firstCommit = change->access().viewGraph();
