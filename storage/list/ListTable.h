@@ -154,6 +154,11 @@ public:
 
     void clear();
 
+    // Empty the storage as clear() does, then free its chunks
+    void release();
+
+    bool holdsChunks() const { return _slots.holdsChunks(); }
+
 private:
     ListSlotLifetime _lifetime;
     ListSlotLifetime _elementsLifetime;

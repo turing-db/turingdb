@@ -674,6 +674,24 @@ private:
     ColumnVector<uint64_t>* _tag {nullptr};
 };
 
+// The release after a loop the function body runs once: the stores and the step buffers of the
+// ops inside it, emptied and freed, since the loop does not run again in this run
+class NLReleaseData : public NLFunctionData {
+public:
+    NLReleaseData();
+    ~NLReleaseData() override;
+
+    void addStore(NLValueStore* store) { _stores.push_back(store); }
+    void addStepBuffers(NLStepBuffers* stepBuffers) { _stepBuffers.push_back(stepBuffers); }
+
+    const std::vector<NLValueStore*>& getStores() const { return _stores; }
+    const std::vector<NLStepBuffers*>& getStepBuffers() const { return _stepBuffers; }
+
+private:
+    std::vector<NLValueStore*> _stores;
+    std::vector<NLStepBuffers*> _stepBuffers;
+};
+
 // nl.row_buffer data: resets an accumulator to empty each time its block runs
 class NLRowResetData : public NLFunctionData {
 public:

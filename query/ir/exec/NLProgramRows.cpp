@@ -113,6 +113,13 @@ NLRowTagsData::NLRowTagsData(const Column* rows, ColumnVector<uint64_t>* tag)
 {
 }
 
+NLReleaseData::NLReleaseData()
+{
+}
+
+NLReleaseData::~NLReleaseData() {
+}
+
 NLRowResetData::NLRowResetData(NLRowState* state)
     : _state(state)
 {

@@ -49,6 +49,8 @@ void NLTranslator::translateCollectBuffer(nl::CollectBuffer buffer, NLStmtContai
     // knows their types - the collect sibling of translateGroupAggregateBuffer.
     NLCollectState* state = _program->allocCollectState();
     _collectStates[buffer.getState()] = state;
+    releaseAtLoopExit(state->groupTable().keyValues(), buffer->getBlock());
+    releaseAtLoopExit(state->collectedValues(), buffer->getBlock());
 
     // The reset empties the group table and per-group lists each time the block
     // holding this nl.collect_buffer runs: once at function scope for a top-level
@@ -317,7 +319,7 @@ void NLTranslator::translateCollectLoop(const IteratorConfig& config,
         throw IRException("nl.collect loop must bind one variable per grouping key, one per list, and one per aggregate");
     }
 
-    NLCollectLoopData* loopData = _program->allocFunctionData<NLCollectLoopData>(state, _program->allocStepBuffers());
+    NLCollectLoopData* loopData = _program->allocFunctionData<NLCollectLoopData>(state, allocStepBuffers(loopBody.getParentOp()));
 
     // The first keyCount loop variables are the grouping keys (filled by slicing their
     // key buffers, one row per group); wire each into its key column's output slot.

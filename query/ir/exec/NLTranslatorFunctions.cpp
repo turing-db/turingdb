@@ -81,7 +81,7 @@ void NLTranslator::translateSplit(nl::Split split, NLStmtContainer* body) {
     const NLSplitData::StringArgument stringArgument {string, NLExecutor::selectStringArgumentRead(string)};
     const NLSplitData::DelimitersArgument delimitersArgument {delimiter, NLExecutor::selectStringListArgumentRead(delimiter)};
 
-    NLSplitData* data = _program->allocFunctionData<NLSplitData>(result, _program->allocStepBuffers(), stringArgument, delimitersArgument);
+    NLSplitData* data = _program->allocFunctionData<NLSplitData>(result, allocStepBuffers(split), stringArgument, delimitersArgument);
 
     if (resultNullable) {
         body->emplaceStmt(&NLExecutor::runSplit<std::optional<ListView>>, data);
@@ -106,7 +106,7 @@ void NLTranslator::translateReplace(nl::Replace replace, NLStmtContainer* body) 
     const NLReplaceData::StringArgument replacementArgument {replacement, NLExecutor::selectStringArgumentRead(replacement)};
 
     NLReplaceData* data = _program->allocFunctionData<NLReplaceData>(result,
-                                                                     _program->allocStepBuffers(),
+                                                                     allocStepBuffers(replace),
                                                                      stringArgument,
                                                                      searchArgument,
                                                                      replacementArgument);
@@ -148,7 +148,7 @@ void NLTranslator::translateUnaryFunction(mlir::Operation* op, NLStmtContainer* 
     const NLUnaryFunctionKernel kernel = select(input, inputNullable, _memory, result);
     bindKernelResult(op->getResult(0), result);
 
-    NLUnaryFunctionData* data = _program->allocFunctionData<NLUnaryFunctionData>(input, result, kernel, _program->allocStepBuffers());
+    NLUnaryFunctionData* data = _program->allocFunctionData<NLUnaryFunctionData>(input, result, kernel, allocStepBuffers(op));
     body->emplaceStmt(&NLExecutor::runUnaryFunction, data);
 }
 
@@ -163,6 +163,6 @@ void NLTranslator::translateBinaryFunction(mlir::Operation* op, NLStmtContainer*
     const NLBinaryFn fn = select(lhs, rhs, _memory, result);
     bindKernelResult(op->getResult(0), result);
 
-    NLBinaryData* data = _program->allocFunctionData<NLBinaryData>(lhs, rhs, result, fn, _program->allocStepBuffers());
+    NLBinaryData* data = _program->allocFunctionData<NLBinaryData>(lhs, rhs, result, fn, allocStepBuffers(op));
     body->emplaceStmt(&NLExecutor::runBinary, data);
 }

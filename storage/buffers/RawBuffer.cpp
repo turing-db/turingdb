@@ -20,6 +20,11 @@ RawBuffer<T, N>::RawBuffer()
 
 template <typename T, size_t N>
 RawBuffer<T, N>::~RawBuffer() {
+    release();
+}
+
+template <typename T, size_t N>
+void RawBuffer<T, N>::release() {
     if (_first == BufferChunk<T>::empty()) {
         return;
     }
@@ -30,6 +35,9 @@ RawBuffer<T, N>::~RawBuffer() {
         BufferChunk<T>::destroy(chunk);
         chunk = next;
     }
+
+    _first = BufferChunk<T>::empty();
+    _last = _first;
 }
 
 // The chunks behind _last are the empty ones clear() kept. The first of them the reservation

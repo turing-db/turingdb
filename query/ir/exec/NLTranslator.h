@@ -274,6 +274,11 @@ private:
     std::unique_ptr<IRViewOwners> _viewOwners;
     mlir::Block* _functionBody {nullptr};
 
+    // The stores and step buffers ops own, by the step block that owns their values, freed after
+    // the loop holding that block when the function body runs the loop
+    std::vector<std::pair<mlir::Block*, NLValueStore*>> _releasedStores;
+    std::vector<std::pair<mlir::Block*, NLStepBuffers*>> _releasedStepBuffers;
+
     llvm::DenseMap<mlir::Value, IteratorConfig> _iteratorConfigs;
 
     // Set of nl.create_node result SSA values
@@ -1265,6 +1270,9 @@ private:
 
     // Where a store emptied at each step of @param block owns the list handles it keeps
     void setHandleDestination(NLValueStore& store, mlir::Block* block);
+    void releaseAtLoopExit(NLValueStore& store, mlir::Block* block);
+    NLStepBuffers* allocStepBuffers(mlir::Operation* op);
+    void translateLoopRelease(mlir::nl::For forLoop, NLStmtContainer* body);
     void ownHandlesInRunTable(NLValueStore& store);
     void setStepLifetime(ListSlotLifetime& lifetime, mlir::Block* block);
 

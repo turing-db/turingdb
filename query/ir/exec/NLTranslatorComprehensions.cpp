@@ -124,7 +124,7 @@ mlir::Value NLTranslator::translateElementBody(Op op, NLElementBodyData* data) {
 }
 
 void NLTranslator::translateListComprehension(nl::ListComprehension comprehension, NLStmtContainer* body) {
-    NLListComprehensionData* data = allocElementData<NLListComprehensionData>(comprehension, _program->allocStepBuffers());
+    NLListComprehensionData* data = allocElementData<NLListComprehensionData>(comprehension, allocStepBuffers(comprehension));
 
     const mlir::Value valueValue = translateElementBody(comprehension, data);
     data->setValueRead(selectListItemRead(valueValue.getType()));
@@ -161,7 +161,7 @@ Data* NLTranslator::allocFoldData(Op op, Column* accumulator, Extra... extra) {
                                              elementOutput,
                                              getColumn(op.getInitialValue()),
                                              accumulator,
-                                             _program->allocStepBuffers(),
+                                             allocStepBuffers(op),
                                              extra...);
 }
 

@@ -11,6 +11,10 @@
 #include "IRTestRows.h"
 #include "WriteQueryTest.h"
 
+namespace db {
+class NLExecutor;
+}
+
 namespace turing::test {
 
 // What a buffer keeps of a query's views: the rows it emits at small chunk sizes, which must be
@@ -21,6 +25,8 @@ public:
     using ValueCountFunction = size_t (*)(const db::NLFunctionData* resetData);
 
 protected:
+    virtual void runExecutor(db::NLExecutor& executor);
+
     void expectTheRowsOfOneStep(std::string_view query);
 
     // The values the buffer whose reset @param reset runs at function scope copied in a run of

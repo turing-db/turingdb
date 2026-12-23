@@ -70,3 +70,15 @@ void NLStepBuffers::clear() {
         _listSlots->clear();
     }
 }
+
+void NLStepBuffers::release() {
+    clear();
+
+    if (_values) {
+        _values->release();
+    }
+
+    if (_listSlots) {
+        _listSlots->release();
+    }
+}
