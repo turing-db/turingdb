@@ -62,6 +62,19 @@ def NLHashJoinState : NLType<"HashJoinState", "hash_join_state"> {
     }];
 }
 
+def NLDependentState : NLType<"DependentState", "dependent_state"> {
+    let summary = "A dependent join's table of the rows of each key";
+    let description = [{
+        Stands for one db.dependent_factor's rows: the keys its joins brought, each
+        numbered by a slot, and the rows the factor's body made for each key, held as one
+        run per slot. Produced by nl.dependent_buffer at the top of the program and kept
+        for the whole run. nl.dependent_enter numbers a chunk's keys, nl.dependent_collect
+        appends the rows the body makes for the new ones, and nl.dependent_probe pairs
+        each row with the rows of its slot. Every join naming the factor reads the one
+        handle.
+    }];
+}
+
 def NLDistinctState : NLType<"DistinctState", "distinct_state"> {
     let summary = "A DISTINCT seen-set handle";
     let description = [{
@@ -437,6 +450,13 @@ def NLHashJoinStateHandle : Type<
         CPred<"::llvm::isa<::mlir::nl::HashJoinStateType>($_self)">,
         "hash join state handle", "::mlir::nl::HashJoinStateType">,
     BuildableType<"::mlir::nl::HashJoinStateType::get($_builder.getContext())">;
+
+// Constrains an operand to an !nl.dependent_state handle. The single concrete type is what
+// lets the dependent join's ops omit the handle's type in their assembly.
+def NLDependentStateHandle : Type<
+        CPred<"::llvm::isa<::mlir::nl::DependentStateType>($_self)">,
+        "dependent state handle", "::mlir::nl::DependentStateType">,
+    BuildableType<"::mlir::nl::DependentStateType::get($_builder.getContext())">;
 
 // Constrains an operand to an !nl.distinct_state handle, the same way
 // NLSortStateHandle constrains the sort handle. The single concrete type - there
