@@ -41,10 +41,23 @@ T makeValue(uint64_t seed) {
     }
 }
 
+// TrivialChunkVector grows by libstdc++'s rule. Another library's vector grows by its own, so
+// its capacity is not the one to expect.
+#ifdef __GLIBCXX__
+constexpr bool STD_VECTOR_GROWS_BY_THE_SAME_RULE = true;
+#else
+constexpr bool STD_VECTOR_GROWS_BY_THE_SAME_RULE = false;
+#endif
+
 template <typename T>
 void expectSame(const TrivialChunkVector<T>& actual, const std::vector<T>& expected) {
     ASSERT_EQ(actual.size(), expected.size());
-    ASSERT_EQ(actual.capacity(), expected.capacity());
+    if (STD_VECTOR_GROWS_BY_THE_SAME_RULE) {
+        ASSERT_EQ(actual.capacity(), expected.capacity());
+    } else {
+        ASSERT_GE(actual.capacity(), actual.size());
+    }
+
     ASSERT_TRUE(std::equal(actual.begin(), actual.end(), expected.begin()));
 }
 
