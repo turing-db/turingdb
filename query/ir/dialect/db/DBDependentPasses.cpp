@@ -808,8 +808,9 @@ bool expandsRows(Operation* op) {
     return isEdgeHop(op) || isa<ExplorePaths>(op);
 }
 
-// The rows reaching the start of a chain, where the graph's counts measure them, and the rows
-// the start makes of one: the same for every cut of the chain
+// The rows reaching the start of a chain, where the graph's counts measure them, the rows the
+// start makes of one, and what the walk through the start knows: the same for every cut of the
+// chain
 struct ReachingRows {
     WalkKnowledge _knowledge;
     double _rows {0};
@@ -840,6 +841,7 @@ public:
         reaching._areCounted = counted.has_value();
         reaching._rows = counted.value_or(0);
         reaching._startRows = getMultiplier(match._start, reaching._knowledge);
+        reaching._knowledge.handOn(match._start);
     }
 
     // The share of the rows whose key an earlier row held. Where the graph counts the rows, no
@@ -861,7 +863,7 @@ public:
     }
 
     double getGain(const FactorMatch& match, const ReachingRows& reaching) {
-        const double savings = getSavings(match);
+        const double savings = getSavings(match, reaching);
         if (savings <= 0) {
             return savings;
         }
@@ -878,8 +880,8 @@ private:
 
     // What the body saves for each row its start makes: its work, less the gathers of the
     // rows it yields
-    double getSavings(const FactorMatch& match) {
-        WalkKnowledge knowledge;
+    double getSavings(const FactorMatch& match, const ReachingRows& reaching) {
+        WalkKnowledge knowledge = reaching._knowledge;
         llvm::DenseMap<Value, bool> constantColumns;
         double rows = 1;
         double work = 0;
@@ -895,6 +897,8 @@ private:
             } else {
                 work += rows * estimateRowCost(op, _costModel, constantColumns);
             }
+
+            knowledge.handOn(op);
         }
 
         size_t yieldedColumns = match._hoisted.size();
