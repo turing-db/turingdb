@@ -1,6 +1,8 @@
 #include "DBLowering.h"
 
+#include <stdint.h>
 #include <algorithm>
+#include <limits>
 #include <mlir/IR/Location.h>
 #include <optional>
 
@@ -848,6 +850,18 @@ mlir::Value DBLowering::stepLoopLimitHandle(mlir::Operation* dbOp) {
         return handle;
     }
 
+    // The counter a factor's chain takes stands for each caller's: every counter passed to
+    // the chain keeps whole steps
+    if (handle == _chainCounter) {
+        _chainCounterKeepsWholeSteps = true;
+    } else {
+        keepWholeSteps(handle);
+    }
+
+    return handle;
+}
+
+void DBLowering::keepWholeSteps(mlir::Value handle) {
     mlir::Operation* const counter = handle.getDefiningOp();
     nl::Limit limit = mlir::dyn_cast<nl::Limit>(counter);
     if (limit) {
@@ -855,6 +869,21 @@ mlir::Value DBLowering::stepLoopLimitHandle(mlir::Operation* dbOp) {
     } else {
         mlir::cast<nl::LimitRemaining>(counter).setWholeSteps(true);
     }
+}
 
-    return handle;
+mlir::Value DBLowering::unspentLimitHandle() {
+    if (_unspentLimit) {
+        return _unspentLimit;
+    }
+
+    const mlir::OpBuilder::InsertionGuard guard(_builder);
+    setInsertionAfterHoisted();
+
+    nl::Limit limit = _builder.create<nl::Limit>(_builder.getUnknownLoc(), std::numeric_limits<uint64_t>::max());
+    limit.setWholeSteps(true);
+
+    _lastHoisted = limit.getOperation();
+    _unspentLimit = limit.getState();
+
+    return _unspentLimit;
 }

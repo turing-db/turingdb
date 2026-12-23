@@ -146,15 +146,11 @@ nl::Call DBLowering::lowerKeptPath(mlir::db::DependentJoin join,
 bool DBLowering::canCallTheSharedChain(mlir::db::DependentJoin join) const {
     mlir::Operation* const factorOp = join.getFactorOp().getOperation();
 
-    // A LIMIT sizes the steps of the loops it bounds and ends them, which it does through its
-    // counter: a chain it bounds is lowered where the counter is
-    const bool isBoundedByALimit = _loopLimits.lookup(join.getOperation()) != nullptr;
-
     // A subroutine holds one set of columns and loops, so it cannot be called while it runs.
     // Inside a factor's body or chain, who is running is not known: they have several callers.
     const bool mayCallItWhileItRuns = _sharedFactorDepth > 0 || llvm::is_contained(_runningChains, factorOp);
 
-    return !isBoundedByALimit && !mayCallItWhileItRuns;
+    return !mayCallItWhileItRuns;
 }
 
 nl::Call DBLowering::lowerChainPath(mlir::db::DependentJoin join,
@@ -193,9 +189,19 @@ nl::Call DBLowering::callDependentChain(mlir::db::DependentJoin join,
     const llvm::ArrayRef<mlir::Value> keyChunks = probeChunks.take_front(keyCount);
     const llvm::ArrayRef<mlir::Value> carriedChunks = probeChunks.drop_front(keyCount);
 
-    nl::Subroutine chain = dependentChainOf(join.getFactorOp(), keyChunks, path);
+    mlir::db::DependentFactor factor = join.getFactorOp();
+    nl::Subroutine chain = dependentChainOf(factor, keyChunks, path);
     mlir::Block* const chainBlock = chain.getBody();
-    const mlir::Type rowsType = chainBlock->getArgument(static_cast<unsigned>(keyCount + 1)).getType();
+    const mlir::Type rowsType = chainBlock->getArgument(static_cast<unsigned>(keyCount + 2)).getType();
+
+    // The chain's loops are bounded by the counter of the LIMIT this join's rows feed, or by
+    // one no query spends
+    mlir::Value counter = loopLimitHandle(join.getOperation());
+    if (!counter) {
+        counter = unspentLimitHandle();
+    } else if (_chainsKeepingWholeSteps.contains(factor.getOperation())) {
+        keepWholeSteps(counter);
+    }
 
     setInsertionInto(path);
     nl::RowTags tags = _builder.create<nl::RowTags>(loc, keyChunks.front());
@@ -208,6 +214,7 @@ nl::Call DBLowering::callDependentChain(mlir::db::DependentJoin join,
         arguments.push_back(branchChunkAs(keyChunk, argument.getType()));
     }
     arguments.push_back(tags.getTag());
+    arguments.push_back(counter);
     arguments.push_back(rows.getHandle());
 
     setInsertionInto(path);
@@ -301,10 +308,12 @@ nl::Subroutine DBLowering::dependentChainOf(mlir::db::DependentFactor factor,
         argumentTypes.push_back(keyChunk.getType());
     }
     argumentTypes.push_back(nl::ChunkType::get(context, tagElement));
+    argumentTypes.push_back(nl::LimitStateType::get(context));
 
     nl::Subroutine chain = _builder.create<nl::Subroutine>(loc, argumentTypes);
     _dependentChains[factorOp] = chain.getHandle();
     mlir::Block* const chainBlock = chain.getBody();
+    const mlir::Value counter = chainBlock->getArgument(static_cast<unsigned>(keyChunks.size() + 1));
 
     // The body carries the tag of its rows in place of any join's columns, so one chain serves
     // every join of the factor: each fetches its own columns by the tag
@@ -319,15 +328,35 @@ nl::Subroutine DBLowering::dependentChainOf(mlir::db::DependentFactor factor,
     _innermostLoopBody = nullptr;
     _innermostCardinality = chainBlock->getArgument(0);
 
-    for (const auto [argument, chunk] : llvm::zip_equal(body.getArguments(), chainBlock->getArguments())) {
+    // The body takes the key and the tag; the counter after them is no column
+    for (const auto [argument, chunk] : llvm::zip(body.getArguments(), chainBlock->getArguments())) {
         _valueMap[argument] = chunk;
     }
+
+    // Each loop of the body is bounded by the counter the caller passes
+    mlir::Operation* const taggedOp = tagged.getOperation();
+    _limitHandles[taggedOp] = counter;
+    for (mlir::Operation& operation : body) {
+        _loopLimits[&operation] = taggedOp;
+    }
+
+    const mlir::Value previousChainCounter = _chainCounter;
+    const bool previousChainCounterKeepsWholeSteps = _chainCounterKeepsWholeSteps;
+    _chainCounter = counter;
+    _chainCounterKeepsWholeSteps = false;
 
     _sharedFactorDepth++;
     for (mlir::Operation& operation : body.without_terminator()) {
         lowerOperation(operation);
     }
     _sharedFactorDepth--;
+
+    if (_chainCounterKeepsWholeSteps) {
+        _chainsKeepingWholeSteps.insert(factorOp);
+    }
+
+    _chainCounter = previousChainCounter;
+    _chainCounterKeepsWholeSteps = previousChainCounterKeepsWholeSteps;
 
     llvm::SmallVector<mlir::Value, 16> yieldedChunks;
     llvm::SmallVector<mlir::Type, 16> yieldedTypes;
@@ -350,7 +379,8 @@ nl::Subroutine DBLowering::dependentChainOf(mlir::db::DependentFactor factor,
     _innermostLoopBody = previousInnermostLoopBody;
     _innermostCardinality = previousInnermostCardinality;
 
-    eraseOp(tagged.getOperation());
+    _limitHandles.erase(taggedOp);
+    eraseOp(taggedOp);
 
     return chain;
 }
