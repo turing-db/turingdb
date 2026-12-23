@@ -260,7 +260,7 @@ public:
     void estimate(Operation* root) {
         root->walk([this](Operation* op) {
             if (isEdgeHop(op)) {
-                _hopEstimates[op] = _estimator.walkHop(op, false, op->getOperand(0), op->getResult(hopReachedResult(op)), ArrayAttr(), _knowledge);
+                _hopEstimates[op] = estimateHop(op, _estimator, _knowledge);
             } else if (!estimateSourceRows(op, _estimator, _knowledge)) {
                 estimateRowMultiplier(op, _estimator, _knowledge);
             }

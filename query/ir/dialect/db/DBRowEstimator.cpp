@@ -958,7 +958,11 @@ std::optional<double> mlir::db::estimateRowMultiplier(Operation* op, const RowEs
         return std::nullopt;
     }
 
-    return estimator.walkHop(op, false, op->getOperand(0), op->getResult(hopReachedResult(op)), ArrayAttr(), knowledge)._rows;
+    return estimateHop(op, estimator, knowledge)._rows;
+}
+
+HopEstimate mlir::db::estimateHop(Operation* hop, const RowEstimator& estimator, WalkKnowledge& knowledge) {
+    return estimator.walkHop(hop, false, hop->getOperand(0), hop->getResult(hopReachedResult(hop)), ArrayAttr(), knowledge);
 }
 
 double mlir::db::estimateFactorRows(Region& factor, const RowEstimator& estimator) {

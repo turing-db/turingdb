@@ -12,7 +12,7 @@ constexpr std::array<HashJoinMode, 3> HASH_JOIN_MODES {
     HashJoinMode::NEVER,
 };
 
-const std::array<CostModelField, 19> COST_MODEL_FIELDS {{
+const std::array<CostModelField, 20> COST_MODEL_FIELDS {{
     {"small_cartesian_threshold", &CostModelSettings::_smallCartesianThreshold},
     {"value_hash_join_limit_ratio", &CostModelSettings::_valueHashJoinLimitRatio},
     {"max_limit_for_value_hash_join_heuristic", &CostModelSettings::_maxLimitForValueHashJoinHeuristic},
@@ -28,6 +28,7 @@ const std::array<CostModelField, 19> COST_MODEL_FIELDS {{
     {"container_build_row_cost", &CostModelSettings::_containerBuildRowCost},
     {"vector_function_row_cost", &CostModelSettings::_vectorFunctionRowCost},
     {"key_lookup_row_cost", &CostModelSettings::_keyLookupRowCost},
+    {"skipped_edge_cost", &CostModelSettings::_skippedEdgeCost},
     {"filter_row_cost", &CostModelSettings::_filterRowCost},
     {"filter_copy_cost", &CostModelSettings::_filterCopyCost},
     {"filter_stage_cost", &CostModelSettings::_filterStageCost},
