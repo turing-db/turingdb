@@ -13,7 +13,7 @@ include "StorageTypes.td"
 /**
 * ExplorePaths
 */
-def ExplorePaths : TuringOp<"explore_paths", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<OpAsmOpInterface, ["getAsmResultNames"]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getRowSource", "getRegionCarrySet", "getCarrySetMutable", "getRegionCarrySetMutable"]>, RowOrderOpInterface, KeepsRowsApart]> {
+def ExplorePaths : TuringOp<"explore_paths", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<OpAsmOpInterface, ["getAsmResultNames"]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getRowSource", "getRegionCarrySet", "getCarrySetMutable", "getRegionCarrySetMutable"]>, RowOrderOpInterface, KeepsRowsApart, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
   let summary = "Enumerate the variable-length paths leaving each input node, filtering carried columns alongside";
 
   let description = [{

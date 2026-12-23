@@ -53,6 +53,12 @@ bool countListElements(Value list, double& count);
 // spell them out: their count is a property of the rows, which no statistic of the graph measures
 double estimateListLength(Value list, const CostModelSettings& costModel);
 
+// What computing @param op costs per row, on RowCostOpInterface's scale: its own cost and that of
+// every op of its bodies, a body run per element of a list as many times as the list has
+// elements. A column holding one value for every row costs nothing. @param constantColumns holds
+// the columns already found constant or not.
+double estimateRowCost(Operation* op, const CostModelSettings& costModel, llvm::DenseMap<Value, bool>& constantColumns);
+
 using KnownLabels = llvm::DenseMap<Value, ::db::LabelSet>;
 
 // The edges a hop walks as far as the estimate tells them apart: the labels known on the

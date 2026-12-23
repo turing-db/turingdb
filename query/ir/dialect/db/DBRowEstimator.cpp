@@ -1,6 +1,7 @@
 #include "DBRowEstimator.h"
 
 #include <math.h>
+#include <utility>
 
 #include "mlir/IR/ValueRange.h"
 
@@ -228,6 +229,33 @@ double mlir::db::estimateListLength(Value list, const CostModelSettings& costMod
     }
 
     return count;
+}
+
+double mlir::db::estimateRowCost(Operation* op, const CostModelSettings& costModel, llvm::DenseMap<Value, bool>& constantColumns) {
+    double cost = 0;
+    llvm::SmallVector<std::pair<Operation*, double>> pending {{op, 1.0}};
+    while (!pending.empty()) {
+        const auto [current, runsPerRow] = pending.pop_back_val();
+        const bool computesAColumn = current->getNumResults() != 0;
+        if (computesAColumn && ::db::yieldsConstantColumn(current->getResult(0), constantColumns)) {
+            continue;
+        }
+
+        if (computesAColumn) {
+            RowCostOpInterface costed = dyn_cast<RowCostOpInterface>(current);
+            cost += runsPerRow * (costed ? costed.getRowCost(costModel) : 1.0);
+        }
+
+        ElementBodyOpInterface elementBody = dyn_cast<ElementBodyOpInterface>(current);
+        const double bodyRunsPerRow = elementBody ? runsPerRow * estimateListLength(elementBody.getElementList(), costModel) : runsPerRow;
+        for (Region& region : current->getRegions()) {
+            for (Operation& nested : region.getOps()) {
+                pending.emplace_back(&nested, bodyRunsPerRow);
+            }
+        }
+    }
+
+    return cost;
 }
 
 void mlir::db::collectEdgeTypes(ArrayAttr names, const ::db::GraphMetadata& metadata, llvm::SmallVectorImpl<::db::EdgeTypeID>& edgeTypes) {

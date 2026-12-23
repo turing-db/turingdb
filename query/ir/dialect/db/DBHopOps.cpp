@@ -183,3 +183,39 @@ bool GetInEdgesByTypeAndLabel::getCarrySet(CarrySet& carrySet) {
 Value GetInEdgesByTypeAndLabel::getRowSource(OpResult result) {
     return hopRowSource(getOperation(), 3, result);
 }
+
+double GetOutEdges::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}
+
+double GetInEdges::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}
+
+double GetEdges::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}
+
+double GetOutEdgesByType::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}
+
+double GetInEdgesByType::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}
+
+double GetOutEdgesByLabel::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}
+
+double GetInEdgesByLabel::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}
+
+double GetOutEdgesByTypeAndLabel::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}
+
+double GetInEdgesByTypeAndLabel::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}

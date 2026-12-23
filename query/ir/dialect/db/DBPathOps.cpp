@@ -366,6 +366,10 @@ MutableOperandRange ExplorePaths::getRegionCarrySetMutable() {
     return getHopImportsMutable();
 }
 
+double ExplorePaths::getRowCost(const CostModelSettings& costModel) {
+    return costModel._storageReadRowCost;
+}
+
 // The seed comes back as srcids, and as tgtids too when the walk ends on it
 Value ExplorePaths::getRowSource(OpResult result) {
     const bool holdsTheSeed = result == getSrcids() || (result == getTgtids() && getEndsOnSeed());
