@@ -104,6 +104,15 @@ bool ChunkCache::readsBypass(const char* setting) {
     return setting && strcmp(setting, "off") == 0;
 }
 
+size_t ChunkCache::getBlockBytes(size_t bytes) {
+    const bool servedByClasses = bytes >= MIN_BLOCK_BYTES && bytes <= MAX_BLOCK_BYTES && !bypasses();
+    if (!servedByClasses) {
+        return bytes;
+    }
+
+    return getClassBytes(getClassIndex(bytes));
+}
+
 size_t ChunkCache::getThreadBlockCount() {
     return threadBlockCount;
 }
