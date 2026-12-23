@@ -306,8 +306,9 @@ private:
     // i1 SSA value -> the flag the op defining it writes once per step, which an nl.if reads
     llvm::DenseMap<mlir::Value, const bool*> _conditions;
 
-    // nl.subroutine handle SSA value -> its body, which every nl.call naming it runs
-    llvm::DenseMap<mlir::Value, NLSubroutineData*> _subroutines;
+    // Subroutine SSA value, the handle of an nl.subroutine or an argument standing for one ->
+    // the cell an nl.call of it reads the subroutine to run from
+    llvm::DenseMap<mlir::Value, NLSubroutineData* const*> _subroutines;
 
     // Sort, group-by or collect handle SSA value -> the chunk types of the update that shaped
     // its buffers, the first feeding it. Every later update must feed chunks of those types.
@@ -965,6 +966,7 @@ private:
     void translateIf(mlir::nl::If ifOp, NLStmtContainer* body);
     void translateSubroutine(mlir::nl::Subroutine subroutine);
     void translateCall(mlir::nl::Call call, NLStmtContainer* body);
+    NLSubroutineData* const* subroutineCellOf(mlir::Value subroutine) const;
     void translateInTable(mlir::nl::InTable inTable, NLStmtContainer* body);
 
     void translateShortestPathBuffer(mlir::nl::ShortestPathBuffer buffer, NLStmtContainer* body);
