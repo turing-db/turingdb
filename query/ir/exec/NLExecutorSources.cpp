@@ -997,7 +997,7 @@ NLUnwindElementEmitFunction NLExecutor::selectListUnwindElementEmit(bool sourceI
 
 NLUnwindElementEmitFunction NLExecutor::selectListUnwindValueEmit(bool sourceIsNullable, NLChunkKind kind) {
     NLUnwindElementEmitFunction selected = nullptr;
-    dispatchOptChunkKind(kind, [&]<typename Element>() {
+    dispatchOptValueKind(kind, [&]<typename Element>() {
         selected = sourceIsNullable ? &unwindListValueEmit<ColumnOptVector<ListView>, Element>
                                     : &unwindListValueEmit<ColumnVector<ListView>, Element>;
     });

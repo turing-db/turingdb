@@ -41,6 +41,14 @@ NLValueStore& NLStepBuffers::valueStore() {
     return *_values;
 }
 
+ListStepSlots& NLStepBuffers::listSlots() {
+    if (!_listSlots) {
+        _listSlots = std::make_unique<ListStepSlots>();
+    }
+
+    return *_listSlots;
+}
+
 void NLStepBuffers::clear() {
     if (_lists) {
         _lists->clear();
@@ -56,5 +64,9 @@ void NLStepBuffers::clear() {
 
     if (_values) {
         _values->clear();
+    }
+
+    if (_listSlots) {
+        _listSlots->clear();
     }
 }

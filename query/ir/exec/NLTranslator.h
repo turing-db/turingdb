@@ -1228,6 +1228,10 @@ private:
     void translateRecordField(mlir::nl::RecordField field, NLStmtContainer* body);
     void translateRecordToMap(mlir::nl::RecordToMap toMap, NLStmtContainer* body);
 
+    void translateListRefs(mlir::nl::ListRefs refs, NLStmtContainer* body);
+    void translateJoinLists(mlir::nl::JoinLists join, NLStmtContainer* body);
+    void translateLayOutLists(mlir::nl::LayOutLists layOut, NLStmtContainer* body);
+
     // The table the program keeps the records of @param recordType in, allocated with a
     // column per field the first time an op names the type
     NLRecordTable* recordTableFor(mlir::storage::RecordType recordType);

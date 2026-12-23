@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "NLChunkTypes.h"
 #include "NLOps.h"
 
 #include "mlir/IR/BuiltinAttributes.h"
@@ -82,6 +83,8 @@ NLMapValueReadFunction NLTranslator::selectMapValueRead(mlir::Type chunkType) {
         return NLExecutor::selectTaggedMapValueRead();
     } else if (isNullableList(elementType)) {
         return NLExecutor::selectOptNestedListMapValueRead();
+    } else if (nl::holdsListHandles(chunkType)) {
+        return NLExecutor::selectListRefMapValueRead(mlir::isa<storage::NullableType>(elementType));
     }
 
     const auto nullableType = mlir::dyn_cast<storage::NullableType>(elementType);

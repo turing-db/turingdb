@@ -562,7 +562,7 @@ NLHandlerFunction NLExecutor::selectEntityContainerIndex(NLChunkKind kind) {
 
 NLHandlerFunction NLExecutor::selectValueContainerIndex(NLChunkKind kind) {
     NLHandlerFunction selected = nullptr;
-    dispatchOptChunkKind(kind, [&]<typename Element>() { selected = &runContainerIndex<std::optional<Element>>; });
+    dispatchOptValueKind(kind, [&]<typename Element>() { selected = &runContainerIndex<std::optional<Element>>; });
 
     return selected;
 }
@@ -637,7 +637,7 @@ NLBinaryFn NLExecutor::selectValueListIndex(NLChunkKind kind,
     using Pairs = PairRestrictions<OP_INDEX>;
 
     NLBinaryFn selected = nullptr;
-    dispatchOptChunkKind(kind, [&]<typename Element>() {
+    dispatchOptValueKind(kind, [&]<typename Element>() {
         using Selector = ValueListIndexSelector<Element>;
 
         Selector selector {._memory = memory};
