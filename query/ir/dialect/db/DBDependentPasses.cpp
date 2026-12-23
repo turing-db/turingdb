@@ -880,6 +880,7 @@ private:
     // rows it yields
     double getSavings(const FactorMatch& match) {
         WalkKnowledge knowledge;
+        llvm::DenseMap<Value, bool> constantColumns;
         double rows = 1;
         double work = 0;
 
@@ -892,13 +893,13 @@ private:
                 work += rows * (_costModel._filterRowCost + kept * carried * _costModel._filterCopyCost);
                 rows *= kept;
             } else {
-                work += rows * getWork(op);
+                work += rows * estimateRowCost(op, _costModel, constantColumns);
             }
         }
 
         size_t yieldedColumns = match._hoisted.size();
         for (Operation* const hoisted : match._hoisted) {
-            work += rows * getWork(hoisted);
+            work += rows * estimateRowCost(hoisted, _costModel, constantColumns);
         }
 
         for (Operation* const op : match._insideOps) {
@@ -946,25 +947,6 @@ private:
         }
 
         return estimator->getSelectivity(filter.getMask(), [](Value column) { return column; }, knowledge);
-    }
-
-    // The work of one run of @param op over a row, the ops of its bodies included: a hop or a
-    // walk inside a body reads storage
-    double getWork(Operation* op) const {
-        double work = 0;
-        op->walk([this, &work](Operation* nested) {
-            if (nested->getNumResults() == 0 || nested->hasTrait<OpTrait::ConstantLike>()) {
-                return;
-            } else if (expandsRows(nested)) {
-                work += _costModel._storageReadRowCost;
-            } else if (RowCostOpInterface costed = dyn_cast<RowCostOpInterface>(nested)) {
-                work += costed.getRowCost(_costModel);
-            } else {
-                work += 1;
-            }
-        });
-
-        return work;
     }
 };
 

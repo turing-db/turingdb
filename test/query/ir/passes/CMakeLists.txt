@@ -289,6 +289,8 @@ add_ir_tests(test_query_ir_factor_key_repeats FactorKeyRepeatsTest.cpp)
 add_ir_tests(test_query_ir_form_dependent_factors_many_columns FormDependentFactorsManyColumnsTest.cpp)
 add_ir_tests(test_query_ir_dependent_row_estimate DependentRowEstimateTest.cpp)
 target_sources(test_query_ir_dependent_row_estimate PRIVATE ${IR_TEST_DIR}/NestedFactorsProgram.cpp)
+add_ir_tests(test_query_ir_row_cost_estimate RowCostEstimateTest.cpp)
+add_ir_tests(test_query_ir_factor_row_cost FactorRowCostTest.cpp)
 
 # Which block owns the bytes a column of views points at, on nl text.
 add_ir_tests(test_query_ir_view_owner ViewOwnerTest.cpp)
