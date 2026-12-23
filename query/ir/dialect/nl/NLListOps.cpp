@@ -154,8 +154,44 @@ Type nullableFieldType(Type fieldType) {
     return storage::NullableType::get(fieldType.getContext(), fieldType);
 }
 
+// The record a map built from a row of @param record holds: a list a field names by handle is
+// laid out in the map
+Type laidOutRecord(storage::RecordType record) {
+    llvm::SmallVector<std::pair<StringAttr, Type>, 8> fields;
+    for (const auto [name, type] : llvm::zip_equal(record.getFieldNames(), record.getFieldTypes())) {
+        fields.emplace_back(name, laidOutHandleElement(type));
+    }
+
+    return storage::RecordType::get(record.getContext(), fields);
+}
+
+// The list type a chunk of lists or of list handles holds, nullable or not; no type for any
+// other chunk
+storage::ListType listTypeOf(Type chunkType) {
+    if (!isa<ChunkType>(chunkType)) {
+        return {};
+    }
+
+    const Type value = valueElementOf(chunkType);
+    if (const auto handle = dyn_cast<storage::ListRefType>(value)) {
+        return handle.getListType();
+    }
+
+    return dyn_cast<storage::ListType>(value);
+}
+
+Type handleChunkType(MLIRContext* context, storage::ListType list, bool isNullable) {
+    const Type handle = storage::ListRefType::get(context, list);
+
+    return ChunkType::get(context, isNullable ? Type(storage::NullableType::get(context, handle)) : handle);
+}
+
+bool isNullableChunk(Type chunkType) {
+    return isa<storage::NullableType>(cast<ChunkType>(chunkType).getElementType());
+}
+
 // @param element with the handle at its leaf, below any nullable and any list, replaced by
-// the record it names; no type where the leaf is no handle
+// the record it names, as its map holds it; no type where the leaf is no handle
 Type mapElementOf(Type element) {
     if (const auto nullable = dyn_cast<storage::NullableType>(element)) {
         const Type value = mapElementOf(nullable.getValueType());
@@ -164,7 +200,7 @@ Type mapElementOf(Type element) {
         const Type listElement = mapElementOf(list.getElementType());
         return listElement ? Type(storage::ListType::get(element.getContext(), listElement)) : Type();
     } else if (const auto handle = dyn_cast<storage::RecordRefType>(element)) {
-        return handle.getRecord();
+        return laidOutRecord(handle.getRecordType());
     }
 
     return {};
@@ -193,7 +229,7 @@ LogicalResult KeepRecords::verify() {
         return failure();
     }
 
-    return verifyReadAsCells(getOperation(), getValues().getTypes());
+    return verifyReadAsCellsOrListHandles(getOperation(), getValues().getTypes());
 }
 
 Type RecordField::fieldChunkType(Type recordChunkType, StringRef key) {
@@ -332,7 +368,7 @@ LogicalResult MakeMap::verify() {
         return failure();
     }
 
-    return verifyReadAsCells(getOperation(), getValues().getTypes());
+    return verifyReadAsCellsOrListHandles(getOperation(), getValues().getTypes());
 }
 
 LogicalResult MergeMaps::verify() {
@@ -454,6 +490,80 @@ LogicalResult ListPredicate::verify() {
 
     if (!holdsNullableBooleans(getResult())) {
         return emitOpError("result must be a chunk of nullable booleans");
+    }
+
+    return success();
+}
+
+LogicalResult ListRefs::inferReturnTypes(MLIRContext* context,
+                                         std::optional<Location> location,
+                                         ListRefs::Adaptor adaptor,
+                                         SmallVectorImpl<Type>& inferredReturnTypes) {
+    const Type listsType = adaptor.getLists().getType();
+    const bool namesLists = isa<ChunkType>(listsType) && isa<storage::ListType>(valueElementOf(listsType));
+    if (!namesLists) {
+        inferredReturnTypes.push_back(listsType);
+        return success();
+    }
+
+    inferredReturnTypes.push_back(handleChunkType(context, listTypeOf(listsType), isNullableChunk(listsType)));
+    return success();
+}
+
+LogicalResult ListRefs::verify() {
+    if (!isa<storage::ListType>(valueElementOf(getLists().getType()))) {
+        return emitOpError("names the lists of a chunk of lists, optionally nullable");
+    }
+
+    return success();
+}
+
+LogicalResult JoinLists::inferReturnTypes(MLIRContext* context,
+                                          std::optional<Location> location,
+                                          JoinLists::Adaptor adaptor,
+                                          SmallVectorImpl<Type>& inferredReturnTypes) {
+    const Type lhsType = adaptor.getLhs().getType();
+    const Type rhsType = adaptor.getRhs().getType();
+    const storage::ListType lhsList = listTypeOf(lhsType);
+    const storage::ListType rhsList = listTypeOf(rhsType);
+    if (!lhsList || !rhsList) {
+        inferredReturnTypes.push_back(lhsType);
+        return success();
+    }
+
+    const Type joined = storage::joinedElementType(lhsList.getElementType(), rhsList.getElementType());
+    const bool isNullable = isNullableChunk(lhsType) || isNullableChunk(rhsType);
+    inferredReturnTypes.push_back(handleChunkType(context, storage::ListType::get(context, joined), isNullable));
+
+    return success();
+}
+
+LogicalResult JoinLists::verify() {
+    if (!holdsListHandles(getLhs().getType()) || !holdsListHandles(getRhs().getType())) {
+        return emitOpError("joins two chunks of list handles, optionally nullable");
+    }
+
+    return success();
+}
+
+LogicalResult LayOutLists::inferReturnTypes(MLIRContext* context,
+                                            std::optional<Location> location,
+                                            LayOutLists::Adaptor adaptor,
+                                            SmallVectorImpl<Type>& inferredReturnTypes) {
+    const Type handlesType = adaptor.getHandles().getType();
+    const auto chunk = dyn_cast<ChunkType>(handlesType);
+    if (!chunk) {
+        inferredReturnTypes.push_back(handlesType);
+        return success();
+    }
+
+    inferredReturnTypes.push_back(ChunkType::get(context, laidOutHandleElement(chunk.getElementType())));
+    return success();
+}
+
+LogicalResult LayOutLists::verify() {
+    if (!holdsListHandles(getHandles().getType())) {
+        return emitOpError("lays out a chunk of list handles, optionally nullable");
     }
 
     return success();

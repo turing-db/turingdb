@@ -57,6 +57,10 @@ LogicalResult Eq::verify() {
     const Type lhsElement = cast<ChunkType>(getLhs().getType()).getElementType();
     const Type rhsElement = cast<ChunkType>(getRhs().getType()).getElementType();
 
+    if (failed(verifyReadsNoListHandle(getOperation(), getOperandTypes()))) {
+        return failure();
+    }
+
     return verifyComparesNoNullLiteral(getOperation(), lhsElement, rhsElement);
 }
 
@@ -64,7 +68,31 @@ LogicalResult Neq::verify() {
     const Type lhsElement = cast<ChunkType>(getLhs().getType()).getElementType();
     const Type rhsElement = cast<ChunkType>(getRhs().getType()).getElementType();
 
+    if (failed(verifyReadsNoListHandle(getOperation(), getOperandTypes()))) {
+        return failure();
+    }
+
     return verifyComparesNoNullLiteral(getOperation(), lhsElement, rhsElement);
+}
+
+LogicalResult Gt::verify() {
+    return verifyReadsNoListHandle(getOperation(), getOperandTypes());
+}
+
+LogicalResult Lt::verify() {
+    return verifyReadsNoListHandle(getOperation(), getOperandTypes());
+}
+
+LogicalResult Gte::verify() {
+    return verifyReadsNoListHandle(getOperation(), getOperandTypes());
+}
+
+LogicalResult Lte::verify() {
+    return verifyReadsNoListHandle(getOperation(), getOperandTypes());
+}
+
+LogicalResult In::verify() {
+    return verifyReadsNoListHandle(getOperation(), getOperandTypes());
 }
 
 LogicalResult Case::verify() {

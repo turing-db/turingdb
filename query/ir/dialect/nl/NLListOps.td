@@ -630,4 +630,74 @@ def ContainerIndex : NLOp<"container_index", [Pure, RowAlignedThroughOperands]> 
   let assemblyFormat = "$base `,` $index attr-dict `:` functional-type(operands, results)";
 }
 
+/**
+* ListRefs
+*/
+def ListRefs : NLOp<"list_refs", [Pure, RowAlignedThroughOperands, InferTypeOpAdaptor]> {
+  let summary = "Row-wise handle of each list of a chunk, naming the list where it is";
+  let description = [{
+    Row r of the result names row r's list where it is, so no element is copied:
+
+      %h = nl.list_refs %lists : !nl.chunk<!storage.nullable<!storage.list<!storage.node_id>>>
+
+    The result is a chunk of !storage.list_ref of the operand's list type, nullable where
+    the operand is. A handle is a slot in the op's step buffers and lives for the step, as
+    a list an op builds does: a buffer that keeps it past the step owns it in the
+    program's list table. The operand carries rows.
+  }];
+
+  let arguments = (ins NLChunk:$lists);
+  let results   = (outs NLChunk:$result);
+  let hasVerifier = 1;
+
+  let assemblyFormat = "$lists attr-dict `:` type($lists)";
+}
+
+/**
+* JoinLists
+*/
+def JoinLists : NLOp<"join_lists", [Pure, RowAlignedThroughOperands, InferTypeOpAdaptor]> {
+  let summary = "Row-wise handle of the join of two lists, copying no element";
+  let description = [{
+    What '+' of two lists lowers to where one of them is named by handle. Row r of the
+    result names the join of row r's two lists, the left one's elements then the right
+    one's, null where either is null:
+
+      %p = nl.join_lists %path, %nodes
+             : !nl.chunk<!storage.list_ref<!storage.list<!storage.node_id>>>,
+               !nl.chunk<!storage.nullable<!storage.list_ref<!storage.list<!storage.node_id>>>>
+
+    The result is a chunk of !storage.list_ref of the list the two join to. The join is a
+    slot in the op's step buffers and lives for the step. Both operands carry rows.
+  }];
+
+  let arguments = (ins NLChunk:$lhs, NLChunk:$rhs);
+  let results   = (outs NLChunk:$result);
+  let hasVerifier = 1;
+
+  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($lhs) `,` type($rhs)";
+}
+
+/**
+* LayOutLists
+*/
+def LayOutLists : NLOp<"lay_out_lists", [Pure, RowAlignedThroughOperands, InferTypeOpAdaptor]> {
+  let summary = "Row-wise list each handle names, for an op that reads its elements";
+  let description = [{
+    Row r of the result is the list row r's handle names: a flat list as the view it is, a
+    join with its elements laid out in order into the op's step buffers. The result is a
+    chunk of the list type the handles name, nullable where the operand is:
+
+      %l = nl.lay_out_lists %h : !nl.chunk<!storage.list_ref<!storage.list<!storage.node_id>>>
+
+    The operand carries rows.
+  }];
+
+  let arguments = (ins NLChunk:$handles);
+  let results   = (outs NLChunk:$result);
+  let hasVerifier = 1;
+
+  let assemblyFormat = "$handles attr-dict `:` type($handles)";
+}
+
 #endif // TURINGDB_NL_LIST_OPS
