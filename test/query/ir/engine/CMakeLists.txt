@@ -21,6 +21,8 @@ add_ir_tests(test_query_ir_all_rows_loop AllRowsLoopTest.cpp)
 
 add_ir_tests(test_query_ir_nl_if NLIfTest.cpp)
 
+add_ir_tests(test_query_ir_several_sink_updates SeveralSinkUpdatesTest.cpp)
+
 add_ir_tests(test_query_ir_tagged_row_drain TaggedRowDrainTest.cpp)
 
 add_ir_tests(test_query_ir_collect_drain_after_null_group CollectDrainAfterNullGroupTest.cpp)

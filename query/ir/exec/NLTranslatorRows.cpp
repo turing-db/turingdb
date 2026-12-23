@@ -413,6 +413,22 @@ void NLTranslator::translateSortBuffer(nl::SortBuffer buffer, NLStmtContainer* b
     body->emplaceStmt(&NLExecutor::runSortReset, resetData);
 }
 
+bool NLTranslator::shapesAccumulator(mlir::Value handle, mlir::ValueRange columns) {
+    const auto [typesIt, inserted] = _accumulatorColumnTypes.try_emplace(handle);
+    llvm::SmallVector<mlir::Type, 8>& columnTypes = typesIt->second;
+
+    if (inserted) {
+        llvm::append_range(columnTypes, columns.getTypes());
+        return true;
+    }
+
+    if (!llvm::equal(columnTypes, columns.getTypes())) {
+        throw IRException("every update of an accumulator must feed it chunks of the types its first one fed");
+    }
+
+    return false;
+}
+
 void NLTranslator::translateSortCollect(nl::SortCollect collect, NLStmtContainer* body) {
     const mlir::Value collectState = collect.getState();
     NLSortState* state = sortStateFor(collectState);
@@ -423,12 +439,10 @@ void NLTranslator::translateSortCollect(nl::SortCollect collect, NLStmtContainer
         throw IRException("sort_collect state must come from nl.sort_buffer");
     }
 
-    // The buffers are allocated once, by the single collect feeding a buffer.
-    // Generated IR has exactly one collect per accumulator; a second would append
-    // to the same buffers and double the rows, so it is rejected here.
-    if (!state->buffers().empty()) {
-        throw IRException("an nl.sort_buffer must be fed by a single nl.sort_collect");
-    }
+    // The buffers are allocated by the first collect feeding the accumulator, from the
+    // types of the chunks it appends, and every later collect appends to them
+    const mlir::OperandRange columns = collect.getColumns();
+    const bool shapesTheBuffers = shapesAccumulator(collectState, columns);
 
     NLSortCollectData* data = _program->allocFunctionData<NLSortCollectData>(state);
 
@@ -437,28 +451,35 @@ void NLTranslator::translateSortCollect(nl::SortCollect collect, NLStmtContainer
     // bounded accumulator also gets a compaction scratch column and the gather
     // that fills it, so the trim can drop all but the best k rows.
     const bool bounded = buffer.getTopK().has_value() || static_cast<bool>(buffer.getBoundTopK());
-    const mlir::OperandRange columns = collect.getColumns();
-    for (const mlir::Value column : columns) {
-        Column* bufferColumn = allocColumnForChunkType(column.getType());
-
-        Column* tempColumn = bounded ? allocColumnForChunkType(column.getType()) : nullptr;
-        const NLGatherFunction gather = bounded ? selectGatherForChunkType(column.getType()) : nullptr;
-        const NLSwapFunction swap = bounded ? NLExecutor::selectSwapFunction(bufferColumn) : nullptr;
-
+    for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+        const mlir::Value column = columns[columnIndex];
         const mlir::Type columnType = column.getType();
+        Column* bufferColumn = shapesTheBuffers ? allocColumnForChunkType(columnType) : state->buffer(columnIndex);
+
         const NLOwnedAppendFunction ownedAppend = NLExecutor::selectOwnedAppendFunction(bufferColumn);
 
         // A bounded sort keeps a step's views until its trim, then copies in those it kept
         const NLOwnedAppendFunction appendOwned = bounded ? nullptr : ownedAppend;
         const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(columnType);
-        const NLReownRowsFunction reownRows = bounded && ownedAppend ? NLExecutor::selectReownRowsFunction(bufferColumn) : nullptr;
 
-        state->addColumnBuffer(bufferColumn, tempColumn, gather, swap, reownRows);
+        if (shapesTheBuffers) {
+            Column* tempColumn = bounded ? allocColumnForChunkType(columnType) : nullptr;
+            const NLGatherFunction gather = bounded ? selectGatherForChunkType(columnType) : nullptr;
+            const NLSwapFunction swap = bounded ? NLExecutor::selectSwapFunction(bufferColumn) : nullptr;
+            const NLReownRowsFunction reownRows = bounded && ownedAppend ? NLExecutor::selectReownRowsFunction(bufferColumn) : nullptr;
+
+            state->addColumnBuffer(bufferColumn, tempColumn, gather, swap, reownRows);
+        }
 
         data->addAppend(NLSortCollectData::Append {getColumn(column),
                                                    bufferColumn,
                                                    append,
                                                    appendOwned});
+    }
+
+    if (!shapesTheBuffers) {
+        body->emplaceStmt(&NLExecutor::runSortCollect, data);
+        return;
     }
 
     // Build the comparators from the spec, most significant key first. Each key

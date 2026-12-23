@@ -800,6 +800,7 @@ void NLExecutor::runGroupAggregateReset(NLExecutionContext* context, NLFunctionD
 void NLExecutor::runGroupAggregateUpdate(NLExecutionContext* context, NLFunctionData* data) {
     NLGroupAggregateUpdateData* update = static_cast<NLGroupAggregateUpdateData*>(data);
     NLGroupAggregateState* state = update->getState();
+    state->bindInputs(update->getInputs());
 
     NLGroupTable& groupTable = state->groupTable();
     const std::vector<NLGroupTable::KeyColumn>& keyColumns = groupTable.keyColumns();

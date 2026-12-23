@@ -449,6 +449,9 @@ public:
 
     void addKeyColumn(const NLGroupHashKey& hashKey, const KeyColumn& key);
 
+    // Read the chunk @param input as key @param keyIndex in the next assign
+    void bindKeyInput(size_t keyIndex, const Column* input);
+
     // Mutable so the drain translation can fill in each column's _output after the update
     // translation set up the rest
     std::vector<KeyColumn>& keyColumns() { return _keyColumns; }
@@ -498,6 +501,10 @@ public:
     NLGroupTable& groupTable() { return _groupTable; }
     NLGroupAggregates& aggregates() { return _aggregates; }
 
+    // Read the chunks of @param inputs, the grouping keys then the aggregate inputs, in the
+    // next fold: each update feeding the accumulator folds chunks of its own
+    void bindInputs(std::span<const Column* const> inputs);
+
     // Empty the group table, key buffers, states and tallies, so the
     // aggregation starts fresh. Runs each time nl.group_aggregate_buffer's block
     // runs (once at function scope for a top-level grouped RETURN).
@@ -524,9 +531,8 @@ private:
     NLGroupAggregateState* _state {nullptr};
 };
 
-// nl.group_aggregate_update data: the accumulator to fold this step's chunk into.
-// The key columns and aggregates it reads live on the shared state (their _input
-// chunks are the loop variables refilled each step), so this only names the state.
+// nl.group_aggregate_update data: the accumulator to fold this step's chunk into, and the
+// chunks it folds, which it binds to the key columns and aggregates of the shared state.
 // The grouped sibling of NLSortCollectData.
 class NLGroupAggregateUpdateData : public NLFunctionData {
 public:
@@ -537,8 +543,12 @@ public:
 
     NLGroupAggregateState* getState() const { return _state; }
 
+    const std::vector<const Column*>& getInputs() const { return _inputs; }
+    void addInput(const Column* input) { _inputs.push_back(input); }
+
 private:
     NLGroupAggregateState* _state {nullptr};
+    std::vector<const Column*> _inputs;
 };
 
 // nl.for over nl.group_aggregate data: the emit phase of a grouped aggregation.
@@ -693,6 +703,11 @@ public:
     // The collected values the buffers hold, copied in as NLSortState::values' are
     NLValueStore& collectedValues() { return _collectedValues; }
 
+    // Read the chunks of @param inputs, the grouping keys, the collected values then the
+    // aggregate inputs, in the next fold: each update feeding the accumulator folds chunks of
+    // its own
+    void bindInputs(std::span<const Column* const> inputs);
+
     // Empty the group table, value buffers and the groups of the values, so the collect starts
     // fresh. Runs each time nl.collect_buffer's block runs. An ungrouped collect comes back
     // with its single group, which the group table holds before any row arrives.
@@ -724,10 +739,9 @@ private:
     NLCollectState* _state {nullptr};
 };
 
-// nl.collect_update data: the accumulator to append this step's chunk to. The key
-// columns and the value column it reads live on the shared state (their _input chunks
-// are the loop variables refilled each step), so this only names the state. The
-// list-valued sibling of NLGroupAggregateUpdateData.
+// nl.collect_update data: the accumulator to append this step's chunk to, and the chunks
+// it appends, which it binds to the key, value and aggregate columns of the shared state.
+// The list-valued sibling of NLGroupAggregateUpdateData.
 class NLCollectUpdateData : public NLFunctionData {
 public:
     NLCollectUpdateData(NLCollectState* state)
@@ -737,8 +751,12 @@ public:
 
     NLCollectState* getState() const { return _state; }
 
+    const std::vector<const Column*>& getInputs() const { return _inputs; }
+    void addInput(const Column* input) { _inputs.push_back(input); }
+
 private:
     NLCollectState* _state {nullptr};
+    std::vector<const Column*> _inputs;
 };
 
 // nl.for over nl.unwind_collect data: the per-element drain of a collect. The state (fully
