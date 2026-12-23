@@ -129,6 +129,32 @@ void NLTranslator::translateFilter(nl::Filter filter, NLStmtContainer* body) {
     body->emplaceStmt(&NLExecutor::runFilter, data);
 }
 
+void NLTranslator::translateGather(nl::Gather gather, NLStmtContainer* body) {
+    const ColumnVector<uint64_t>* positions = static_cast<const ColumnVector<uint64_t>*>(getColumn(gather.getPositions()));
+    NLGatherData* data = _program->allocFunctionData<NLGatherData>(positions);
+
+    data->getIndices()->reserve(_program->getChunkSize());
+
+    const mlir::OperandRange columns = gather.getColumns();
+    const mlir::ResultRange results = gather.getResults();
+    for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+        const mlir::Value columnValue = columns[static_cast<unsigned>(columnIndex)];
+        const mlir::Type columnType = columnValue.getType();
+
+        const Column* input = getColumn(columnValue);
+        if (isConstantColumn(input)) {
+            throw IRException("nl.gather must fetch from chunks that hold their rows");
+        }
+
+        Column* output = allocColumnForChunkType(columnType);
+        _valueSlots[results[static_cast<unsigned>(columnIndex)]] = output;
+
+        data->addColumn(NLGatherData::GatherColumn {input, output, selectGatherForChunkType(columnType)});
+    }
+
+    body->emplaceStmt(&NLExecutor::runGather, data);
+}
+
 void NLTranslator::translateOutput(nl::Output output, NLStmtContainer* body) {
     // The optional limit handle is a separate operand, so read just the columns;
     // including it in this list would treat the handle as a chunk.

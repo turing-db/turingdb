@@ -754,6 +754,30 @@ def Filter : NLOp<"filter", [Pure]> {
 }
 
 /**
+* Gather
+*/
+def Gather : NLOp<"gather", [Pure, RowAlignedWithFirstOperand]> {
+  let summary = "Fetch the rows of chunks that a chunk of row positions names";
+  let description = [{
+    Makes one row per position: row i of each result holds the row of its column that
+    positions[i] names. The positions are a row tag that was carried through ops which
+    multiplied or dropped rows, and the columns are chunks of the step the tag numbered.
+    The rows those ops made get the columns without the ops having carried them.
+
+      %c2 = nl.gather %tag, (%c) : (!nl.chunk<ui64>, !nl.chunk<i64>) -> !nl.chunk<i64>
+  }];
+
+  let arguments = (ins NLUInt64Chunk:$positions, Variadic<NLChunk>:$columns);
+  let results   = (outs Variadic<NLChunk>:$results);
+
+  let assemblyFormat = [{
+    $positions `,` `(` $columns `)` attr-dict `:` functional-type(operands, results)
+  }];
+
+  let hasVerifier = 1;
+}
+
+/**
 * RowBuffer
 */
 // NOT Pure: each nl.row_buffer is a distinct accumulator, and resetting its buffers

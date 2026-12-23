@@ -964,6 +964,7 @@ private:
     void translateLazySlot(mlir::nl::LazySlot slot, NLStmtContainer* body);
     void translateLazyFill(mlir::nl::LazyFill fill, NLStmtContainer* body);
     void translateIf(mlir::nl::If ifOp, NLStmtContainer* body);
+    void translateGather(mlir::nl::Gather gather, NLStmtContainer* body);
     void translateSubroutine(mlir::nl::Subroutine subroutine);
     void translateCall(mlir::nl::Call call, NLStmtContainer* body);
     NLSubroutineData* const* subroutineCellOf(mlir::Value subroutine) const;

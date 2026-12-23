@@ -23,6 +23,8 @@ add_ir_tests(test_query_ir_nl_if NLIfTest.cpp)
 
 add_ir_tests(test_query_ir_nl_subroutine NLSubroutineTest.cpp)
 
+add_ir_tests(test_query_ir_nl_gather NLGatherTest.cpp)
+
 add_ir_tests(test_query_ir_several_sink_updates SeveralSinkUpdatesTest.cpp)
 
 add_ir_tests(test_query_ir_tagged_row_drain TaggedRowDrainTest.cpp)

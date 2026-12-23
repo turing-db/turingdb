@@ -148,6 +148,11 @@ NLIfData::NLIfData(const bool* condition)
 NLIfData::~NLIfData() {
 }
 
+NLGatherData::NLGatherData(const ColumnVector<uint64_t>* positions)
+    : _positions(positions)
+{
+}
+
 NLSubroutineData::NLSubroutineData() {
 }
 
