@@ -14,8 +14,13 @@ public:
 
     size_t getCount() const;
 
+    // The blocks of the chunk cache's smallest size or more that reached the throwing operator new.
+    // LLVM allocates its buffers through the nothrow one, so a compile does not count here.
+    size_t getLargeCount() const;
+
 private:
     size_t _start {0};
+    size_t _largeStart {0};
 };
 
 }

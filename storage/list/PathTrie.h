@@ -9,6 +9,7 @@
 #include "ListView.h"
 #include "GraphPath.h"
 #include "ID.h"
+#include "buffers/ChunkVector.h"
 
 namespace db {
 
@@ -78,7 +79,7 @@ private:
     static constexpr unsigned indexBits = 48;
     static constexpr uint64_t indexMask = (1ull << indexBits) - 1;
 
-    std::vector<std::vector<PathTrieEntry>> _arenas;
+    std::vector<ChunkVector<PathTrieEntry>> _arenas;
     std::vector<size_t> _freeArenas;
 
     static PathRef handleOf(size_t arena, size_t index);

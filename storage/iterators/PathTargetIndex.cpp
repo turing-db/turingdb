@@ -39,7 +39,7 @@ PathTargetBatch::~PathTargetBatch() {
 
 void PathTargetBatch::setDense(size_t nodeCount) {
     _dense = true;
-    _levels.assign(1, std::vector<uint64_t>(nodeCount, 0));
+    _levels.assign(1, ChunkVector<uint64_t>(nodeCount, 0));
     _denseQueued.assign(nodeCount, 0);
 
     _keys.clear();
@@ -51,7 +51,7 @@ void PathTargetBatch::setDense(size_t nodeCount) {
 uint64_t PathTargetBatch::getReached(NodeID node) const {
     if (_dense) {
         const size_t index = node.getValue();
-        const std::vector<uint64_t>& reached = _levels.back();
+        const ChunkVector<uint64_t>& reached = _levels.back();
 
         return index < reached.size() ? reached[index] : 0;
     }
@@ -64,7 +64,7 @@ uint64_t PathTargetBatch::getReached(NodeID node) const {
 uint64_t PathTargetBatch::gain(NodeID node, uint64_t word, uint8_t distance) {
     if (_dense) {
         const size_t index = node.getValue();
-        std::vector<uint64_t>& reached = _levels.back();
+        ChunkVector<uint64_t>& reached = _levels.back();
         if (index >= reached.size()) {
             return 0;
         }
@@ -157,11 +157,11 @@ size_t PathTargetBatch::findOrInsert(NodeID node) {
 }
 
 void PathTargetBatch::grow() {
-    const std::vector<uint64_t> keys = std::move(_keys);
-    const std::vector<uint64_t> reached = std::move(_reached);
-    const std::vector<uint8_t> distances = std::move(_distances);
-    const std::vector<uint8_t> minDistances = std::move(_minDistances);
-    const std::vector<uint8_t> queued = std::move(_queued);
+    const ChunkVector<uint64_t> keys = std::move(_keys);
+    const ChunkVector<uint64_t> reached = std::move(_reached);
+    const ChunkVector<uint8_t> distances = std::move(_distances);
+    const ChunkVector<uint8_t> minDistances = std::move(_minDistances);
+    const ChunkVector<uint8_t> queued = std::move(_queued);
 
     allocate(keys.size() * 2);
 

@@ -17,6 +17,7 @@
 #include "PathStep.h"
 #include "PathTargetIndex.h"
 #include "versioning/PendingAdjacency.h"
+#include "buffers/ChunkVector.h"
 #include "columns/ColumnIDs.h"
 #include "columns/ColumnVector.h"
 #include "datapart/EdgeRecord.h"
@@ -182,7 +183,7 @@ private:
         const Slot* find(uint64_t seed, uint64_t end) const;
 
     private:
-        std::vector<Slot> _slots;
+        ChunkVector<Slot> _slots;
         uint32_t _generation {1};
         size_t _used {0};
 

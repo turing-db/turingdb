@@ -34,7 +34,7 @@ void PathTrie::releaseArena(size_t arena) {
 }
 
 PathRef PathTrie::append(size_t arena, PathRef parent, EdgeID edge, NodeID node, uint64_t depth) {
-    std::vector<PathTrieEntry>& entries = _arenas[arena];
+    ChunkVector<PathTrieEntry>& entries = _arenas[arena];
     const PathRef path = handleOf(arena, entries.size());
     entries.push_back({parent, edge, node, depth});
 
@@ -46,7 +46,7 @@ void PathTrie::truncateArena(size_t arena, size_t size) {
 }
 
 void PathTrie::retainChain(size_t arena, std::span<PathRef> chain) {
-    std::vector<PathTrieEntry>& entries = _arenas[arena];
+    ChunkVector<PathTrieEntry>& entries = _arenas[arena];
     const size_t hops = chain.empty() ? 0 : chain.size() - 1;
 
     for (size_t hop = 0; hop < hops; hop++) {
@@ -64,7 +64,7 @@ void PathTrie::retainChain(size_t arena, std::span<PathRef> chain) {
 
 size_t PathTrie::size() const {
     size_t count = 0;
-    for (const std::vector<PathTrieEntry>& entries : _arenas) {
+    for (const ChunkVector<PathTrieEntry>& entries : _arenas) {
         count += entries.size();
     }
 
@@ -75,7 +75,7 @@ void PathTrie::clear() {
     _arenas.clear();
     _freeArenas.clear();
 
-    std::vector<PathTrieEntry>& rootArena = _arenas.emplace_back();
+    ChunkVector<PathTrieEntry>& rootArena = _arenas.emplace_back();
     rootArena.push_back({PathRef(), EdgeID(), NodeID(), 0});
 }
 
