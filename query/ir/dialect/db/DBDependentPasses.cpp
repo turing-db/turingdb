@@ -813,15 +813,16 @@ bool expandsRows(Operation* op) {
 // chain
 struct ReachingRows {
     WalkKnowledge _knowledge;
+    HopEstimate _start;
     double _rows {0};
-    double _startRows {1};
     bool _areCounted {false};
 };
 
 // What a factor gains per row reaching its join, on RowCostOpInterface's scale. A row whose key
 // an earlier row held saves the work of the body, less the gathers that hand its rows back,
 // and every row pays a lookup. An expansion's work is making rows, which a gather of them does
-// as well, so an expansion counts for the rows it makes and nothing more.
+// as well, so an expansion counts for the rows it makes and for the edges it reads and makes no
+// row of.
 class FactorCosts {
 public:
     explicit FactorCosts(const DBPassContext* context)
@@ -840,7 +841,7 @@ public:
 
         reaching._areCounted = counted.has_value();
         reaching._rows = counted.value_or(0);
-        reaching._startRows = getMultiplier(match._start, reaching._knowledge);
+        reaching._start = walkExpansion(match._start, reaching._knowledge);
         reaching._knowledge.handOn(match._start);
     }
 
@@ -868,9 +869,7 @@ public:
             return savings;
         }
 
-        // A row no count measures is taken to find an edge of the start, as it is to repeat its key
-        const double startRows = reaching._areCounted ? reaching._startRows : std::max(1.0, reaching._startRows);
-        return getRepeatedShare(match._keys, reaching) * startRows * savings - _costModel._keyLookupRowCost;
+        return getRepeatedShare(match._keys, reaching) * savings - _costModel._keyLookupRowCost;
     }
 
 private:
@@ -878,17 +877,22 @@ private:
     const CostModelSettings _costModel;
     std::unique_ptr<RowEstimator> _estimator;
 
-    // What the body saves for each row its start makes: its work, less the gathers of the
+    // What the body saves for each row reaching the join: its work, less the gathers of the
     // rows it yields
     double getSavings(const FactorMatch& match, const ReachingRows& reaching) {
         WalkKnowledge knowledge = reaching._knowledge;
         llvm::DenseMap<Value, bool> constantColumns;
-        double rows = 1;
-        double work = 0;
+
+        // A row no count measures is taken to find an edge of the start, as it is to repeat its key
+        const double startRows = reaching._start._rows;
+        double rows = reaching._areCounted ? startRows : std::max(1.0, startRows);
+        double work = getSkippedEdgesWork(reaching._start);
 
         for (Operation* const op : llvm::drop_begin(match._insideOps)) {
             if (expandsRows(op)) {
-                rows *= getMultiplier(op, knowledge);
+                const HopEstimate expansion = walkExpansion(op, knowledge);
+                work += rows * getSkippedEdgesWork(expansion);
+                rows *= expansion._rows;
             } else if (FilterOp filter = dyn_cast<FilterOp>(op)) {
                 const double kept = getSelectivity(filter, knowledge);
                 const double carried = static_cast<double>(filter.getColumnsToFilter().size());
@@ -938,10 +942,21 @@ private:
         return _estimator.get();
     }
 
-    double getMultiplier(Operation* op, WalkKnowledge& knowledge) {
+    // The rows @param op makes per row it reads, and the edges it reads to make them: an edge per
+    // row where no count tells them apart
+    HopEstimate walkExpansion(Operation* op, WalkKnowledge& knowledge) {
         const RowEstimator* const estimator = getEstimator();
+        if (estimator && isEdgeHop(op)) {
+            return estimateHop(op, *estimator, knowledge);
+        }
+
         const std::optional<double> multiplier = estimator ? estimateRowMultiplier(op, *estimator, knowledge) : std::nullopt;
-        return multiplier ? *multiplier : _costModel._uncountableRows;
+        const double rows = multiplier ? *multiplier : _costModel._uncountableRows;
+        return HopEstimate {._rows = rows, ._edgesRead = rows};
+    }
+
+    double getSkippedEdgesWork(const HopEstimate& expansion) const {
+        return std::max(0.0, expansion._edgesRead - expansion._rows) * _costModel._skippedEdgeCost;
     }
 
     double getSelectivity(FilterOp filter, WalkKnowledge& knowledge) {

@@ -290,6 +290,10 @@ std::optional<double> estimateSourceRows(Operation* op, const RowEstimator& esti
 // makes the rows its factor makes for a key.
 std::optional<double> estimateRowMultiplier(Operation* op, const RowEstimator& estimator, WalkKnowledge& knowledge);
 
+// What @param hop makes and reads per row it reads, walked as written: from the column it reads
+// to the node it reaches
+HopEstimate estimateHop(Operation* hop, const RowEstimator& estimator, WalkKnowledge& knowledge);
+
 // The rows a factor makes: the product of what its sources seed it with, a factor crossing
 // two of them holding a row per pair, grown or shrunk by every hop and unwind reading from
 // one and cut by every filter. A join makes as many as its smaller side, each key taken as
