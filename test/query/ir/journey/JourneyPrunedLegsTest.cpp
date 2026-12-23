@@ -120,6 +120,40 @@ protected:
     }
 };
 
+// The second leg's WHEN has no ELSE: its one branch calls its tail from the tail of the
+// branch's dependent join, so the WHEN's tail is made ahead of that one. A LIMIT in front of
+// the prune keeps the WHEN's row buffer, and gives the rows the prune is to see.
+TEST_F(JourneyPrunedLegsTest, prunesTheLegsOfAWhenWithOneBranch) {
+    ParameterMap parameters;
+    setParameters(470, 500, parameters);
+
+    std::string nextLeg(NEXT_LEG);
+    nextLeg.erase(nextLeg.find("ELSE {"));
+
+    const std::string firstLeg = std::string(FIRST_LEG) + std::string(PRUNE);
+    const std::string query = firstLeg + nextLeg + std::string(PRUNE);
+    const std::string buffered = firstLeg + nextLeg + "NEXT RETURN o, d, interchanges, departure, arrived, prevCalling, path, arrival, departAfter, departBefore, nlc LIMIT 1000000 " + std::string(PRUNE);
+
+    Rows expected;
+    run(buffered, &parameters, expected);
+    ASSERT_FALSE(expected.empty());
+
+    Rows plan;
+    run("EXPLAIN (nl) " + query, &parameters, plan);
+    ASSERT_EQ(plan.size(), 1u);
+
+    const std::string& program = plan.front().back();
+    EXPECT_NE(program.find("nl.dependent_enter"), std::string::npos) << program;
+    EXPECT_EQ(program.find("nl.row_buffer"), std::string::npos) << program;
+
+    for (const size_t chunkSize : {1, 7, 65536}) {
+        SCOPED_TRACE(chunkSize);
+        setChunkSize(chunkSize);
+
+        expectOrderedRows(query, parameters, expected);
+    }
+}
+
 TEST_F(JourneyPrunedLegsTest, keepsTheEarliestArrivalOfOneLeg) {
     const Rows rows = {
         {"0", "3", "[DID, RDG, PAD]", "500", "false", "2", "[0, 28, 29, 2]", "525", "531", "615", "3149"},

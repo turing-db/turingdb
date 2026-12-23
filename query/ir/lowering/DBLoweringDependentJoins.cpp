@@ -830,6 +830,7 @@ void DBLowering::matchRowStream(mlir::Operation* start, RowStream& stream) {
         bool distinct = false;
         const bool isSink = mlir::isa<mlir::db::Sort, mlir::db::GroupAggregate, mlir::db::Collect, mlir::db::Count>(operation)
                          || matchOneRowAggregate(operation, kind, distinct);
+        const bool feedsTheSink = isSink && (!stream._restoresTagOrder || mayTakeRowsByTag(operation));
 
         if (readsRows && readsDrains) {
             break;
@@ -839,12 +840,12 @@ void DBLowering::matchRowStream(mlir::Operation* start, RowStream& stream) {
             }
             continue;
         } else if (operation->hasTrait<mlir::OpTrait::IsTerminator>()) {
-            if (readsRows && _blockLowering->_lowersTerminatorOnEachPath) {
+            if (readsRows && _blockLowering->_lowersTerminatorOnEachPath && !stream._restoresTagOrder) {
                 stream._streamed.insert(operation);
                 operation = nullptr;
             }
             break;
-        } else if (readsRows && isSink) {
+        } else if (readsRows && feedsTheSink) {
             stream._sinks.push_back(StreamSink {operation});
             stream._streamed.insert(operation);
 
@@ -862,7 +863,8 @@ void DBLowering::matchRowStream(mlir::Operation* start, RowStream& stream) {
             continue;
         }
 
-        const bool lowersInTheTail = lowersInsideItsRows(operation) || mlir::isa<mlir::db::Output>(operation);
+        const bool lowersInTheTail = stream._restoresTagOrder ? keepsEachRowInItsPlace(operation)
+                                                              : lowersInsideItsRows(operation) || mlir::isa<mlir::db::Output>(operation);
         if (!lowersInTheTail) {
             break;
         }
@@ -890,7 +892,12 @@ void DBLowering::matchRowStream(mlir::Operation* start, RowStream& stream) {
         return;
     }
 
-    // The columns of the rows the rest of the block reads, in the order it first reads them
+    collectCrossingColumns(stream, streamedValues);
+}
+
+void DBLowering::collectCrossingColumns(RowStream& stream, const llvm::SmallPtrSetImpl<mlir::Value>& streamedValues) {
+    stream._crossing.clear();
+
     llvm::SmallPtrSet<mlir::Value, 8> crossing;
     for (mlir::Operation* after = stream._cut; after; after = after->getNextNode()) {
         llvm::SmallVector<mlir::Value, 8> reads;
@@ -905,7 +912,7 @@ void DBLowering::matchRowStream(mlir::Operation* start, RowStream& stream) {
 
     // A row the rest of the block reads no column of still counts, once per row
     if (stream._crossing.empty()) {
-        stream._crossing.push_back(start->getResult(0));
+        stream._crossing.push_back(stream._start->getResult(0));
     }
 
     stream._runsTheChainAlone = llvm::any_of(stream._crossing, mlir::db::isStepScopedColumn);
@@ -917,6 +924,7 @@ void DBLowering::openRowStream(RowStream& stream) {
         _loweredAhead.insert(operation);
     }
 
+    stream._drainRoot = _rootBlock;
     if (stream._cut) {
         _builder.setInsertionPointToStart(_rootBlock);
         stream._rowBuffer = _builder.create<nl::RowBuffer>(_builder.getUnknownLoc()).getState();
@@ -939,7 +947,10 @@ void DBLowering::lowerStreamFrom(mlir::Operation* operation) {
         }
 
         const auto streamSink = llvm::find_if(stream._sinks, [operation](const StreamSink& sink) { return sink._sink == operation; });
-        if (streamSink != stream._sinks.end()) {
+        if (streamSink != stream._sinks.end() && stream._rowTag && !takesRowsByTag(operation)) {
+            cutRowStream(stream, operation);
+            break;
+        } else if (streamSink != stream._sinks.end()) {
             lowerStreamSink(*streamSink);
             continue;
         }
@@ -963,7 +974,33 @@ void DBLowering::lowerStreamFrom(mlir::Operation* operation) {
     rowAlignBufferedChunks(chunks);
 
     setInsertionInto(deepestOwnerBlock(chunks, _rootBlock));
-    stream._rowCollect = _builder.create<nl::RowCollect>(_builder.getUnknownLoc(), stream._rowBuffer, mlir::Value(), chunks);
+    stream._rowCollect = _builder.create<nl::RowCollect>(_builder.getUnknownLoc(), stream._rowBuffer, stream._rowTag, chunks);
+}
+
+void DBLowering::cutRowStream(RowStream& stream, mlir::Operation* cut) {
+    stream._cut = cut;
+
+    for (mlir::Operation* after = cut; after; after = after->getNextNode()) {
+        stream._streamed.erase(after);
+    }
+
+    llvm::erase_if(stream._sinks, [&stream](const StreamSink& sink) { return !stream._streamed.contains(sink._sink); });
+
+    llvm::SmallPtrSet<mlir::Value, 32> streamedValues;
+    streamedValues.insert(stream._start->result_begin(), stream._start->result_end());
+
+    for (mlir::Operation* operation = stream._start->getNextNode(); operation != cut; operation = operation->getNextNode()) {
+        const bool feedsASink = llvm::any_of(stream._sinks, [operation](const StreamSink& sink) { return sink._sink == operation; });
+        if (stream._streamed.contains(operation) && !feedsASink) {
+            streamedValues.insert(operation->result_begin(), operation->result_end());
+        }
+    }
+
+    collectCrossingColumns(stream, streamedValues);
+
+    const mlir::OpBuilder::InsertionGuard guard(_builder);
+    _builder.setInsertionPointToStart(stream._drainRoot);
+    stream._rowBuffer = _builder.create<nl::RowBuffer>(_builder.getUnknownLoc()).getState();
 }
 
 void DBLowering::lowerStreamOperation(mlir::Operation& operation) {
@@ -1005,9 +1042,25 @@ void DBLowering::lowerStreamSink(StreamSink& sink) {
         });
         sink._update = lowerAggregateUpdate(inputChunk, kind, sink._state, sink._distinctState);
     }
+
+    const mlir::Value rowTag = _rowStream->_rowTag;
+    if (!rowTag) {
+        return;
+    }
+
+    if (nl::CollectUpdate update = mlir::dyn_cast<nl::CollectUpdate>(sink._update)) {
+        update.getTagMutable().assign(rowTag);
+        sink._state.getDefiningOp<nl::CollectBuffer>().setTagged(true);
+    } else if (nl::GroupAggregateUpdate update = mlir::dyn_cast<nl::GroupAggregateUpdate>(sink._update)) {
+        update.getTagMutable().assign(rowTag);
+        sink._state.getDefiningOp<nl::GroupAggregateBuffer>().setTagged(true);
+    }
 }
 
 void DBLowering::closeRowStream(RowStream& stream) {
+    mlir::Block* const cutRoot = _rootBlock;
+    _rootBlock = stream._root;
+
     for (StreamSink& sink : stream._sinks) {
         mlir::Operation* const operation = sink._sink;
         mlir::Operation* const update = sink._update;
@@ -1024,6 +1077,8 @@ void DBLowering::closeRowStream(RowStream& stream) {
             lowerAggregateDrain(operation->getResult(0), mlir::cast<nl::AggregateUpdate>(update));
         }
     }
+
+    _rootBlock = cutRoot;
 
     if (stream._cut) {
         const llvm::SmallVector<mlir::Type, 8> chunkTypes(stream._rowCollect.getColumns().getTypes());

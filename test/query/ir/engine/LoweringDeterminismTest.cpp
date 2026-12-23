@@ -136,6 +136,19 @@ TEST_F(LoweringDeterminismTest, boundsAnOptionalMatchInAReduceWhoseAccumulatorWi
                      "OPTIONAL MATCH (n)-->(m)-->(k) RETURN k LIMIT 3 })");
 }
 
+TEST_F(LoweringDeterminismTest, feedsTheSinkAfterAWhenOverAColumnTypedByItsChunk) {
+    expectOneProgram("UNWIND range(1, 10) AS i WITH collect({v: i}) AS rows UNWIND [x IN rows WHERE x.v > 0] AS x RETURN x.v AS v "
+                     "NEXT WHEN v % 3 = 0 THEN { UNWIND [1, 2] AS u RETURN v * 10 + u AS j } WHEN v % 3 = 1 THEN { RETURN v AS j } "
+                     "NEXT RETURN j % 3 AS g, min(j) AS best, collect(j) AS rows");
+}
+
+TEST_F(LoweringDeterminismTest, cutsTheTailAfterAWhenAtASinkItsChunkRefuses) {
+    expectOneProgram("UNWIND range(1, 10) AS i WITH collect({v: CASE WHEN i % 2 = 0 THEN i ELSE toString(i) END}) AS rows "
+                     "UNWIND [x IN rows WHERE x.v IS NOT NULL] AS x RETURN x.v AS v "
+                     "NEXT WHEN v IN [3, '5', 6, '9'] THEN { UNWIND [1, 2] AS u RETURN v AS j } WHEN v IN [2, '1', 4, '7'] THEN { RETURN v AS j } "
+                     "NEXT RETURN count(*) AS n, min(coalesce(j, 0)) AS lowest, max(coalesce(j, 0)) AS highest");
+}
+
 int main(int argc, char** argv) {
     return turing::test::turingTestMain(argc, argv);
 }

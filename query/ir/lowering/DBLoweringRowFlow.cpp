@@ -55,3 +55,14 @@ bool db::lowersInsideItsRows(mlir::Operation* operation) {
 
     return hasNoEffectButRaising(operation);
 }
+
+bool db::keepsEachRowInItsPlace(mlir::Operation* operation) {
+    const bool movesRows = mlir::isa<mlir::db::Limit,
+                                     mlir::db::RemoveDuplicates,
+                                     mlir::db::DependentJoin,
+                                     mlir::db::FilterOp,
+                                     mlir::db::ExplorePaths>(operation)
+                        || mlir::db::isEdgeHop(operation);
+
+    return !movesRows && lowersInsideItsRows(operation);
+}

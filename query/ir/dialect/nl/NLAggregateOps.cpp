@@ -5,6 +5,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "NLAggregateOrder.h"
 #include "NLChunkTypes.h"
 #include "StorageEnums.h"
 
@@ -45,10 +46,28 @@ Aggregate producingAggregate(Value state) {
     return state.getDefiningOp<Aggregate>();
 }
 
-// Whether the kernel of @param kind gives one answer whatever the order its values of type
-// @param valueType come in. A double's -0.0 and 0.0 are equal and differ, a cell holds 1 and
-// 1.0 as equal values, and an average or a deviation rounds as it goes.
-bool foldsInAnyOrder(storage::GroupAggregateKind kind, Type valueType) {
+// A sink taking row tags folds its aggregates in the order its rows come, which moves with the
+// branches feeding it, so each of @param kinds over its input in @param inputs must give one
+// answer in any order
+LogicalResult verifyFoldsInAnyOrder(Operation* op, ArrayRef<int64_t> kinds, OperandRange inputs) {
+    for (const auto [kind, input] : llvm::zip_equal(kinds, inputs)) {
+        const storage::GroupAggregateKind aggregateKind = static_cast<storage::GroupAggregateKind>(kind);
+        const Type valueType = aggregateValueType(input.getType());
+
+        if (!foldsInAnyOrder(aggregateKind, valueType)) {
+            return op->emitOpError("takes row tags, but its ") << storage::stringifyGroupAggregateKind(aggregateKind)
+                                                               << " of "
+                                                               << valueType
+                                                               << " depends on the order its rows come in";
+        }
+    }
+
+    return success();
+}
+
+}
+
+bool mlir::nl::foldsInAnyOrder(storage::GroupAggregateKind kind, Type valueType) {
     const bool sumsExactly = llvm::isa_and_present<IntegerType, storage::DurationType>(valueType);
     const bool equalValuesAreOne = sumsExactly || llvm::isa_and_present<storage::StringType, storage::DateTimeType>(valueType);
 
@@ -81,27 +100,6 @@ bool foldsInAnyOrder(storage::GroupAggregateKind kind, Type valueType) {
     }
 
     return false;
-}
-
-// A sink taking row tags folds its aggregates in the order its rows come, which moves with the
-// branches feeding it, so each of @param kinds over its input in @param inputs must give one
-// answer in any order
-LogicalResult verifyFoldsInAnyOrder(Operation* op, ArrayRef<int64_t> kinds, OperandRange inputs) {
-    for (const auto [kind, input] : llvm::zip_equal(kinds, inputs)) {
-        const storage::GroupAggregateKind aggregateKind = static_cast<storage::GroupAggregateKind>(kind);
-        const Type valueType = aggregateValueType(input.getType());
-
-        if (!foldsInAnyOrder(aggregateKind, valueType)) {
-            return op->emitOpError("takes row tags, but its ") << storage::stringifyGroupAggregateKind(aggregateKind)
-                                                               << " of "
-                                                               << valueType
-                                                               << " depends on the order its rows come in";
-        }
-    }
-
-    return success();
-}
-
 }
 
 // A count read off the graph's node counts is the same single unsigned tally

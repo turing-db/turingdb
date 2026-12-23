@@ -13,4 +13,7 @@ bool runsPerRow(mlir::Operation* operation);
 // join can lower it. A limit and a dedup qualify: the paths share the state they hoist.
 bool lowersInsideItsRows(mlir::Operation* operation);
 
+// Whether @param operation hands on one row for each row it reads, in its place
+bool keepsEachRowInItsPlace(mlir::Operation* operation);
+
 }
