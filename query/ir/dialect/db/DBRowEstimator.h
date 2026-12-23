@@ -82,7 +82,8 @@ struct WalkedHop {
 
 // What an estimate walking a pattern's ops knows of its rows: the labels each node carries,
 // the edges each hop walked, found from the hop and from the node it reached, the hop the
-// walk last took at each node, the node each column holds, and the hops taken at each node
+// walk last took at each node, the node each column holds, the hops taken at each node, and
+// the rows each dependent factor it joined makes per key
 struct WalkKnowledge {
     KnownLabels _labels;
     llvm::DenseMap<Operation*, HopEdges> _hops;
@@ -91,6 +92,7 @@ struct WalkKnowledge {
     llvm::DenseMap<Value, Value> _boundNodes;
     llvm::DenseMap<Operation*, WalkedHop> _walkedHops;
     llvm::DenseMap<Value, llvm::SmallVector<Operation*, 2>> _hopsAtNodes;
+    llvm::DenseMap<Operation*, double> _rowsPerKey;
 
     // The column @param column holds the nodes of: the one they were bound as
     Value getBoundNode(Value column) const;
@@ -291,8 +293,8 @@ std::optional<double> estimateRowMultiplier(Operation* op, const RowEstimator& e
 double estimateFactorRows(Region& factor, const RowEstimator& estimator);
 
 // The rows a dependent factor makes for one key: what its hops and unwinds make of the key's
-// row, cut by its filters
-double estimateRowsPerKey(DependentFactor factor, const RowEstimator& estimator);
+// row, cut by its filters. Worked out once for each factor @param knowledge reaches.
+double estimateRowsPerKey(DependentFactor factor, const RowEstimator& estimator, WalkKnowledge& knowledge);
 
 // The rows of @param column where the graph's counts measure them: it comes from a scan through
 // hops, filters and dependent joins alone, each of which goes into @param knowledge. Nothing

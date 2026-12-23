@@ -82,11 +82,12 @@ void collectHopTypeChecks(const SeedPattern& pattern, llvm::DenseMap<Operation*,
     }
 }
 
-RegionRows countFactorRows(Region& factor, const RowEstimator& estimator) {
+RegionRows countFactorRows(Region& factor, const RowEstimator& estimator, llvm::DenseMap<Operation*, double>& rowsPerKey) {
     const CostModelSettings& costModel = estimator.getCostModel();
 
     llvm::DenseMap<Region*, RegionRows> regionRows;
     WalkKnowledge knowledge;
+    knowledge._rowsPerKey = rowsPerKey;
 
     const auto columnItself = [](Value column) {
         return column;
@@ -142,6 +143,8 @@ RegionRows countFactorRows(Region& factor, const RowEstimator& estimator) {
         countRows(op);
         knowledge.handOn(op);
     });
+
+    rowsPerKey = knowledge._rowsPerKey;
 
     return regionRows.lookup(&factor);
 }
@@ -922,7 +925,7 @@ std::optional<double> mlir::db::estimateRowMultiplier(Operation* op, const RowEs
     if (Unwind unwind = dyn_cast<Unwind>(op)) {
         return estimateListLength(unwind.getSource(), estimator.getCostModel());
     } else if (DependentJoin join = dyn_cast<DependentJoin>(op)) {
-        return estimateRowsPerKey(join.getFactorOp(), estimator);
+        return estimateRowsPerKey(join.getFactorOp(), estimator, knowledge);
     } else if (!isEdgeHop(op)) {
         return std::nullopt;
     }
@@ -931,11 +934,21 @@ std::optional<double> mlir::db::estimateRowMultiplier(Operation* op, const RowEs
 }
 
 double mlir::db::estimateFactorRows(Region& factor, const RowEstimator& estimator) {
-    return estimateRegionRows(countFactorRows(factor, estimator), estimator.getCostModel());
+    llvm::DenseMap<Operation*, double> rowsPerKey;
+    return estimateRegionRows(countFactorRows(factor, estimator, rowsPerKey), estimator.getCostModel());
 }
 
-double mlir::db::estimateRowsPerKey(DependentFactor factor, const RowEstimator& estimator) {
-    return countFactorRows(factor.getBody(), estimator)._rows;
+double mlir::db::estimateRowsPerKey(DependentFactor factor, const RowEstimator& estimator, WalkKnowledge& knowledge) {
+    Operation* const factorOp = factor.getOperation();
+    const auto known = knowledge._rowsPerKey.find(factorOp);
+    if (known != knowledge._rowsPerKey.end()) {
+        return known->second;
+    }
+
+    const double rows = countFactorRows(factor.getBody(), estimator, knowledge._rowsPerKey)._rows;
+    knowledge._rowsPerKey[factorOp] = rows;
+
+    return rows;
 }
 
 std::optional<double> mlir::db::estimateCountedRows(Value column, const RowEstimator& estimator, WalkKnowledge& knowledge) {

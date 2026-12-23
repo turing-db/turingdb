@@ -89,6 +89,7 @@ add_ir_tests(test_query_ir_pair_loop_steps PairLoopStepsTest.cpp)
 
 # The dependent factor and join cases parse hand-written db IR, with no graph.
 add_ir_tests(test_query_ir_dependent_join_op DependentJoinOpTest.cpp)
+target_sources(test_query_ir_dependent_join_op PRIVATE ${IR_TEST_DIR}/NestedFactorsProgram.cpp)
 
 # A dependent join's condition parses hand-written db IR, with no graph.
 add_ir_tests(test_query_ir_dependent_join_condition_op DependentJoinConditionOpTest.cpp)
