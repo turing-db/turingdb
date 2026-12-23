@@ -99,7 +99,7 @@ void writeGroupLists(const NLCollectedGroups& valueGroups,
 // Append a chunk's present values to the flat value buffer, recording the group of each.
 // A null value is skipped (Cypher collect ignores nulls). The flat buffer holds the
 // collected type's primitive; the input is its nullable value chunk.
-template <typename Primitive, bool OWNS>
+template <typename Primitive, bool OWNS, bool ROW_TAGS>
 void collectFold(Column* values,
                  const Column* input,
                  const std::vector<size_t>& groups,
@@ -116,7 +116,7 @@ void collectFold(Column* values,
         const size_t rowCount = last - first;
 
         appendRun<Primitive, OWNS>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), ownedRun, store);
-        valueGroups.addValues(rowGroups.subspan(first, rowCount));
+        valueGroups.addRows<ROW_TAGS>(rowGroups, first, rowCount);
     });
 }
 
@@ -148,7 +148,7 @@ void collectFoldDistinct(Column* values,
 
 // The cell sibling of collectFold, for a chunk holding a value in every row: every row of
 // the input joins its group's list.
-template <typename Cell, bool OWNS>
+template <typename Cell, bool OWNS, bool ROW_TAGS>
 void collectCellFold(Column* values,
                      const Column* input,
                      const std::vector<size_t>& groups,
@@ -160,13 +160,13 @@ void collectCellFold(Column* values,
     NLValueStore::OwnedRun<Cell> ownedRun;
 
     appendRun<Cell, OWNS>(valuesRaw, inputRaw, ownedRun, store);
-    valueGroups.addValues(std::span {groups}.first(inputRaw.size()));
+    valueGroups.addRows<ROW_TAGS>(groups, 0, inputRaw.size());
 }
 
 // The ID sibling of collectFold: an entity an OPTIONAL MATCH did not match is an invalid
 // ID, which is how a null entity is spelled, so it is dropped the way collectFold drops an
 // absent optional rather than collected as the value 2^64-1.
-template <typename IDType>
+template <typename IDType, bool ROW_TAGS>
 void collectValidIDFold(Column* values,
                         const Column* input,
                         const std::vector<size_t>& groups,
@@ -188,7 +188,7 @@ void collectValidIDFold(Column* values,
         const size_t rowCount = static_cast<size_t>(runEnd - runBegin);
 
         valuesRaw.insert(valuesRaw.end(), runBegin, runEnd);
-        valueGroups.addValues(rowGroups.subspan(firstRow, rowCount));
+        valueGroups.addRows<ROW_TAGS>(rowGroups, firstRow, rowCount);
     }
 }
 
@@ -223,7 +223,7 @@ void collectValidIDFoldDistinct(Column* values,
 // The path sibling of collectValidIDFold: the path an OPTIONAL MATCH left where its pattern
 // missed holds no node, which is how a null path is spelled, so it is dropped. A kept path is
 // put in the store as a tagged cell, so its lists emit as a type-erased collect's do.
-template <bool OWNS>
+template <bool OWNS, bool ROW_TAGS>
 void collectPathFold(Column* values,
                      const Column* input,
                      const std::vector<size_t>& groups,
@@ -240,7 +240,7 @@ void collectPathFold(Column* values,
         }
 
         valuesRaw.push_back(collectedPath<OWNS>(store, path));
-        valueGroups.addValue(groups[row]);
+        valueGroups.addRow<ROW_TAGS>(groups, row);
     }
 }
 
@@ -273,7 +273,7 @@ void collectPathFoldDistinct(Column* values,
 
 // The type-erased sibling of collectFold: a tagged cell is there in every row, but one
 // tagged null is the null Cypher's collect drops, so only the rest join the group's list.
-template <bool OWNS>
+template <bool OWNS, bool ROW_TAGS>
 void collectTaggedFold(Column* values,
                        const Column* input,
                        const std::vector<size_t>& groups,
@@ -290,7 +290,7 @@ void collectTaggedFold(Column* values,
             continue;
         }
         valuesRaw.push_back(collectedValue<OWNS>(ownedRun, store, *element));
-        valueGroups.addValue(groups[row]);
+        valueGroups.addRow<ROW_TAGS>(groups, row);
     }
 }
 
@@ -371,7 +371,7 @@ void collectContainerFoldDistinct(Column* values,
 // The nullable siblings of collectCellFold and collectContainerFoldDistinct for a list or a
 // map chunk: a row an OPTIONAL MATCH left with no container is dropped, as collectFold drops
 // an absent optional, so the buffer they fill is a plain container column either way.
-template <typename Container, bool OWNS>
+template <typename Container, bool OWNS, bool ROW_TAGS>
 void collectOptContainerFold(Column* values,
                              const Column* input,
                              const std::vector<size_t>& groups,
@@ -388,7 +388,7 @@ void collectOptContainerFold(Column* values,
         const size_t rowCount = last - first;
 
         appendRun<Container, OWNS>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), ownedRun, store);
-        valueGroups.addValues(rowGroups.subspan(first, rowCount));
+        valueGroups.addRows<ROW_TAGS>(rowGroups, first, rowCount);
     });
 }
 
@@ -529,24 +529,54 @@ void dispatchCollectedChunkKind(NLChunkKind kind, Handler&& handler) {
     bioassert(false, "Unknown NLChunkKind");
 }
 
-template <typename Element, bool OWNS>
-NLCollectFoldFunction cellFoldFor(bool distinctValues) {
-    return distinctValues ? &collectContainerFoldDistinct<Element, OWNS> : &collectCellFold<Element, OWNS>;
+// The fold @param pick names for OWNS and ROW_TAGS, which @param owns and @param rowTags say
+template <typename Pick>
+NLCollectFoldFunction foldFor(bool owns, bool rowTags, Pick&& pick) {
+    if (owns && rowTags) {
+        return pick.template operator()<true, true>();
+    } else if (owns) {
+        return pick.template operator()<true, false>();
+    } else if (rowTags) {
+        return pick.template operator()<false, true>();
+    } else {
+        return pick.template operator()<false, false>();
+    }
 }
 
-template <typename Container, bool OWNS>
-NLCollectFoldFunction optContainerFoldFor(bool distinctValues) {
-    return distinctValues ? &collectOptContainerFoldDistinct<Container, OWNS> : &collectOptContainerFold<Container, OWNS>;
+// The dedup folds never take row tags: which of a group's equal values is kept depends on the
+// order the values come in
+template <typename Element>
+NLCollectFoldFunction cellFoldFor(bool distinctValues, bool owns, bool rowTags) {
+    if (distinctValues) {
+        return owns ? &collectContainerFoldDistinct<Element, true> : &collectContainerFoldDistinct<Element, false>;
+    } else {
+        return foldFor(owns, rowTags, []<bool OWNS, bool ROW_TAGS>() { return &collectCellFold<Element, OWNS, ROW_TAGS>; });
+    }
 }
 
-template <bool OWNS>
-NLCollectFoldFunction taggedFoldFor(bool distinctValues) {
-    return distinctValues ? &collectTaggedFoldDistinct<OWNS> : &collectTaggedFold<OWNS>;
+template <typename Container>
+NLCollectFoldFunction optContainerFoldFor(bool distinctValues, bool owns, bool rowTags) {
+    if (distinctValues) {
+        return owns ? &collectOptContainerFoldDistinct<Container, true> : &collectOptContainerFoldDistinct<Container, false>;
+    } else {
+        return foldFor(owns, rowTags, []<bool OWNS, bool ROW_TAGS>() { return &collectOptContainerFold<Container, OWNS, ROW_TAGS>; });
+    }
 }
 
-template <bool OWNS>
-NLCollectFoldFunction pathFoldFor(bool distinctValues) {
-    return distinctValues ? &collectPathFoldDistinct<OWNS> : &collectPathFold<OWNS>;
+NLCollectFoldFunction taggedFoldFor(bool distinctValues, bool owns, bool rowTags) {
+    if (distinctValues) {
+        return owns ? &collectTaggedFoldDistinct<true> : &collectTaggedFoldDistinct<false>;
+    } else {
+        return foldFor(owns, rowTags, []<bool OWNS, bool ROW_TAGS>() { return &collectTaggedFold<OWNS, ROW_TAGS>; });
+    }
+}
+
+NLCollectFoldFunction pathFoldFor(bool distinctValues, bool owns, bool rowTags) {
+    if (distinctValues) {
+        return owns ? &collectPathFoldDistinct<true> : &collectPathFoldDistinct<false>;
+    } else {
+        return foldFor(owns, rowTags, []<bool OWNS, bool ROW_TAGS>() { return &collectPathFold<OWNS, ROW_TAGS>; });
+    }
 }
 
 // The fold and the list emit an entity collect of this ID reads. The list emits through
@@ -554,9 +584,17 @@ NLCollectFoldFunction pathFoldFor(bool distinctValues) {
 // no entity emit of its own.
 template <typename IDType>
 void selectCollectIDHandlers(bool distinctValues,
+                             bool rowTags,
                              NLCollectFoldFunction& fold,
                              NLCollectListEmitFunction& listEmit) {
-    fold = distinctValues ? &collectValidIDFoldDistinct<IDType> : &collectValidIDFold<IDType>;
+    if (distinctValues) {
+        fold = &collectValidIDFoldDistinct<IDType>;
+    } else if (rowTags) {
+        fold = &collectValidIDFold<IDType, true>;
+    } else {
+        fold = &collectValidIDFold<IDType, false>;
+    }
+
     listEmit = &collectListEmit<IDType>;
 }
 
@@ -565,6 +603,27 @@ void selectCollectIDHandlers(bool distinctValues,
 void NLExecutor::runCollectReset(NLExecutionContext* context, NLFunctionData* data) {
     const NLCollectResetData* reset = static_cast<NLCollectResetData*>(data);
     reset->getState()->reset();
+}
+
+void NLExecutor::runTaggedCollectReset(NLExecutionContext* context, NLFunctionData* data) {
+    NLCollectState* state = static_cast<NLCollectResetData*>(data)->getState();
+    state->reset();
+    state->clearRowTags();
+}
+
+void NLExecutor::runTaggedCollectUpdate(NLExecutionContext* context, NLFunctionData* data) {
+    NLCollectUpdateData* update = static_cast<NLCollectUpdateData*>(data);
+    const uint64_t* rowTags = update->getRowTags()->getRaw().data();
+
+    for (NLCollectState::ValueColumn& valueColumn : update->getState()->valueColumns()) {
+        valueColumn._groups.bindRowTags(rowTags);
+    }
+
+    runCollectUpdate(context, data);
+}
+
+void NLExecutor::runCollectRestoreStepOrder(NLExecutionContext* context, NLFunctionData* data) {
+    static_cast<NLCollectResetData*>(data)->getState()->restoreStepOrder();
 }
 
 void NLExecutor::runCollectUpdate(NLExecutionContext* context, NLFunctionData* data) {
@@ -634,10 +693,10 @@ void NLExecutor::runCollectUpdate(NLExecutionContext* context, NLFunctionData* d
     aggregates.compactValues();
 }
 
-NLCollectFoldFunction NLExecutor::selectCollectFold(NLChunkKind kind, bool owns) {
+NLCollectFoldFunction NLExecutor::selectCollectFold(NLChunkKind kind, bool owns, bool rowTags) {
     NLCollectFoldFunction selected = nullptr;
     dispatchCollectedChunkKind(kind, [&]<typename Element>() {
-        selected = owns ? &collectFold<Element, true> : &collectFold<Element, false>;
+        selected = foldFor(owns, rowTags, []<bool OWNS, bool ROW_TAGS>() { return &collectFold<Element, OWNS, ROW_TAGS>; });
     });
 
     return selected;
@@ -671,20 +730,21 @@ NLCollectListEmitFunction NLExecutor::selectCollectListEmit(NLChunkKind kind) {
 void NLExecutor::selectCollectPlainHandlers(NLChunkKind kind,
                                             bool distinctValues,
                                             bool owns,
+                                            bool rowTags,
                                             NLCollectFoldFunction& fold,
                                             NLCollectListEmitFunction& listEmit) {
     switch (kind) {
         case NLChunkKind::NodeID:
-            return selectCollectIDHandlers<NodeID>(distinctValues, fold, listEmit);
+            return selectCollectIDHandlers<NodeID>(distinctValues, rowTags, fold, listEmit);
         break;
 
         case NLChunkKind::EdgeID:
-            return selectCollectIDHandlers<EdgeID>(distinctValues, fold, listEmit);
+            return selectCollectIDHandlers<EdgeID>(distinctValues, rowTags, fold, listEmit);
         break;
 
         default:
             return dispatchCollectedChunkKind(kind, [&]<typename Element>() {
-                fold = owns ? cellFoldFor<Element, true>(distinctValues) : cellFoldFor<Element, false>(distinctValues);
+                fold = cellFoldFor<Element>(distinctValues, owns, rowTags);
                 listEmit = &collectListEmit<Element>;
             });
         break;
@@ -696,35 +756,41 @@ void NLExecutor::selectCollectPlainHandlers(NLChunkKind kind,
 template <typename Container>
 void NLExecutor::selectCollectContainerHandlers(bool distinctValues,
                                                 bool owns,
+                                                bool rowTags,
                                                 NLCollectFoldFunction& fold,
                                                 NLCollectListEmitFunction& listEmit) {
-    fold = owns ? cellFoldFor<Container, true>(distinctValues) : cellFoldFor<Container, false>(distinctValues);
+    fold = cellFoldFor<Container>(distinctValues, owns, rowTags);
     listEmit = &collectListEmit<Container>;
 }
 
 template <typename Container>
 void NLExecutor::selectCollectOptContainerHandlers(bool distinctValues,
                                                    bool owns,
+                                                   bool rowTags,
                                                    NLCollectFoldFunction& fold,
                                                    NLCollectListEmitFunction& listEmit) {
-    fold = owns ? optContainerFoldFor<Container, true>(distinctValues) : optContainerFoldFor<Container, false>(distinctValues);
+    fold = optContainerFoldFor<Container>(distinctValues, owns, rowTags);
     listEmit = &collectListEmit<Container>;
 }
 
 template void NLExecutor::selectCollectContainerHandlers<ListView>(bool distinctValues,
                                                                    bool owns,
+                                                                   bool rowTags,
                                                                    NLCollectFoldFunction& fold,
                                                                    NLCollectListEmitFunction& listEmit);
 template void NLExecutor::selectCollectContainerHandlers<MapView>(bool distinctValues,
                                                                   bool owns,
+                                                                  bool rowTags,
                                                                   NLCollectFoldFunction& fold,
                                                                   NLCollectListEmitFunction& listEmit);
 template void NLExecutor::selectCollectOptContainerHandlers<ListView>(bool distinctValues,
                                                                       bool owns,
+                                                                      bool rowTags,
                                                                       NLCollectFoldFunction& fold,
                                                                       NLCollectListEmitFunction& listEmit);
 template void NLExecutor::selectCollectOptContainerHandlers<MapView>(bool distinctValues,
                                                                      bool owns,
+                                                                     bool rowTags,
                                                                      NLCollectFoldFunction& fold,
                                                                      NLCollectListEmitFunction& listEmit);
 
@@ -732,17 +798,19 @@ template void NLExecutor::selectCollectOptContainerHandlers<MapView>(bool distin
 // emit writes each survivor back under the type its tag names.
 void NLExecutor::selectCollectTaggedHandlers(bool distinctValues,
                                              bool owns,
+                                             bool rowTags,
                                              NLCollectFoldFunction& fold,
                                              NLCollectListEmitFunction& listEmit) {
-    fold = owns ? taggedFoldFor<true>(distinctValues) : taggedFoldFor<false>(distinctValues);
+    fold = taggedFoldFor(distinctValues, owns, rowTags);
     listEmit = &collectTaggedListEmit;
 }
 
 void NLExecutor::selectCollectPathHandlers(bool distinctValues,
                                            bool owns,
+                                           bool rowTags,
                                            NLCollectFoldFunction& fold,
                                            NLCollectListEmitFunction& listEmit) {
-    fold = owns ? pathFoldFor<true>(distinctValues) : pathFoldFor<false>(distinctValues);
+    fold = pathFoldFor(distinctValues, owns, rowTags);
     listEmit = &collectTaggedListEmit;
 }
 

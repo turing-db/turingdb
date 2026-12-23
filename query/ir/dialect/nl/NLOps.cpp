@@ -44,6 +44,8 @@ LogicalResult verifyDependentKeyCount(Operation* op, Value state, size_t keyCoun
 
 }
 
+#include "NLInterfaces.cpp.inc"
+
 #define GET_OP_CLASSES
 #include "NLOps.cpp.inc"
 

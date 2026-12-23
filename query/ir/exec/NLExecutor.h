@@ -364,6 +364,11 @@ public:
     // accumulator.
     static void runCollectUpdate(NLExecutionContext* context, NLFunctionData* data);
 
+    // The reset and the update of a collect taking the row tags, and the end of a step of one
+    static void runTaggedCollectReset(NLExecutionContext* context, NLFunctionData* data);
+    static void runTaggedCollectUpdate(NLExecutionContext* context, NLFunctionData* data);
+    static void runCollectRestoreStepOrder(NLExecutionContext* context, NLFunctionData* data);
+
     // The per-element drain of a collect: walk every (group, element) pair in group
     // order, emitting one row per element (the group's key values repeated, then the
     // element value) chunk by chunk and running the body over each.
@@ -935,7 +940,7 @@ public:
 
     // The collect fold for a nullable column of this kind: appends each present value to
     // its group's list in the flat value buffer, copying the views into the store if @param owns.
-    static NLCollectFoldFunction selectCollectFold(NLChunkKind kind, bool owns);
+    static NLCollectFoldFunction selectCollectFold(NLChunkKind kind, bool owns, bool rowTags);
     static NLCollectFoldFunction selectCollectDistinctFold(NLChunkKind kind, bool owns);
 
     // The unwind value-emit / collect list-emit for a column of this kind: the drain-side
@@ -1016,6 +1021,7 @@ public:
     static void selectCollectPlainHandlers(NLChunkKind kind,
                                            bool distinctValues,
                                            bool owns,
+                                           bool rowTags,
                                            NLCollectFoldFunction& fold,
                                            NLCollectListEmitFunction& listEmit);
 
@@ -1024,6 +1030,7 @@ public:
     template <typename Container>
     static void selectCollectContainerHandlers(bool distinctValues,
                                                bool owns,
+                                               bool rowTags,
                                                NLCollectFoldFunction& fold,
                                                NLCollectListEmitFunction& listEmit);
 
@@ -1031,12 +1038,14 @@ public:
     // tag names, and a cell tagged null is dropped as Cypher's collect drops a null.
     static void selectCollectTaggedHandlers(bool distinctValues,
                                             bool owns,
+                                            bool rowTags,
                                             NLCollectFoldFunction& fold,
                                             NLCollectListEmitFunction& listEmit);
 
     template <typename Container>
     static void selectCollectOptContainerHandlers(bool distinctValues,
                                                   bool owns,
+                                                  bool rowTags,
                                                   NLCollectFoldFunction& fold,
                                                   NLCollectListEmitFunction& listEmit);
 
@@ -1044,6 +1053,7 @@ public:
     // and the null path is dropped as an invalid ID is.
     static void selectCollectPathHandlers(bool distinctValues,
                                           bool owns,
+                                          bool rowTags,
                                           NLCollectFoldFunction& fold,
                                           NLCollectListEmitFunction& listEmit);
 

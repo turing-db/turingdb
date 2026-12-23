@@ -54,7 +54,11 @@ void NLTranslator::translateCollectBuffer(nl::CollectBuffer buffer, NLStmtContai
     // holding this nl.collect_buffer runs: once at function scope for a top-level
     // collect.
     NLCollectResetData* resetData = _program->allocFunctionData<NLCollectResetData>(state);
-    body->emplaceStmt(&NLExecutor::runCollectReset, resetData);
+    body->emplaceStmt(buffer.getTagged() ? &NLExecutor::runTaggedCollectReset : &NLExecutor::runCollectReset, resetData);
+
+    if (buffer.getTagged()) {
+        _stepOrderRestores[buffer.getState()] = StepOrderRestore {&NLExecutor::runCollectRestoreStepOrder, resetData};
+    }
 }
 
 void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContainer* body) {
@@ -91,10 +95,17 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         data->addInput(getColumn(column));
     }
 
+    const mlir::Value rowTags = update.getTag();
+    if (rowTags) {
+        data->setRowTags(static_cast<const ColumnVector<uint64_t>*>(getColumn(rowTags)));
+    }
+
+    const NLHandlerFunction runUpdate = rowTags ? &NLExecutor::runTaggedCollectUpdate : &NLExecutor::runCollectUpdate;
+
     // The key buffers and the value buffers are allocated by the first update feeding the
     // accumulator, from the types of the chunks it appends
     if (!shapesAccumulator(updateState, columns)) {
-        body->emplaceStmt(&NLExecutor::runCollectUpdate, data);
+        body->emplaceStmt(runUpdate, data);
         return;
     }
 
@@ -115,10 +126,12 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
 
         const bool isDistinct = llvm::is_contained(distinctValues, static_cast<int64_t>(valueIndex));
         const bool owns = !updatesOutliveBuffer(updateState, keyCount + valueIndex);
+        const bool takesRowTags = buffer.getTagged();
 
         NLCollectState::ValueColumn value;
         value._input = getColumn(column);
         value._groups.setKeyless(keyCount == 0);
+        value._groups.setTakesRowTags(takesRowTags);
 
         if (isDistinct) {
             value._distinct = allocGroupDistinctTally(column.getType());
@@ -127,7 +140,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         if (isNullableList(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectOptContainerHandlers<ListView>(isDistinct, owns, fold, listEmit);
+            NLExecutor::selectCollectOptContainerHandlers<ListView>(isDistinct, owns, takesRowTags, fold, listEmit);
 
             value._buffer = allocListColumn();
             value._fold = fold;
@@ -135,7 +148,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         } else if (isNullableMap(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectOptContainerHandlers<MapView>(isDistinct, owns, fold, listEmit);
+            NLExecutor::selectCollectOptContainerHandlers<MapView>(isDistinct, owns, takesRowTags, fold, listEmit);
 
             value._buffer = allocColumnForKind(NLChunkKind::Map);
             value._fold = fold;
@@ -145,13 +158,13 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
 
             value._buffer = allocColumnForKind(kind);
             value._fold = isDistinct ? NLExecutor::selectCollectDistinctFold(kind, owns)
-                                     : NLExecutor::selectCollectFold(kind, owns);
+                                     : NLExecutor::selectCollectFold(kind, owns, takesRowTags);
             value._unwindCollectEmit = NLExecutor::selectUnwindCollectValueEmit(kind);
             value._listEmit = NLExecutor::selectCollectListEmit(kind);
         } else if (mlir::isa<storage::ListType>(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectContainerHandlers<ListView>(isDistinct, owns, fold, listEmit);
+            NLExecutor::selectCollectContainerHandlers<ListView>(isDistinct, owns, takesRowTags, fold, listEmit);
 
             value._buffer = allocListColumn();
             value._fold = fold;
@@ -159,7 +172,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         } else if (storage::namesAMap(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectContainerHandlers<MapView>(isDistinct, owns, fold, listEmit);
+            NLExecutor::selectCollectContainerHandlers<MapView>(isDistinct, owns, takesRowTags, fold, listEmit);
 
             value._buffer = allocColumnForKind(NLChunkKind::Map);
             value._fold = fold;
@@ -167,7 +180,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         } else if (mlir::isa<storage::AnyType>(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectTaggedHandlers(isDistinct, owns, fold, listEmit);
+            NLExecutor::selectCollectTaggedHandlers(isDistinct, owns, takesRowTags, fold, listEmit);
 
             value._buffer = allocCellColumn();
             value._fold = fold;
@@ -175,7 +188,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         } else if (mlir::isa<storage::PathType>(element)) {
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectPathHandlers(isDistinct, owns, fold, listEmit);
+            NLExecutor::selectCollectPathHandlers(isDistinct, owns, takesRowTags, fold, listEmit);
 
             value._buffer = allocCellColumn();
             value._fold = fold;
@@ -185,7 +198,7 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
 
             NLCollectFoldFunction fold = nullptr;
             NLCollectListEmitFunction listEmit = nullptr;
-            NLExecutor::selectCollectPlainHandlers(kind, isDistinct, owns, fold, listEmit);
+            NLExecutor::selectCollectPlainHandlers(kind, isDistinct, owns, takesRowTags, fold, listEmit);
 
             value._buffer = allocColumnForKind(kind);
             value._fold = fold;
@@ -209,7 +222,17 @@ void NLTranslator::translateCollectUpdate(nl::CollectUpdate update, NLStmtContai
         aggregates.add(aggregate);
     }
 
-    body->emplaceStmt(&NLExecutor::runCollectUpdate, data);
+    body->emplaceStmt(runUpdate, data);
+}
+
+void NLTranslator::translateRestoreStepOrder(nl::RestoreStepOrder restore, NLStmtContainer* body) {
+    const auto restoreIt = _stepOrderRestores.find(restore.getState());
+    if (restoreIt == _stepOrderRestores.end()) {
+        throw IRException("nl.restore_step_order must name the state of a sink taking row tags");
+    }
+
+    const StepOrderRestore stepRestore = restoreIt->second;
+    body->emplaceStmt(stepRestore._restore, stepRestore._data);
 }
 
 NLCollectState* NLTranslator::collectStateFor(mlir::Value handle) const {

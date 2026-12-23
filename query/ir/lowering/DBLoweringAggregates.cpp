@@ -575,7 +575,8 @@ mlir::Value DBLowering::lowerCollectBuffer(mlir::db::Collect collect) {
     nl::CollectBuffer bufferOp = _builder.create<nl::CollectBuffer>(_builder.getUnknownLoc(),
                                                                     collect.getKeyCount(),
                                                                     collect.getKindsAttr(),
-                                                                    collect.getDistinctValuesAttr());
+                                                                    collect.getDistinctValuesAttr(),
+                                                                    false);
     return bufferOp.getState();
 }
 
@@ -655,7 +656,7 @@ nl::CollectUpdate DBLowering::lowerCollectUpdate(mlir::db::Collect collect, mlir
     }
 
     setInsertionInto(updateBlock);
-    return _builder.create<nl::CollectUpdate>(_builder.getUnknownLoc(), state, chunks);
+    return _builder.create<nl::CollectUpdate>(_builder.getUnknownLoc(), state, mlir::Value(), chunks);
 }
 
 bool DBLowering::keepsRecordsInTheirTable(mlir::Value valueChunk, bool distinctValues, mlir::Value state) const {
@@ -763,12 +764,13 @@ void DBLowering::lowerUnwindCollect(mlir::db::UnwindCollect unwindCollect) {
     nl::CollectBuffer bufferOp = _builder.create<nl::CollectBuffer>(loc,
                                                                     keyCount,
                                                                     mlir::DenseI64ArrayAttr {},
-                                                                    mlir::DenseI64ArrayAttr {});
+                                                                    mlir::DenseI64ArrayAttr {},
+                                                                    false);
     const mlir::Value state = bufferOp.getState();
 
     const mlir::Value representative = chunks.front();
     setInsertionInto(accumulatorUpdateBlock(ownerBlock(representative)));
-    _builder.create<nl::CollectUpdate>(loc, state, chunks);
+    _builder.create<nl::CollectUpdate>(loc, state, mlir::Value(), chunks);
 
     // The emit phase: an nl.unwind_collect source iterator yielding one row per element - the
     // key columns then the unwound value - drained by an nl.for. The value chunk keeps
