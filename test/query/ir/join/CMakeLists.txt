@@ -129,3 +129,7 @@ add_ir_tests(test_query_ir_dependent_join_paths DependentJoinPathsTest.cpp)
 add_ir_tests(test_query_ir_dependent_factor_list_handles DependentFactorListHandlesTest.cpp)
 target_sources(test_query_ir_dependent_join_paths PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../memory/HeapSamplingSink.cpp)
 target_include_directories(test_query_ir_dependent_join_paths PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../memory)
+
+# A hash join's build side keeps a stored value as it is and copies a built one.
+add_turing_test(test_query_ir_hash_join_kept_views HashJoinKeptViewsTest.cpp)
+target_sources(test_query_ir_hash_join_kept_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
