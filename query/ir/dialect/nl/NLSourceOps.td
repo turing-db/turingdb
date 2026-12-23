@@ -11,7 +11,7 @@ include "NLTypes.td"
 * UnwindConst
 */
 // Pure: emitting a fixed list is deterministic; the per-element fan-out is in the nl.for.
-def UnwindConst : NLOp<"unwind_const", [Pure]> {
+def UnwindConst : NLOp<"unwind_const", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over a compile-time-known literal list";
   let description = [{
     Imperative counterpart of db.unwind_const. Each step of an enclosing nl.for fills
@@ -134,7 +134,7 @@ def VectorSearch : NLOp<"vector_search", [Pure, InferTypeOpAdaptor, AttrSizedOpe
 * Unwind
 */
 // Pure: expanding a chunk of values is deterministic; the per-element fan-out is in the nl.for.
-def Unwind : NLOp<"unwind", [Pure]> {
+def Unwind : NLOp<"unwind", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator that expands a chunk of values, one row per element";
   let description = [{
     Imperative counterpart of db.unwind. Each step of an enclosing nl.for fills one
@@ -176,7 +176,7 @@ def Unwind : NLOp<"unwind", [Pure]> {
 * UnwindRange
 */
 // Pure: counting out a row's integers is deterministic; the per-integer fan-out is in the nl.for.
-def UnwindRange : NLOp<"unwind_range", [Pure, AttrSizedOperandSegments]> {
+def UnwindRange : NLOp<"unwind_range", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator that counts out the integers each row's bounds span";
   let description = [{
     Imperative counterpart of db.unwind_range. Each step of an enclosing nl.for fills one
@@ -214,7 +214,7 @@ def UnwindRange : NLOp<"unwind_range", [Pure, AttrSizedOperandSegments]> {
 /**
 * UnwindComputed
 */
-def UnwindComputed : NLOp<"unwind_computed", [Pure]> {
+def UnwindComputed : NLOp<"unwind_computed", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator that computes its source over a few input rows at a time and unwinds it";
   let description = [{
     Imperative counterpart of db.unwind_computed. The region's arguments are the carried
@@ -294,7 +294,7 @@ def Procedure : NLOp<"procedure", []> {
 */
 // NOT Pure: driving the iterator runs the procedure's execute callback, so no CSE of two
 // iterators over one call and no DCE of an unread one.
-def ProcedureInit : NLOp<"procedure_init", [AttrSizedOperandSegments]> {
+def ProcedureInit : NLOp<"procedure_init", [AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator driving a procedure over its arguments";
   let description = [{
     The row-producing form of a CALL, the procedure counterpart of nl.scan_nodes and

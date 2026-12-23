@@ -10,7 +10,7 @@ include "StorageAttributes.td"
 include "NLDialect.td"
 include "NLTypes.td"
 
-def Constant : NLOp<"constant", [Pure, ConstantLike, InferTypeOpAdaptor]> {
+def Constant : NLOp<"constant", [Pure, ConstantLike, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Materialize a constant scalar as a single-row chunk";
   let description = [{
       Represents a ColumnVector<T> with a single row
@@ -23,7 +23,7 @@ def Constant : NLOp<"constant", [Pure, ConstantLike, InferTypeOpAdaptor]> {
   let assemblyFormat = "`(` $value `)` attr-dict";
 }
 
-def BroadcastConstant : NLOp<"broadcast_constant", [Pure, RowAlignedThroughOperands]> {
+def BroadcastConstant : NLOp<"broadcast_constant", [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Repeat a constant chunk's single value over the rows of a step";
   let description = [{
       A constant chunk holds one value standing for every row rather than one per
@@ -54,7 +54,7 @@ def BroadcastConstant : NLOp<"broadcast_constant", [Pure, RowAlignedThroughOpera
 /**
 * RowConstant
 */
-def RowConstant : NLOp<"row_constant", [Pure, ConstantResult, SameOperandsAndResultType]> {
+def RowConstant : NLOp<"row_constant", [Pure, ConstantResult, SameOperandsAndResultType, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Read the single row a computation over constants produced as a constant";
   let description = [{
       A row-wise op whose operands are all constants is computed once, ahead of the loops,
@@ -549,7 +549,7 @@ def Not : NLOp<"not", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let assemblyFormat = "$operand attr-dict `:` functional-type(operands, results)";
 }
 
-def ToNullable : NLOp<"to_nullable", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def ToNullable : NLOp<"to_nullable", [Pure, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Read a plain value chunk as a nullable value chunk holding a value in every row";
   let description = [{
       %r = nl.to_nullable %x : (!nl.chunk<ui64>) -> !nl.chunk<!storage.nullable<ui64>>
@@ -576,7 +576,7 @@ def CheckedCast : NLOp<"checked_cast", [NoMemoryEffect, RowAlignedThroughOperand
   let assemblyFormat = "$operand attr-dict `:` functional-type(operands, results)";
 }
 
-def ToAny : NLOp<"to_any", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def ToAny : NLOp<"to_any", [Pure, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Read a chunk as values of type any";
   let description = [{
       The chunk a column takes where its rows hold values of different types, each row
@@ -600,7 +600,7 @@ def ToAny : NLOp<"to_any", [Pure, ConstantThroughOperands, RowAlignedThroughOper
   let hasVerifier = 1;
 }
 
-def Case : NLOp<"case", [Pure, RowAlignedThroughOperands, AttrSizedOperandSegments]> {
+def Case : NLOp<"case", [Pure, RowAlignedThroughOperands, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise selection of the first branch whose condition holds";
   let description = [{
       The lowered db.case: parallel condition and value chunks, an optional default, and
@@ -628,7 +628,7 @@ def Case : NLOp<"case", [Pure, RowAlignedThroughOperands, AttrSizedOperandSegmen
   }];
 }
 
-def CaseMerge : NLOp<"case_merge", [Pure, RowAlignedWithFirstOperand, AttrSizedOperandSegments]> {
+def CaseMerge : NLOp<"case_merge", [Pure, RowAlignedWithFirstOperand, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise selection of the first branch whose condition holds, out of branches computed only over the rows reaching them";
   let description = [{
       The lowered db.lazy_case. Its operands are cut down the way the CASE reads its rows:
@@ -657,7 +657,7 @@ def CaseMerge : NLOp<"case_merge", [Pure, RowAlignedWithFirstOperand, AttrSizedO
   }];
 }
 
-def FillNulls : NLOp<"fill_nulls", [Pure, RowAlignedWithFirstOperand]> {
+def FillNulls : NLOp<"fill_nulls", [Pure, RowAlignedWithFirstOperand, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise fill of the null rows of a chunk, in order, from the rows of another";
   let description = [{
       The merge of a lowered db.coalesce. `null_rows` is the mask of the rows of `value`

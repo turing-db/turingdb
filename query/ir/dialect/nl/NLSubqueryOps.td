@@ -81,7 +81,7 @@ def OptionalCollect : NLOp<"optional_collect", [AttrSizedOperandSegments]> {
 // Pure: given a filled accumulator it deterministically yields the same rows, and
 // produces no side effect of its own - the emission happens in the driving
 // nl.for. Mirrors nl.sort: a source op whose loop does the work.
-def OptionalDrain : NLOp<"optional_drain", [Pure]> {
+def OptionalDrain : NLOp<"optional_drain", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over an OPTIONAL MATCH's matched and missed rows";
   let description = [{
     The emit phase of an OPTIONAL MATCH. Consumes a filled nl.optional_state and

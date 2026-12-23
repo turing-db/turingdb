@@ -91,7 +91,7 @@ def KeepRecords : NLOp<"keep_records", [RowAlignedThroughOperands, InferTypeOpAd
 /**
 * RecordField
 */
-def RecordField : NLOp<"record_field", [Pure, RowAlignedThroughOperands]> {
+def RecordField : NLOp<"record_field", [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of one field of a record chunk, under the field's type";
   let description = [{
     What db.static_map_key lowers to over a record. Row r of the result is the value row
@@ -186,7 +186,7 @@ def MergeMaps : NLOp<"merge_maps", [Pure, RowAlignedThroughOperands]> {
 /**
 * StaticMapKey
 */
-def StaticMapKey : NLOp<"static_map_key", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def StaticMapKey : NLOp<"static_map_key", [Pure, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of one value of a map chunk, by a key fixed at plan time";
   let description = [{
     Imperative counterpart of db.static_map_key. Row r of the result views the value row r's
@@ -246,7 +246,7 @@ def Range : NLOp<"range", [Pure, RowAlignedThroughOperands]> {
 /**
 * ListSlice
 */
-def ListSlice : NLOp<"list_slice", [Pure, RowAlignedThroughOperands, AttrSizedOperandSegments]> {
+def ListSlice : NLOp<"list_slice", [Pure, RowAlignedThroughOperands, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of the run of a list its bounds span";
 
   let description = [{
@@ -277,7 +277,7 @@ def ListSlice : NLOp<"list_slice", [Pure, RowAlignedThroughOperands, AttrSizedOp
 /**
 * SortMulti
 */
-def SortMulti : NLOp<"sort_multi", [Pure, RowAlignedThroughOperands, AttrSizedOperandSegments]> {
+def SortMulti : NLOp<"sort_multi", [Pure, RowAlignedThroughOperands, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise sort of a list of maps on the values of some keys";
 
   let description = [{
@@ -557,7 +557,7 @@ def ComprehensionYield : NLOp<"comprehension_yield",
   }];
 }
 
-def ListIndex : NLOp<"list_index", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def ListIndex : NLOp<"list_index", [Pure, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of one element of a list chunk, by position";
   let description = [{
       %e = nl.list_index %xs, %i : (!nl.chunk<!storage.list<!storage.any>>, !nl.chunk<i64>) -> !nl.chunk<!storage.any>
@@ -578,7 +578,7 @@ def ListIndex : NLOp<"list_index", [Pure, ConstantThroughOperands, RowAlignedThr
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def DynamicMapKey : NLOp<"dynamic_map_key", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def DynamicMapKey : NLOp<"dynamic_map_key", [Pure, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of one value of a map chunk, by a key read per row";
   let description = [{
     Imperative counterpart of db.dynamic_map_key. Row r of the result views the value row
@@ -604,7 +604,7 @@ def DynamicMapKey : NLOp<"dynamic_map_key", [Pure, ConstantThroughOperands, RowA
   let assemblyFormat = "$map `,` $key attr-dict `:` functional-type(operands, results)";
 }
 
-def ContainerIndex : NLOp<"container_index", [Pure, RowAlignedThroughOperands]> {
+def ContainerIndex : NLOp<"container_index", [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of an element of a list or a value of a map, by an index read per row";
   let description = [{
     Imperative counterpart of db.container_index. Row r reads the element row r's list holds
@@ -633,7 +633,7 @@ def ContainerIndex : NLOp<"container_index", [Pure, RowAlignedThroughOperands]> 
 /**
 * ListRefs
 */
-def ListRefs : NLOp<"list_refs", [Pure, RowAlignedThroughOperands, InferTypeOpAdaptor]> {
+def ListRefs : NLOp<"list_refs", [Pure, RowAlignedThroughOperands, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getElementsViewSource"]>]> {
   let summary = "Row-wise handle of each list of a chunk, naming the list where it is";
   let description = [{
     Row r of the result names row r's list where it is, so no element is copied:
@@ -656,7 +656,7 @@ def ListRefs : NLOp<"list_refs", [Pure, RowAlignedThroughOperands, InferTypeOpAd
 /**
 * JoinLists
 */
-def JoinLists : NLOp<"join_lists", [Pure, RowAlignedThroughOperands, InferTypeOpAdaptor]> {
+def JoinLists : NLOp<"join_lists", [Pure, RowAlignedThroughOperands, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getElementsViewSource"]>]> {
   let summary = "Row-wise handle of the join of two lists, copying no element";
   let description = [{
     What '+' of two lists lowers to where one of them is named by handle. Row r of the
