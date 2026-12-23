@@ -76,25 +76,30 @@ void GetOutEdgesByTypeChunkWriter::fill(size_t maxCount) {
 
             // Append this node's remaining edges of a requested type until the
             // span is exhausted or the row budget runs out.
-            while (_edgeIt != _edges.end() && remainingToMax > 0) {
-                if (edgeTypeMatches(edgeTypes, _edgeIt->_edgeTypeID)) {
+            std::span<const EdgeRecord>::iterator edge = _edgeIt;
+            const std::span<const EdgeRecord>::iterator edgesEnd = _edges.end();
+
+            while (edge != edgesEnd && remainingToMax > 0) {
+                if (edgeTypeMatches(edgeTypes, edge->_edgeTypeID)) {
                     _indices->push_back(index);
 
                     if constexpr (conditions[0]) {
-                        _edgeIDs->push_back(_edgeIt->_edgeID);
+                        _edgeIDs->push_back(edge->_edgeID);
                     }
                     if constexpr (conditions[1]) {
-                        _tgts->push_back(_edgeIt->_otherID);
+                        _tgts->push_back(edge->_otherID);
                     }
                     if constexpr (conditions[2]) {
-                        _types->push_back(_edgeIt->_edgeTypeID);
+                        _types->push_back(edge->_edgeTypeID);
                     }
 
                     remainingToMax--;
                 }
 
-                _edgeIt++;
+                edge++;
             }
+
+            _edgeIt = edge;
 
             // Span exhausted: advance to the next node (or datapart) that has
             // edges. Otherwise we stopped mid-span on the row budget, so _edgeIt
