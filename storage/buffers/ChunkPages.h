@@ -16,9 +16,10 @@ public:
     static void purge(void* begin, size_t bytes);
 
     // Lets the kernel take the pages wholly inside a range when it needs memory; until then a
-    // page keeps its bytes. The cache never reads a free block, so a block that comes back
-    // holding old bytes or zeros is the same to it.
-    static void freeLazily(void* begin, size_t bytes);
+    // page keeps its bytes, and the cache never reads a free block, so old bytes or zeros are
+    // the same to it. False where the kernel refuses, as Linux before 4.5 does: the range is
+    // as it was.
+    static bool freeLazily(void* begin, size_t bytes);
 
     static void release(void* begin, size_t bytes);
 

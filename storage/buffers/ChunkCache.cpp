@@ -258,10 +258,15 @@ void ChunkCache::decayPool(uint64_t nowMilliseconds) {
             const bool idle = freeBlock._freedMilliseconds + DECAY_MILLISECONDS <= nowMilliseconds;
 
             if (idle) {
-                ChunkPages::freeLazily(freeBlock._block, classBytes);
-                _lazyBlocks[classIndex].push_back(freeBlock._block);
-                _lazyBytes += classBytes;
-                _lazyFreeCount++;
+                const bool freedLazily = ChunkPages::freeLazily(freeBlock._block, classBytes);
+                if (freedLazily) {
+                    _lazyBlocks[classIndex].push_back(freeBlock._block);
+                    _lazyBytes += classBytes;
+                    _lazyFreeCount++;
+                } else {
+                    purgeBlock(freeBlock._block, classIndex);
+                }
+
                 _residentBytes -= classBytes;
             } else {
                 resident[kept] = freeBlock;
