@@ -10,3 +10,6 @@ add_journey_test(test_query_ir_journey_pareto JourneyParetoTest.cpp)
 add_journey_test(test_query_ir_journey_rounds JourneyRoundsTest.cpp)
 add_journey_test(test_query_ir_journey_leg_paths JourneyLegPathsTest.cpp)
 add_journey_test(test_query_ir_journey_pruned_legs JourneyPrunedLegsTest.cpp)
+
+add_journey_test(test_query_ir_journey_large_blocks JourneyLargeBlocksTest.cpp)
+target_sources(test_query_ir_journey_large_blocks PRIVATE ${CMAKE_SOURCE_DIR}/test/testutils/AllocationCounter.cpp)
