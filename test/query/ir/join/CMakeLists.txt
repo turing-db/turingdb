@@ -92,3 +92,6 @@ add_ir_tests(test_query_ir_dependent_join_op DependentJoinOpTest.cpp)
 
 # The nl ops of a dependent join parse hand-written nl IR, with no graph.
 add_ir_tests(test_query_ir_dependent_join_nl_ops DependentJoinNLOpsTest.cpp)
+
+# The dependent join's table numbers keys and lays out their runs, with no graph or IR.
+add_ir_tests(test_query_ir_dependent_buffer NLDependentBufferTest.cpp)
