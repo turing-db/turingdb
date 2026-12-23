@@ -24,6 +24,16 @@ size_t eventRank(const WalkEvent& event) {
     return 2;
 }
 
+// Whether a row computation of the pattern made @param node: an element of a list, a value of
+// a map. A step leaving from it walks no edge of the pattern from one node it binds to another,
+// so a walk from the far end would bind the computed node anew and reach nothing it was
+// computed from.
+bool isComputedInThePattern(Value node, const SeedPattern& pattern) {
+    Operation* const def = node.getDefiningOp();
+
+    return def && def != pattern._root && pattern._ops.contains(def) && computesFromTheRow(def);
+}
+
 }
 
 bool mlir::db::raisesInThePattern(Value value, const SeedPattern& pattern) {
@@ -243,13 +253,17 @@ bool mlir::db::analyzePattern(SeedPattern& pattern, llvm::ArrayRef<Operation*> o
             pattern._filters.push_back(filter);
         } else if (isHop(op)) {
             const Value from = patternOrigin(op->getOperand(0), pattern);
-            pattern._steps.push_back(PatternStep {._op = op, ._from = from, ._to = op->getResult(hopReachedResult(op))});
-        } else if (ExplorePaths exploration = dyn_cast<ExplorePaths>(op)) {
-            if (!walksFreely(exploration)) {
+            if (isComputedInThePattern(from, pattern)) {
                 return false;
             }
 
+            pattern._steps.push_back(PatternStep {._op = op, ._from = from, ._to = op->getResult(hopReachedResult(op))});
+        } else if (ExplorePaths exploration = dyn_cast<ExplorePaths>(op)) {
             const Value from = patternOrigin(exploration.getInputNodes(), pattern);
+            if (!walksFreely(exploration) || isComputedInThePattern(from, pattern)) {
+                return false;
+            }
+
             pattern._steps.push_back(PatternStep {._op = op, ._from = from, ._to = exploration.getTgtids()});
         } else {
             return false;

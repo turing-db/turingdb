@@ -246,6 +246,9 @@ add_ir_tests(test_query_ir_region_ops_in_row_cones RegionOpsInRowConesTest.cpp)
 
 add_call_v3_test(test_query_ir_reroot_past_a_case RerootPastACaseTest.cpp)
 
+# A pattern leaving from a node a row computation made is left where it is written.
+add_call_v3_test(test_query_ir_reroot_computed_node RerootComputedNodeTest.cpp)
+
 add_call_v3_test(test_query_ir_rows_reaching_the_filter_past_a_case RowsReachingTheFilterPastACaseTest.cpp)
 
 add_ir_tests(test_query_ir_cost_model_settings CostModelSettingsTest.cpp)
