@@ -2,7 +2,7 @@
 
 #include <stddef.h>
 
-#include <optional>
+#include <array>
 
 #include <mlir/IR/Location.h>
 
@@ -23,36 +23,6 @@ using namespace db;
 
 namespace nl = mlir::nl;
 namespace storage = mlir::storage;
-
-namespace {
-
-// The db ops the paths of one stream lower in all, past which they end in a row buffer. A leg
-// of the journey query lowers 132: 12 ops after its first join on 2 paths, 27 after its second
-// on 4.
-constexpr size_t DEPENDENT_PATHS_BUDGET = 256;
-
-size_t countOperations(mlir::Operation* operation) {
-    size_t count = 0;
-    operation->walk([&count](mlir::Operation*) { count++; });
-
-    return count;
-}
-
-// The columns an update a path ends in hands its accumulator. The paths of a stream feed one
-// accumulator, whose buffers take the types of the first.
-mlir::MutableOperandRange updatedColumns(mlir::Operation* update) {
-    if (nl::SortCollect sort = mlir::dyn_cast<nl::SortCollect>(update)) {
-        return sort.getColumnsMutable();
-    } else if (nl::GroupAggregateUpdate group = mlir::dyn_cast<nl::GroupAggregateUpdate>(update)) {
-        return group.getColumnsMutable();
-    } else if (nl::CollectUpdate collect = mlir::dyn_cast<nl::CollectUpdate>(update)) {
-        return collect.getColumnsMutable();
-    }
-
-    return mlir::cast<nl::RowCollect>(update).getColumnsMutable();
-}
-
-}
 
 void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
     const mlir::Location loc = _builder.getUnknownLoc();
@@ -102,14 +72,12 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
 
     _builder.setInsertionPointAfter(body);
     nl::DependentKept kept = _builder.create<nl::DependentKept>(loc, state);
+    nl::Subroutine tail = _builder.create<nl::Subroutine>(loc, llvm::ArrayRef<mlir::Type>());
     nl::If paths = _builder.create<nl::If>(loc, kept.getKept(), true);
 
-    if (startsAStream) {
-        stream._paths = paths.getOperation();
-    }
-
-    lowerKeptPath(join, paths.getThenBlock(), state, enter.getSlots(), probeChunks, resultTypes);
-    lowerChainPath(join, paths.getElseBlock(), probeChunks);
+    nl::Call keptCall = lowerKeptPath(join, paths.getThenBlock(), state, enter.getSlots(), probeChunks, resultTypes, tail);
+    nl::Call chainCall = lowerChainPath(join, paths.getElseBlock(), probeChunks, tail);
+    lowerTail(join, tail, keptCall, chainCall);
 
     if (startsAStream) {
         _dependentStream = outerStream;
@@ -117,12 +85,13 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
     }
 }
 
-void DBLowering::lowerKeptPath(mlir::db::DependentJoin join,
-                               mlir::Block* path,
-                               mlir::Value state,
-                               mlir::Value slots,
-                               llvm::ArrayRef<mlir::Value> probeChunks,
-                               llvm::ArrayRef<mlir::Type> resultTypes) {
+nl::Call DBLowering::lowerKeptPath(mlir::db::DependentJoin join,
+                                   mlir::Block* path,
+                                   mlir::Value state,
+                                   mlir::Value slots,
+                                   llvm::ArrayRef<mlir::Value> probeChunks,
+                                   llvm::ArrayRef<mlir::Type> resultTypes,
+                                   nl::Subroutine tail) {
     mlir::Block* const previousRoot = _rootBlock;
     mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
     const mlir::Value previousInnermostCardinality = _innermostCardinality;
@@ -150,14 +119,19 @@ void DBLowering::lowerKeptPath(mlir::db::DependentJoin join,
         _valueMap[result] = pairs->getArgument(static_cast<unsigned>(keyCount + carriedCount + index));
     }
 
-    lowerStreamFrom(join->getNextNode());
+    nl::Call call = callTail(join, tail);
 
     _rootBlock = previousRoot;
     _innermostLoopBody = previousInnermostLoopBody;
     _innermostCardinality = previousInnermostCardinality;
+
+    return call;
 }
 
-void DBLowering::lowerChainPath(mlir::db::DependentJoin join, mlir::Block* path, llvm::ArrayRef<mlir::Value> probeChunks) {
+nl::Call DBLowering::lowerChainPath(mlir::db::DependentJoin join,
+                                    mlir::Block* path,
+                                    llvm::ArrayRef<mlir::Value> probeChunks,
+                                    nl::Subroutine tail) {
     mlir::Block* const previousRoot = _rootBlock;
     mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
     const mlir::Value previousInnermostCardinality = _innermostCardinality;
@@ -166,6 +140,65 @@ void DBLowering::lowerChainPath(mlir::db::DependentJoin join, mlir::Block* path,
     _innermostCardinality = probeChunks.front();
 
     lowerChain(join, probeChunks);
+    nl::Call call = callTail(join, tail);
+
+    _rootBlock = previousRoot;
+    _innermostLoopBody = previousInnermostLoopBody;
+    _innermostCardinality = previousInnermostCardinality;
+
+    return call;
+}
+
+void DBLowering::collectTailColumns(mlir::db::DependentJoin join, llvm::SmallVectorImpl<mlir::Value>& columns) {
+    for (const mlir::Value result : join->getResults()) {
+        if (!result.use_empty()) {
+            columns.push_back(result);
+        }
+    }
+
+    // A row the tail reads no column of still counts, once per row
+    if (columns.empty()) {
+        columns.push_back(join->getResult(0));
+    }
+}
+
+nl::Call DBLowering::callTail(mlir::db::DependentJoin join, nl::Subroutine tail) {
+    llvm::SmallVector<mlir::Value, 16> columns;
+    collectTailColumns(join, columns);
+
+    llvm::SmallVector<mlir::Value, 16> chunks;
+    for (const mlir::Value column : columns) {
+        chunks.push_back(mapValue(column));
+    }
+
+    rowAlignBufferedChunks(chunks);
+
+    setInsertionInto(deepestOwnerBlock(chunks, _rootBlock));
+
+    return _builder.create<nl::Call>(_builder.getUnknownLoc(), tail.getHandle(), chunks);
+}
+
+void DBLowering::lowerTail(mlir::db::DependentJoin join, nl::Subroutine tail, nl::Call keptCall, nl::Call chainCall) {
+    const std::array<mlir::MutableOperandRange, 2> calledChunks {keptCall.getArgumentsMutable(), chainCall.getArgumentsMutable()};
+    reconcileBranchResultTypes(calledChunks, mlir::ArrayAttr());
+
+    llvm::SmallVector<mlir::Value, 16> columns;
+    collectTailColumns(join, columns);
+
+    mlir::Block* const body = tail.getBody();
+    const mlir::Location loc = _builder.getUnknownLoc();
+    for (const auto [column, chunk] : llvm::zip_equal(columns, keptCall.getArguments())) {
+        _valueMap[column] = body->addArgument(chunk.getType(), loc);
+    }
+
+    mlir::Block* const previousRoot = _rootBlock;
+    mlir::Block* const previousInnermostLoopBody = _innermostLoopBody;
+    const mlir::Value previousInnermostCardinality = _innermostCardinality;
+    _rootBlock = body;
+    _innermostLoopBody = body;
+    _innermostCardinality = body->getArgument(0);
+
+    setInsertionInto(body);
     lowerStreamFrom(join->getNextNode());
 
     _rootBlock = previousRoot;
@@ -289,8 +322,6 @@ void DBLowering::matchDependentStream(mlir::db::DependentJoin join, DependentStr
         streamedValues.insert(result);
     }
 
-    size_t multiplicity = 2;
-    size_t size = 0;
     mlir::Operation* operation = join->getNextNode();
 
     for (; lowersTheBlock && operation; operation = operation->getNextNode()) {
@@ -321,7 +352,6 @@ void DBLowering::matchDependentStream(mlir::db::DependentJoin join, DependentStr
         } else if (readsRows && isSink) {
             stream._sinks.push_back(StreamSink {operation});
             stream._streamed.insert(operation);
-            size += multiplicity;
 
             for (const mlir::Value result : operation->getResults()) {
                 drainedValues.insert(result);
@@ -337,21 +367,15 @@ void DBLowering::matchDependentStream(mlir::db::DependentJoin join, DependentStr
             continue;
         }
 
-        const bool lowersOnEachPath = lowersInsideItsRows(operation) || mlir::isa<mlir::db::Output>(operation);
-        const size_t weight = multiplicity * countOperations(operation);
-        if (!lowersOnEachPath || size + weight > DEPENDENT_PATHS_BUDGET) {
+        const bool lowersInTheTail = lowersInsideItsRows(operation) || mlir::isa<mlir::db::Output>(operation);
+        if (!lowersInTheTail) {
             break;
         }
 
-        size += weight;
         stream._streamed.insert(operation);
 
         for (const mlir::Value result : operation->getResults()) {
             streamedValues.insert(result);
-        }
-
-        if (mlir::isa<mlir::db::DependentJoin>(operation)) {
-            multiplicity *= 2;
         }
     }
 
@@ -444,115 +468,70 @@ void DBLowering::lowerStreamFrom(mlir::Operation* operation) {
     rowAlignBufferedChunks(chunks);
 
     setInsertionInto(deepestOwnerBlock(chunks, _rootBlock));
-    nl::RowCollect collect = _builder.create<nl::RowCollect>(_builder.getUnknownLoc(), stream._rowBuffer, mlir::Value(), chunks);
-    stream._rowCollects.push_back(collect.getOperation());
+    stream._rowCollect = _builder.create<nl::RowCollect>(_builder.getUnknownLoc(), stream._rowBuffer, mlir::Value(), chunks);
 }
 
 void DBLowering::lowerStreamOperation(mlir::Operation& operation) {
     _blockLowering->_lowerOperation(operation);
 }
 
-// The first path to reach a sink makes its buffer in the root the stream started in, so that
-// it is reset there and not once per path
+// A sink's buffer goes in the root the stream started in, so that it is reset there and not
+// at each run of the tail
 void DBLowering::lowerStreamSink(StreamSink& sink) {
-    mlir::Block* const pathRoot = _rootBlock;
-    const bool makesTheBuffer = !sink._state;
+    mlir::Block* const tailRoot = _rootBlock;
     mlir::Operation* const operation = sink._sink;
 
-    const auto withStreamRoot = [this, pathRoot](auto makeBuffer) {
+    const auto withStreamRoot = [this, tailRoot](auto makeBuffer) {
         _rootBlock = _dependentStream->_root;
         makeBuffer();
-        _rootBlock = pathRoot;
+        _rootBlock = tailRoot;
     };
 
     if (mlir::db::Sort sort = mlir::dyn_cast<mlir::db::Sort>(operation)) {
-        if (makesTheBuffer) {
-            withStreamRoot([this, &sink, sort] { sink._state = lowerSortBuffer(sort); });
-        }
-        sink._updates.push_back(lowerSortUpdate(sort, sink._state));
+        withStreamRoot([this, &sink, sort] { sink._state = lowerSortBuffer(sort); });
+        sink._update = lowerSortUpdate(sort, sink._state);
     } else if (mlir::db::GroupAggregate group = mlir::dyn_cast<mlir::db::GroupAggregate>(operation)) {
-        if (makesTheBuffer) {
-            withStreamRoot([this, &sink, group] { sink._state = lowerGroupAggregateBuffer(group); });
-        }
-        sink._updates.push_back(lowerGroupAggregateUpdate(group, sink._state));
+        withStreamRoot([this, &sink, group] { sink._state = lowerGroupAggregateBuffer(group); });
+        sink._update = lowerGroupAggregateUpdate(group, sink._state);
     } else if (mlir::db::Collect collect = mlir::dyn_cast<mlir::db::Collect>(operation)) {
-        if (makesTheBuffer) {
-            withStreamRoot([this, &sink, collect] { sink._state = lowerCollectBuffer(collect); });
-        }
-        sink._updates.push_back(lowerCollectUpdate(collect, sink._state));
+        withStreamRoot([this, &sink, collect] { sink._state = lowerCollectBuffer(collect); });
+        sink._update = lowerCollectUpdate(collect, sink._state);
     } else if (mlir::db::Count count = mlir::dyn_cast<mlir::db::Count>(operation)) {
-        if (makesTheBuffer) {
-            withStreamRoot([this, &sink, count] { lowerCountBuffer(count, sink._state, sink._distinctState); });
-        }
-        sink._updates.push_back(lowerCountUpdate(count, sink._state, sink._distinctState));
+        withStreamRoot([this, &sink, count] { lowerCountBuffer(count, sink._state, sink._distinctState); });
+        sink._update = lowerCountUpdate(count, sink._state, sink._distinctState);
     } else {
         storage::AggregateKind kind {};
         bool distinct = false;
         matchOneRowAggregate(operation, kind, distinct);
 
         const mlir::Value inputChunk = aggregatedChunk(operation->getOperand(0));
-        if (makesTheBuffer) {
-            withStreamRoot([this, &sink, inputChunk, kind, distinct] {
-                lowerAggregateBuffer(inputChunk, kind, distinct, sink._state, sink._distinctState);
-            });
-        }
-        sink._updates.push_back(lowerAggregateUpdate(inputChunk, kind, sink._state, sink._distinctState));
+        withStreamRoot([this, &sink, inputChunk, kind, distinct] {
+            lowerAggregateBuffer(inputChunk, kind, distinct, sink._state, sink._distinctState);
+        });
+        sink._update = lowerAggregateUpdate(inputChunk, kind, sink._state, sink._distinctState);
     }
 }
 
 void DBLowering::closeDependentStream(DependentStream& stream) {
     for (StreamSink& sink : stream._sinks) {
         mlir::Operation* const operation = sink._sink;
-        mlir::Operation* const firstUpdate = sink._updates.front();
-
-        const bool feedsOneBuffer = mlir::isa<nl::SortCollect, nl::GroupAggregateUpdate, nl::CollectUpdate>(firstUpdate);
-        if (feedsOneBuffer) {
-            llvm::SmallVector<mlir::MutableOperandRange, 8> updatedRanges;
-            for (mlir::Operation* const update : sink._updates) {
-                updatedRanges.push_back(updatedColumns(update));
-            }
-
-            reconcileBranchResultTypes(updatedRanges, mlir::ArrayAttr());
-        }
+        mlir::Operation* const update = sink._update;
 
         if (mlir::db::Sort sort = mlir::dyn_cast<mlir::db::Sort>(operation)) {
-            lowerSortDrain(sort, sink._state, mlir::cast<nl::SortCollect>(firstUpdate));
+            lowerSortDrain(sort, sink._state, mlir::cast<nl::SortCollect>(update));
         } else if (mlir::db::GroupAggregate group = mlir::dyn_cast<mlir::db::GroupAggregate>(operation)) {
-            lowerGroupAggregateDrain(group, sink._state, mlir::cast<nl::GroupAggregateUpdate>(firstUpdate));
+            lowerGroupAggregateDrain(group, sink._state, mlir::cast<nl::GroupAggregateUpdate>(update));
         } else if (mlir::db::Collect collect = mlir::dyn_cast<mlir::db::Collect>(operation)) {
-            lowerCollectDrain(collect, sink._state, mlir::cast<nl::CollectUpdate>(firstUpdate));
+            lowerCollectDrain(collect, sink._state, mlir::cast<nl::CollectUpdate>(update));
         } else if (mlir::db::Count count = mlir::dyn_cast<mlir::db::Count>(operation)) {
-            lowerCountDrain(count, mlir::cast<nl::CountUpdate>(firstUpdate));
+            lowerCountDrain(count, mlir::cast<nl::CountUpdate>(update));
         } else {
-            lowerAggregateDrain(operation->getResult(0), mlir::cast<nl::AggregateUpdate>(firstUpdate));
+            lowerAggregateDrain(operation->getResult(0), mlir::cast<nl::AggregateUpdate>(update));
         }
-    }
-
-    llvm::SmallVector<nl::Output, 4> outputs;
-    stream._paths->walk([&outputs](nl::Output output) {
-        outputs.push_back(output);
-    });
-
-    if (outputs.size() > 1) {
-        llvm::SmallVector<mlir::MutableOperandRange, 4> outputColumns;
-        for (nl::Output output : outputs) {
-            outputColumns.push_back(output.getColumnsMutable());
-        }
-
-        const std::optional<mlir::ArrayAttr> columnNames = outputs.front().getColumnNames();
-        reconcileBranchResultTypes(outputColumns, columnNames.value_or(mlir::ArrayAttr()));
     }
 
     if (stream._cut) {
-        llvm::SmallVector<mlir::MutableOperandRange, 4> collectedColumns;
-        for (mlir::Operation* const collect : stream._rowCollects) {
-            collectedColumns.push_back(updatedColumns(collect));
-        }
-
-        reconcileBranchResultTypes(collectedColumns, mlir::ArrayAttr());
-
-        nl::RowCollect firstCollect = mlir::cast<nl::RowCollect>(stream._rowCollects.front());
-        const llvm::SmallVector<mlir::Type, 8> chunkTypes(firstCollect.getColumns().getTypes());
+        const llvm::SmallVector<mlir::Type, 8> chunkTypes(stream._rowCollect.getColumns().getTypes());
         const nl::IteratorType iteratorType = nl::IteratorType::get(_builder.getContext(), chunkTypes);
 
         setInsertionInto(_rootBlock);
