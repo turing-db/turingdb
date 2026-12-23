@@ -263,6 +263,28 @@ def RecordRef : StorageType<"RecordRef", "record_ref"> {
     }];
 }
 
+def ListRef : StorageType<"ListRef", "list_ref"> {
+    let summary = "A list named by handle";
+    let description = [{
+        The element type of a chunk holding one handle per row, each naming a list:
+
+          !storage.list_ref<!storage.list<!storage.node_id>>
+
+        A handle names a flat list where it is, or the join of the lists two handles name,
+        so joining two lists copies no element. A handle an op writes lives for the step, as
+        a list an op builds does. A buffer that keeps one past its step owns it in the
+        program's list table. An op reading the elements reads the list laid out.
+    }];
+
+    let parameters = (ins "::mlir::Type":$list);
+    let assemblyFormat = "`<` $list `>`";
+    let genVerifyDecl = 1;
+
+    let extraClassDeclaration = [{
+        ListType getListType() const { return ::llvm::cast<ListType>(getList()); }
+    }];
+}
+
 // One string array per entity of a MERGE pattern: the label set of each chain node,
 // or the property names of each node and each hop. Both db.merge and nl.merge carry
 // these lists, so the constraint lives beside the types the two dialects share.

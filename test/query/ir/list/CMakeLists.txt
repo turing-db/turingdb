@@ -203,3 +203,5 @@ add_allocation_counting_test(test_query_ir_in_list_table InListTableTest.cpp)
 
 # Every reader of a list, over a list of records kept by handle and over the list of their maps.
 add_call_v3_test(test_query_ir_record_list RecordListTest.cpp)
+
+add_ir_tests(test_query_ir_list_ref_type ListRefTypeTest.cpp)
