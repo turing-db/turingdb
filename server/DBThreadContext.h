@@ -17,6 +17,8 @@ public:
     DBThreadContext& operator=(const DBThreadContext&) = delete;
     DBThreadContext& operator=(DBThreadContext&&) = delete;
 
+    void onWake() override;
+
     LocalMemory& getLocalMemory() { return _localMem; }
     CompilerContext& getCompilerContext() { return _compilerContext; }
 
