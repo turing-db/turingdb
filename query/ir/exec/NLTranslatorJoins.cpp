@@ -266,6 +266,8 @@ void NLTranslator::translateDependentCollect(nl::DependentCollect collect, NLStm
         data->addKeyColumn(getColumn(key));
     }
 
+    mlir::Block* const bufferBlock = state.getDefiningOp()->getBlock();
+
     for (size_t columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
         const mlir::Value column = columns[columnIndex];
         const mlir::Type chunkType = column.getType();
@@ -274,7 +276,8 @@ void NLTranslator::translateDependentCollect(nl::DependentCollect collect, NLStm
         }
 
         Column* bufferColumn = table->getColumnBuffers()[columnIndex];
-        const NLOwnedAppendFunction appendOwned = NLExecutor::selectOwnedAppendFunction(bufferColumn);
+        const bool keepsViews = _viewOwners->outlives(column, bufferBlock);
+        const NLOwnedAppendFunction appendOwned = keepsViews ? nullptr : NLExecutor::selectOwnedAppendFunction(bufferColumn);
         const NLAppendFunction append = appendOwned ? nullptr : selectAppendForChunkType(chunkType);
         data->addAppend(NLSortCollectData::Append {getColumn(column), bufferColumn, append, appendOwned});
     }

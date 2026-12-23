@@ -133,3 +133,7 @@ target_include_directories(test_query_ir_dependent_join_paths PRIVATE ${CMAKE_CU
 # A hash join's build side keeps a stored value as it is and copies a built one.
 add_turing_test(test_query_ir_hash_join_kept_views HashJoinKeptViewsTest.cpp)
 target_sources(test_query_ir_hash_join_kept_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
+
+# A dependent factor's table keeps a stored value as it is and copies a built one.
+add_turing_test(test_query_ir_dependent_kept_views DependentKeptViewsTest.cpp)
+target_sources(test_query_ir_dependent_kept_views PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)

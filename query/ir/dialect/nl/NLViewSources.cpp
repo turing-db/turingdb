@@ -438,7 +438,7 @@ void DependentProbe::getChunkViewSource(size_t chunk, db::ViewSource& source) {
         return;
     }
 
-    source.setBuffer(getState().getDefiningOp(), false);
+    setAppendedSource<DependentCollect>(getState(), chunk - columns.size(), source);
 }
 
 void GetOutEdges::getChunkViewSource(size_t chunk, db::ViewSource& source) {
