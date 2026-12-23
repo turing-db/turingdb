@@ -818,11 +818,20 @@ struct ReachingRows {
     bool _areCounted {false};
 };
 
+// What a factor's body does for each row reaching its join: the work it does, and the rows it
+// yields with the columns of each
+struct FactorBody {
+    double _work {0};
+    double _rows {0};
+    double _yieldedColumns {0};
+};
+
 // What a factor gains per row reaching its join, on RowCostOpInterface's scale. A row whose key
-// an earlier row held saves the work of the body, less the gathers that hand its rows back,
-// and every row pays a lookup. An expansion's work is making rows, which a gather of them does
-// as well, so an expansion counts for the rows it makes and for the edges it reads and makes no
-// row of.
+// an earlier row held saves the work of the body. Every row pays a lookup and the gathers that
+// hand the body's rows back. A key new to the table stores the body's rows: each is looked up
+// under its key and has its columns copied. An expansion's work is making rows, which a gather of
+// them does as well, so an expansion counts for the rows it makes and for the edges it reads and
+// makes no row of.
 class FactorCosts {
 public:
     explicit FactorCosts(const DBPassContext* context)
@@ -864,12 +873,15 @@ public:
     }
 
     double getGain(const FactorMatch& match, const ReachingRows& reaching) {
-        const double savings = getSavings(match, reaching);
-        if (savings <= 0) {
-            return savings;
-        }
+        FactorBody body;
+        measureBody(match, reaching, body);
 
-        return getRepeatedShare(match._keys, reaching) * savings - _costModel._keyLookupRowCost;
+        const double share = getRepeatedShare(match._keys, reaching);
+        const double copies = body._rows * body._yieldedColumns * _costModel._filterCopyCost;
+        const double stores = body._rows * _costModel._keyLookupRowCost + copies;
+        const double gathers = copies;
+
+        return share * body._work - (1 - share) * stores - gathers - _costModel._keyLookupRowCost;
     }
 
 private:
@@ -877,9 +889,7 @@ private:
     const CostModelSettings _costModel;
     std::unique_ptr<RowEstimator> _estimator;
 
-    // What the body saves for each row reaching the join: its work, less the gathers of the
-    // rows it yields
-    double getSavings(const FactorMatch& match, const ReachingRows& reaching) {
+    void measureBody(const FactorMatch& match, const ReachingRows& reaching, FactorBody& body) {
         WalkKnowledge knowledge = reaching._knowledge;
         llvm::DenseMap<Value, bool> constantColumns;
 
@@ -918,8 +928,9 @@ private:
             }
         }
 
-        const double gathers = rows * static_cast<double>(yieldedColumns) * _costModel._filterCopyCost;
-        return work - gathers;
+        body._work = work;
+        body._rows = rows;
+        body._yieldedColumns = static_cast<double>(yieldedColumns);
     }
 
     // The most distinct values @param key holds over the rows: one per node carrying the labels

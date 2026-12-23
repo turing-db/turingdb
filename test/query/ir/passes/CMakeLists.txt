@@ -293,6 +293,7 @@ add_ir_tests(test_query_ir_row_cost_estimate RowCostEstimateTest.cpp)
 add_ir_tests(test_query_ir_factor_row_cost FactorRowCostTest.cpp)
 add_ir_tests(test_query_ir_factor_walk_knowledge FactorWalkKnowledgeTest.cpp)
 add_ir_tests(test_query_ir_factor_edges_read FactorEdgesReadTest.cpp)
+add_ir_tests(test_query_ir_factor_store_cost FactorStoreCostTest.cpp)
 
 # Which block owns the bytes a column of views points at, on nl text.
 add_ir_tests(test_query_ir_view_owner ViewOwnerTest.cpp)
