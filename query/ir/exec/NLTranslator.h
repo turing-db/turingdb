@@ -303,11 +303,6 @@ private:
     llvm::DenseMap<mlir::Value, llvm::SmallVector<mlir::Type, 4>> _dependentKeyTypes;
     llvm::DenseMap<mlir::Value, llvm::SmallVector<mlir::Type, 4>> _dependentColumnTypes;
 
-    // The join an nl.dependent_enter opens: by its table's handle until the next enter of that
-    // table, for the collect of its body, and by its slots, for its probe
-    llvm::DenseMap<mlir::Value, NLDependentSite*> _openDependentSites;
-    llvm::DenseMap<mlir::Value, NLDependentSite*> _dependentSitesBySlots;
-
     // i1 SSA value -> the flag the op defining it writes once per step, which an nl.if reads
     llvm::DenseMap<mlir::Value, const bool*> _conditions;
 
@@ -702,6 +697,7 @@ private:
     // Translate an nl.dependent_collect: the table's column buffers, allocated by the first
     // collect of the table, and the appends into them
     void translateDependentCollect(mlir::nl::DependentCollect collect, NLStmtContainer* body);
+    void translateDependentKept(mlir::nl::DependentKept kept, NLStmtContainer* body);
 
     // Translate an nl.dependent_probe: one output column per paired column and per column of
     // the table, and the per-step pairing statement

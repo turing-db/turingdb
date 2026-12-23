@@ -322,14 +322,57 @@ void DBLowering::lowerCountScanRows(mlir::db::CountScanRows countScanRows) {
     _innermostCardinality = rows.getResult();
 }
 
+bool DBLowering::matchOneRowAggregate(mlir::Operation* operation, storage::AggregateKind& kind, bool& distinct) {
+    if (mlir::db::Sum sum = mlir::dyn_cast<mlir::db::Sum>(operation)) {
+        kind = storage::AggregateKind::Sum;
+        distinct = sum.getDistinct();
+    } else if (mlir::db::Min min = mlir::dyn_cast<mlir::db::Min>(operation)) {
+        kind = storage::AggregateKind::Min;
+        distinct = min.getDistinct();
+    } else if (mlir::db::Max max = mlir::dyn_cast<mlir::db::Max>(operation)) {
+        kind = storage::AggregateKind::Max;
+        distinct = max.getDistinct();
+    } else if (mlir::db::Avg avg = mlir::dyn_cast<mlir::db::Avg>(operation)) {
+        kind = storage::AggregateKind::Avg;
+        distinct = avg.getDistinct();
+    } else if (mlir::db::StDev stDev = mlir::dyn_cast<mlir::db::StDev>(operation)) {
+        kind = storage::AggregateKind::StDev;
+        distinct = stDev.getDistinct();
+    } else if (mlir::db::StDevP stDevP = mlir::dyn_cast<mlir::db::StDevP>(operation)) {
+        kind = storage::AggregateKind::StDevP;
+        distinct = stDevP.getDistinct();
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 void DBLowering::lowerAggregate(mlir::Value input, mlir::Value result, storage::AggregateKind kind, bool distinct) {
-    // The nl chunk the aggregated column lowered to; the update folds its per-step
-    // non-null values into the accumulator. A constant column is reduced over the
-    // rows it stands for, so it is laid out over the driving relation first.
+    const mlir::Value inputChunk = aggregatedChunk(input);
+
+    mlir::Value state;
+    mlir::Value distinctState;
+    lowerAggregateBuffer(inputChunk, kind, distinct, state, distinctState);
+
+    nl::AggregateUpdate update = lowerAggregateUpdate(inputChunk, kind, state, distinctState);
+    lowerAggregateDrain(result, update);
+}
+
+// The nl chunk the aggregated column lowered to; the update folds its per-step
+// non-null values into the accumulator. A constant column is reduced over the
+// rows it stands for, so it is laid out over the driving relation first.
+mlir::Value DBLowering::aggregatedChunk(mlir::Value input) {
     const mlir::Value alignedChunk = rowAlignedChunk(mapValue(input), rowsInFlight());
 
-    const mlir::Value inputChunk = reducedValueChunk(alignedChunk);
+    return reducedValueChunk(alignedChunk);
+}
 
+void DBLowering::lowerAggregateBuffer(mlir::Value inputChunk,
+                                      storage::AggregateKind kind,
+                                      bool distinct,
+                                      mlir::Value& state,
+                                      mlir::Value& distinctState) {
     mlir::MLIRContext* const context = _builder.getContext();
     const mlir::Location loc = _builder.getUnknownLoc();
 
@@ -350,15 +393,21 @@ void DBLowering::lowerAggregate(mlir::Value input, mlir::Value result, storage::
     // update in the producing loop body and the emit that reads it after the loop.
     _builder.setInsertionPointToStart(_rootBlock);
     const nl::AggregateStateType stateType = nl::AggregateStateType::get(context, resultElement);
-    const mlir::Value state = _builder.create<nl::Aggregate>(loc, stateType, kind).getState();
+    state = _builder.create<nl::Aggregate>(loc, stateType, kind).getState();
 
     // sum(DISTINCT x) folds the survivors of a DISTINCT instead of the raw column, so a
     // value repeated across rows is charged once. A null does survive the filter - all
     // nulls share one key - but the update skips nulls as it always does.
-    mlir::Value distinctState;
     if (distinct) {
         distinctState = _builder.create<nl::Distinct>(loc).getState();
     }
+}
+
+nl::AggregateUpdate DBLowering::lowerAggregateUpdate(mlir::Value inputChunk,
+                                                     storage::AggregateKind kind,
+                                                     mlir::Value state,
+                                                     mlir::Value distinctState) {
+    const mlir::Location loc = _builder.getUnknownLoc();
 
     // The update sits in the innermost producing loop body, where the aggregated
     // column is bound (the same block db.output would emit from), and folds each
@@ -372,17 +421,22 @@ void DBLowering::lowerAggregate(mlir::Value input, mlir::Value result, storage::
         reducedChunk = filter.getResults().front();
     }
 
-    _builder.create<nl::AggregateUpdate>(loc, state, reducedChunk, kind);
+    return _builder.create<nl::AggregateUpdate>(loc, state, reducedChunk, kind);
+}
+
+void DBLowering::lowerAggregateDrain(mlir::Value result, nl::AggregateUpdate update) {
+    const mlir::Value state = update.getState();
+    const mlir::Type resultElement = mlir::cast<nl::AggregateStateType>(state.getType()).getElementType();
 
     // Like db.count, an aggregate is a pipeline breaker that collapses to one row,
     // so it opens no emit loop: nl.aggregate_result materializes the reduced value
     // in place at function scope, right after the producing loop. The result is a
     // single-row nullable value chunk - an aggregate can be null (min/max/avg of no
     // non-null row), and sum rides the same representation.
-    const nl::ChunkType resultChunkType = nl::ChunkType::get(context, nullableElementType(resultElement));
+    const nl::ChunkType resultChunkType = nl::ChunkType::get(_builder.getContext(), nullableElementType(resultElement));
 
-    setInsertionAfterProducingLoop(producingBlock);
-    nl::AggregateResult aggregateResult = _builder.create<nl::AggregateResult>(loc, resultChunkType, state, kind);
+    setInsertionAfterProducingLoop(update->getBlock());
+    nl::AggregateResult aggregateResult = _builder.create<nl::AggregateResult>(_builder.getUnknownLoc(), resultChunkType, state, update.getKind());
 
     // The db aggregate's result maps to that chunk, so the db.output that follows
     // lowers into a function-scope nl.output reading it, exactly as db.count does.

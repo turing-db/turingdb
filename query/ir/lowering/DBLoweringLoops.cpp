@@ -171,14 +171,28 @@ void DBLowering::buildLoopForSource(mlir::Value iterator, mlir::Operation* dbOp)
 void DBLowering::setInsertionInto(mlir::Block* block) {
     // The next op goes before the block's terminator, after the siblings already lowered
     // here - or, in a block enclosing the region being lowered or the root, before the op
-    // holding it.
+    // holding it. An op lowered for one region of an nl.if runs on that region's path
+    // alone, so it goes into that region rather than ahead of the nl.if.
+    mlir::Block* const lowered = _innermostRegionBody ? _innermostRegionBody : _rootBlock;
     mlir::Operation* nest = nullptr;
-    if (_innermostRegionBody) {
-        nest = block->findAncestorOpInBlock(*_innermostRegionBody->getParentOp());
-    }
 
-    if (!nest) {
-        nest = block->findAncestorOpInBlock(*_rootBlock->getParentOp());
+    while (true) {
+        nest = nullptr;
+        if (_innermostRegionBody) {
+            nest = block->findAncestorOpInBlock(*_innermostRegionBody->getParentOp());
+        }
+
+        if (!nest) {
+            nest = block->findAncestorOpInBlock(*_rootBlock->getParentOp());
+        }
+
+        nl::If choice = mlir::dyn_cast_or_null<nl::If>(nest);
+        if (!choice) {
+            break;
+        }
+
+        const bool lowersTheThenRegion = choice.getThenRegion().isAncestor(lowered->getParent());
+        block = lowersTheThenRegion ? choice.getThenBlock() : choice.getElseBlock();
     }
 
     _builder.setInsertionPoint(nest ? nest : block->getTerminator());

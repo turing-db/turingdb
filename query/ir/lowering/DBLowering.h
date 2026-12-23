@@ -136,6 +136,43 @@ private:
         llvm::SetVector<mlir::Operation*> _discarded;
     };
 
+    // How a block's driver lowers each of its ops, so that a dependent join in the block
+    // lowers the ops after it the same way on each of its paths. A WHEN branch collects
+    // what its db.yield names once per path; another block's terminator ends the paths.
+    struct BlockLowering {
+        mlir::Block* _block {nullptr};
+        llvm::function_ref<void(mlir::Operation&)> _lowerOperation;
+        bool _lowersTerminatorOnEachPath {false};
+    };
+
+    // A sink the paths of a dependent join feed: its buffer, which the first path to reach
+    // it makes in the root the join is lowered in, and the update each path lowers
+    struct StreamSink {
+        mlir::Operation* _sink {nullptr};
+        mlir::Value _state;
+        mlir::Value _distinctState;
+        llvm::SmallVector<mlir::Operation*, 4> _updates;
+    };
+
+    // The ops after the first dependent join of a stream that each path of its joins lowers.
+    // Each path feeds the sinks among them, drained once after. A path ends in a row buffer
+    // before _cut where it cannot lower the rest, unless a column the rest reads holds for its
+    // step only: then the join runs its chain alone. Ops making no rows, such as constants
+    // and the factors of later joins, are lowered once, ahead.
+    struct DependentStream {
+        mlir::Operation* _start {nullptr};
+        mlir::Block* _root {nullptr};
+        mlir::Operation* _cut {nullptr};
+        bool _runsTheChainAlone {false};
+        llvm::SmallVector<mlir::Operation*, 8> _ahead;
+        llvm::DenseSet<mlir::Operation*> _streamed;
+        llvm::SmallVector<StreamSink, 4> _sinks;
+        mlir::Value _rowBuffer;
+        llvm::SmallVector<mlir::Value, 8> _crossing;
+        llvm::SmallVector<mlir::Operation*, 4> _rowCollects;
+        mlir::Operation* _paths {nullptr};
+    };
+
     class FoldInsertionRecorder : public mlir::OpBuilder::Listener {
     public:
         explicit FoldInsertionRecorder(llvm::SmallVectorImpl<FoldAttempt*>& foldAttempts);
@@ -256,7 +293,8 @@ private:
     llvm::SmallVector<FoldAttempt*, 2> _foldAttempts;
     FoldInsertionRecorder _foldInsertionRecorder {_foldAttempts};
 
-    // The db ops lowerBoundValuesAhead lowered before the walk over their block reached them
+    // The db ops lowered before the walk over their block reached them: by
+    // lowerBoundValuesAhead, and on the paths of a dependent join
     llvm::DenseSet<mlir::Operation*> _loweredAhead;
 
     // The db blocks a write lowered so far sits in, the blocks holding the op it is nested
@@ -266,6 +304,14 @@ private:
     // Each db.dependent_factor a join has been lowered for -> the nl.dependent_buffer every
     // join of the factor shares
     llvm::DenseMap<mlir::Operation*, mlir::Value> _dependentBuffers;
+
+    // How the driver of the block being walked lowers each of its ops
+    const BlockLowering* _blockLowering {nullptr};
+
+    // The stream whose paths are being lowered, and the seen-set of each dedup the paths
+    // share
+    DependentStream* _dependentStream {nullptr};
+    llvm::DenseMap<mlir::Operation*, mlir::Value> _streamBuffers;
 
     void lowerOperation(mlir::Operation& operation);
     void lowerOperationByKind(mlir::Operation& operation);
@@ -553,9 +599,30 @@ private:
     void lowerHashJoin(mlir::db::HashJoin join);
 
     // Lowers a db.dependent_join where its rows are bound: the keys of each step entered in
-    // the factor's table, the factor's body over the keys new to it, filing its rows, then
-    // the probe pairing each row with the rows of its key, driving a loop of its own
+    // the factor's table and, where the table keeps the step's rows, the factor's body over
+    // the keys new to it, filing its rows. Then one of two paths: the probe pairing each row
+    // with the rows of its key, or the factor's body over the step's own rows. The ops after
+    // the join, up to the next pipeline breaker, are lowered on each path.
     void lowerDependentJoin(mlir::db::DependentJoin join);
+
+    void lowerKeptPath(mlir::db::DependentJoin join,
+                       mlir::Block* path,
+                       mlir::Value state,
+                       mlir::Value slots,
+                       llvm::ArrayRef<mlir::Value> probeChunks,
+                       llvm::ArrayRef<mlir::Type> resultTypes);
+    void lowerChainPath(mlir::db::DependentJoin join, mlir::Block* path, llvm::ArrayRef<mlir::Value> probeChunks);
+    void lowerChain(mlir::db::DependentJoin join, llvm::ArrayRef<mlir::Value> probeChunks);
+
+    // The ops after @param join its paths lower. Past the budget, at an op a path cannot
+    // lower, or at a terminator its block's driver lowers once only, the paths end in a row
+    // buffer.
+    void matchDependentStream(mlir::db::DependentJoin join, DependentStream& stream);
+    void openDependentStream(DependentStream& stream);
+    void lowerStreamFrom(mlir::Operation* operation);
+    void lowerStreamOperation(mlir::Operation& operation);
+    void lowerStreamSink(StreamSink& sink);
+    void closeDependentStream(DependentStream& stream);
 
     // Lowers the body of @param factor over @param newKeys, rooted in @param rootBlock, and
     // files the rows it yields in the table @param state. Fills @param factorTypes with the
@@ -819,6 +886,20 @@ private:
                         mlir::Value result,
                         mlir::storage::AggregateKind kind,
                         bool distinct);
+    static bool matchOneRowAggregate(mlir::Operation* operation,
+                                     mlir::storage::AggregateKind& kind,
+                                     bool& distinct);
+    mlir::Value aggregatedChunk(mlir::Value input);
+    void lowerAggregateBuffer(mlir::Value inputChunk,
+                              mlir::storage::AggregateKind kind,
+                              bool distinct,
+                              mlir::Value& state,
+                              mlir::Value& distinctState);
+    mlir::nl::AggregateUpdate lowerAggregateUpdate(mlir::Value inputChunk,
+                                                   mlir::storage::AggregateKind kind,
+                                                   mlir::Value state,
+                                                   mlir::Value distinctState);
+    void lowerAggregateDrain(mlir::Value result, mlir::nl::AggregateUpdate update);
 
     // Hoists an nl.constant to the top of the entry block
     void lowerConstant(mlir::db::ConstantOp constant);

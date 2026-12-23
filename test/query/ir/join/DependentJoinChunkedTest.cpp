@@ -24,6 +24,7 @@
 #include "DBLowering.h"
 #include "LocalMemory.h"
 #include "NLDialect.h"
+#include "NLExecutionContext.h"
 #include "NLInterpreter.h"
 #include "StorageDialect.h"
 
@@ -65,8 +66,8 @@ void writeJoin(std::string_view ids, std::string& program) {
 }
 
 // A dependent join whose input chunks bring keys all new, all seen before and mixed, and whose
-// keys have more rows than a chunk holds. Remy (0) has four out-edges, Adam (1) three, Luc (9)
-// two and Computers (2) none.
+// keys have more rows than a chunk holds, each chunk kept in the table. Remy (0) has four
+// out-edges, Adam (1) three, Luc (9) two and Computers (2) none.
 class DependentJoinChunkedTest : public TuringTest {
 protected:
     void initialize() override {
@@ -96,8 +97,12 @@ protected:
         DBLowering lowering(&context, &view);
         lowering.lower(dbFunction, *nlModule);
 
+        NLDependentJoinSettings keepingEveryRow;
+        keepingEveryRow._minHitRate = 0.0;
+
         LocalMemory memory;
         NLInterpreter interpreter(*nlModule, &view, &sink, &memory, chunkSize);
+        interpreter.setDependentJoinSettings(keepingEveryRow);
         interpreter.run();
     }
 

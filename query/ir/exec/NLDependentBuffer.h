@@ -44,7 +44,8 @@ public:
 
     // Number the @param rowCount rows of @param keyColumns, one chunk per key column. A key
     // not seen before takes the next slot. A key whose rows the table does not hold, new or
-    // not, joins the batch the body runs over next.
+    // not, joins the batch the body runs over next. The chunk is kept until the batch is
+    // abandoned.
     void enter(std::span<const Column* const> keyColumns, size_t rowCount);
 
     // The slot of each row the last enter numbered, and the first row of each key the body
@@ -56,8 +57,16 @@ public:
     // The rows of the last enter whose key an earlier enter had numbered
     size_t getKnownRowCount() const { return _knownRowCount; }
 
-    // Drop the open batch: its keys stay numbered, and the table holds no row of theirs
+    // Drop the open batch and the rows filed under it: its keys stay numbered, the table holds
+    // no row of theirs, and the chunk entered last is not kept
     void abandonBatch();
+
+    // Whether the table keeps the rows of the chunk entered last
+    bool keepsChunk() const { return _keepsChunk; }
+
+    // A full table takes no new key: it reached its cap partway through a batch
+    bool isFull() const { return _full; }
+    void markFull() { _full = true; }
 
     // File the @param rowCount rows the body made, each under the slot of its key in
     // @param keyColumns: a key of the open batch, as the body left it
@@ -73,8 +82,9 @@ public:
     // The rows of the column buffers, in run order
     const std::vector<size_t>& getRowOrder() const { return _rowOrder; }
 
-    // The rows filed, sealed or not
-    size_t getRowCount() const { return _rowOrder.size() + _pendingSlots.size(); }
+    // The rows the column buffers hold: sealed, filed under the open batch, or left by a batch
+    // abandoned partway
+    size_t getRowCount() const { return _bufferRowCount + _pendingSlots.size(); }
 
     // The values the table holds: one per row and column it keeps
     size_t getCellCount() const { return getRowCount() * _columnBuffers.size(); }
@@ -89,6 +99,9 @@ private:
     std::vector<bool> _held;
     std::vector<size_t> _keyRowsToCompute;
     size_t _knownRowCount {0};
+    size_t _bufferRowCount {0};
+    bool _keepsChunk {false};
+    bool _full {false};
 
     // The open batch: its slots, the position of each slot in it, and the slot of each row
     // filed since it opened
@@ -98,27 +111,6 @@ private:
 
     // The rows each slot of the batch holds, then where its run begins, while it is sealed
     std::vector<size_t> _slotPositions;
-};
-
-// The tables one join of a factor reads: the factor's, which every join naming it shares, and
-// one of its own, which holds the rows of one chunk when the join keeps none
-class NLDependentSite {
-public:
-    NLDependentSite(NLDependentBuffer* shared, NLDependentBuffer* scratch);
-    ~NLDependentSite();
-
-    NLDependentBuffer* getShared() const { return _shared; }
-    NLDependentBuffer* getScratch() const { return _scratch; }
-
-    // The table the chunk the join entered last reads
-    NLDependentBuffer* getTarget() const { return _target; }
-    bool readsScratch() const { return _target == _scratch; }
-    void setTarget(NLDependentBuffer* target) { _target = target; }
-
-private:
-    NLDependentBuffer* _shared {nullptr};
-    NLDependentBuffer* _scratch {nullptr};
-    NLDependentBuffer* _target {nullptr};
 };
 
 }

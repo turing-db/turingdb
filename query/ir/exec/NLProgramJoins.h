@@ -258,14 +258,15 @@ private:
     NLDependentBuffer* _buffer {nullptr};
 };
 
-// nl.dependent_enter data: the key chunks a step numbers, the slot each row gets, and per key
-// the gather writing the rows of the keys new to the table into the chunk the body runs over
+// nl.dependent_enter data: the key chunks a step numbers, the slot each row gets, per key the
+// gather writing the rows of the keys new to the table into the chunk the body runs over, and
+// whether the table keeps the step's rows
 class NLDependentEnterData : public NLFunctionData {
 public:
-    NLDependentEnterData(NLDependentSite* site, ColumnVector<uint64_t>* slots);
+    NLDependentEnterData(NLDependentBuffer* buffer, ColumnVector<uint64_t>* slots);
     ~NLDependentEnterData() override;
 
-    NLDependentSite* getSite() const { return _site; }
+    NLDependentBuffer* getBuffer() const { return _buffer; }
     ColumnVector<uint64_t>* getSlots() const { return _slots; }
 
     const std::vector<const Column*>& getKeyColumns() const { return _keyColumns; }
@@ -277,7 +278,7 @@ public:
     void setKeeps(bool keeps) { _keeps = keeps; }
 
 private:
-    NLDependentSite* _site {nullptr};
+    NLDependentBuffer* _buffer {nullptr};
     ColumnVector<uint64_t>* _slots {nullptr};
     std::vector<const Column*> _keyColumns;
     std::vector<NLCarriedColumn> _newKeys;
@@ -285,46 +286,57 @@ private:
 };
 
 // nl.dependent_collect data: the key chunks naming the slot of each row the body made, and the
-// appends of the columns each table of the join keeps
+// appends of the columns the table keeps
 class NLDependentCollectData : public NLFunctionData {
 public:
-    explicit NLDependentCollectData(NLDependentSite* site);
+    explicit NLDependentCollectData(NLDependentBuffer* buffer);
     ~NLDependentCollectData() override;
 
-    NLDependentSite* getSite() const { return _site; }
+    NLDependentBuffer* getBuffer() const { return _buffer; }
 
     const std::vector<const Column*>& getKeyColumns() const { return _keyColumns; }
     void addKeyColumn(const Column* key) { _keyColumns.push_back(key); }
 
-    const std::vector<NLSortCollectData::Append>& sharedAppends() const { return _sharedAppends; }
-    const std::vector<NLSortCollectData::Append>& scratchAppends() const { return _scratchAppends; }
-    void addSharedAppend(const NLSortCollectData::Append& append) { _sharedAppends.push_back(append); }
-    void addScratchAppend(const NLSortCollectData::Append& append) { _scratchAppends.push_back(append); }
+    const std::vector<NLSortCollectData::Append>& getAppends() const { return _appends; }
+    void addAppend(const NLSortCollectData::Append& append) { _appends.push_back(append); }
 
 private:
-    NLDependentSite* _site {nullptr};
+    NLDependentBuffer* _buffer {nullptr};
     std::vector<const Column*> _keyColumns;
-    std::vector<NLSortCollectData::Append> _sharedAppends;
-    std::vector<NLSortCollectData::Append> _scratchAppends;
+    std::vector<NLSortCollectData::Append> _appends;
+};
+
+// nl.dependent_kept data: the table, and whether it keeps the rows of the chunk entered last
+class NLDependentKeptData : public NLFunctionData {
+public:
+    explicit NLDependentKeptData(const NLDependentBuffer* buffer);
+    ~NLDependentKeptData() override;
+
+    const NLDependentBuffer* getBuffer() const { return _buffer; }
+
+    const bool* getKept() const { return &_kept; }
+    void setKept(bool kept) { _kept = kept; }
+
+private:
+    const NLDependentBuffer* _buffer {nullptr};
+    bool _kept {false};
 };
 
 // nl.dependent_probe data: the slot of each row, the columns paired with the rows of their
 // slot, each repeated once per pair, and the table's columns read at the paired rows
 class NLDependentProbeLoopData : public NLFunctionData {
 public:
-    NLDependentProbeLoopData(NLDependentSite* site, const ColumnVector<uint64_t>* slots);
+    NLDependentProbeLoopData(NLDependentBuffer* buffer, const ColumnVector<uint64_t>* slots);
     ~NLDependentProbeLoopData() override;
 
-    NLDependentSite* getSite() const { return _site; }
+    NLDependentBuffer* getBuffer() const { return _buffer; }
     const ColumnVector<uint64_t>* getSlots() const { return _slots; }
 
     const std::vector<NLCarriedColumn>& probeColumns() const { return _probeColumns; }
-    const std::vector<NLCarriedColumn>& sharedTableColumns() const { return _sharedTableColumns; }
-    const std::vector<NLCarriedColumn>& scratchTableColumns() const { return _scratchTableColumns; }
+    const std::vector<NLCarriedColumn>& tableColumns() const { return _tableColumns; }
 
     void addProbeColumn(const NLCarriedColumn& column) { _probeColumns.push_back(column); }
-    void addSharedTableColumn(const NLCarriedColumn& column) { _sharedTableColumns.push_back(column); }
-    void addScratchTableColumn(const NLCarriedColumn& column) { _scratchTableColumns.push_back(column); }
+    void addTableColumn(const NLCarriedColumn& column) { _tableColumns.push_back(column); }
 
     NLLimitState* getLimit() const { return _limit; }
     void setLimit(NLLimitState* limit) { _limit = limit; }
@@ -338,11 +350,10 @@ public:
     const NLStmtContainer* getStmts() const { return &_stmts; }
 
 private:
-    NLDependentSite* _site {nullptr};
+    NLDependentBuffer* _buffer {nullptr};
     const ColumnVector<uint64_t>* _slots {nullptr};
     std::vector<NLCarriedColumn> _probeColumns;
-    std::vector<NLCarriedColumn> _sharedTableColumns;
-    std::vector<NLCarriedColumn> _scratchTableColumns;
+    std::vector<NLCarriedColumn> _tableColumns;
     NLLimitState* _limit {nullptr};
     ColumnVector<size_t> _probeIndices;
     ColumnVector<size_t> _tableIndices;
