@@ -8,13 +8,13 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 
+#include "IRViewSource.h"
+
 namespace mlir {
 class Block;
 }
 
 namespace db {
-
-class ViewSource;
 
 // Which block's step the bytes a column of views points at outlive. The owner of a column is a
 // step block: the bytes stay where they are until that block runs again. A buffer emptied at each
@@ -60,11 +60,14 @@ public:
     // appends left it, every appended column outliving the buffer
     bool keepsAppendedViews(mlir::Operation* drain, size_t chunk);
 
+    const ViewSourceCallSites& getCallSites() const { return _callSites; }
+
 private:
     bool _translatedWithWriteBuffer {false};
     llvm::DenseMap<mlir::Value, mlir::Block*> _owners;
     llvm::DenseMap<mlir::Value, mlir::Block*> _elementsOwners;
     llvm::DenseMap<mlir::Block*, std::pair<size_t, size_t>> _intervals;
+    ViewSourceCallSites _callSites;
 
     mlir::Block* resolve(mlir::Value column, bool elements);
     llvm::DenseMap<mlir::Value, mlir::Block*>& ownersOf(bool elements);

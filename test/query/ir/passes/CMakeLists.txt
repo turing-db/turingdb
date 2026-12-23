@@ -295,3 +295,6 @@ add_ir_tests(test_query_ir_view_owner_registry ViewOwnerRegistryTest.cpp)
 
 # A sort keeps what each op that views its operand views of the loop around it.
 add_ir_tests(test_query_ir_view_owner_kept_rows ViewOwnerKeptRowsTest.cpp)
+
+# The calls of every subroutine come from one walk of the function, however many arguments the view owners ask about.
+add_ir_tests(test_query_ir_view_source_call_sites ViewSourceCallSitesTest.cpp)

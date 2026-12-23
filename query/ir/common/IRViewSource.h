@@ -5,6 +5,7 @@
 #include "mlir/IR/OpDefinition.h"
 #include "mlir/IR/Value.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
 
 namespace mlir::OpTrait {
@@ -17,6 +18,39 @@ class RunsInParentStep : public TraitBase<ConcreteType, RunsInParentStep> {};
 }
 
 namespace db {
+
+// The calls that run each body of a function, gathered by one walk of the function the first
+// time a body is asked about. It is kept by IR objects for one translation, which erases no op.
+class ViewSourceCallSites {
+public:
+    ViewSourceCallSites();
+    ~ViewSourceCallSites();
+
+    ViewSourceCallSites(const ViewSourceCallSites&) = delete;
+    ViewSourceCallSites& operator=(const ViewSourceCallSites&) = delete;
+
+    bool isFilledFor(mlir::Operation* function) const { return _function == function; }
+    bool knowsCalls() const { return _knowsCalls; }
+
+    void clear();
+    void addCall(mlir::Operation* body, mlir::Operation* call);
+
+    // Ends the walk of @param function; @param knowsCalls is false where a handle goes anywhere
+    // but a call
+    void markFilled(mlir::Operation* function, bool knowsCalls);
+
+    llvm::ArrayRef<mlir::Operation*> getCalls(mlir::Operation* body) const;
+
+    // The walks of a function made to fill these call sites, which tests count
+    void countWalk() { _walkCount++; }
+    size_t getWalkCount() const { return _walkCount; }
+
+private:
+    llvm::DenseMap<mlir::Operation*, llvm::SmallVector<mlir::Operation*, 2>> _calls;
+    mlir::Operation* _function {nullptr};
+    bool _knowsCalls {false};
+    size_t _walkCount {0};
+};
 
 // What holds the bytes the views of a column point at, as the op making the column says
 class ViewSource {
@@ -53,6 +87,9 @@ public:
     void setCallers();
     void addValue(mlir::Value value);
 
+    void setCallSites(ViewSourceCallSites* callSites) { _callSites = callSites; }
+    ViewSourceCallSites* getCallSites() const { return _callSites; }
+
     Kind getKind() const { return _kind; }
     llvm::ArrayRef<mlir::Value> getValues() const { return _values; }
     mlir::Operation* getBuffer() const { return _buffer; }
@@ -63,6 +100,7 @@ private:
     llvm::SmallVector<mlir::Value, 4> _values;
     mlir::Operation* _buffer {nullptr};
     bool _passesThrough {false};
+    ViewSourceCallSites* _callSites {nullptr};
 };
 
 }
