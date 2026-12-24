@@ -12,6 +12,7 @@ public:
     ~HyperLogLog();
 
     void insertHash(uint64_t hash);
+    void merge(const HyperLogLog& other);
     size_t getDistinct() const;
 
 private:
@@ -22,6 +23,8 @@ private:
     std::array<uint8_t, BUCKET_COUNT> _buckets {};
     double _reciprocalSum {BUCKET_COUNT};
     size_t _emptyBucketCount {BUCKET_COUNT};
+
+    void raiseBucket(size_t bucket, uint8_t rank);
 };
 
 }
