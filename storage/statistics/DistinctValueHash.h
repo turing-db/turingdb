@@ -1,11 +1,14 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include <concepts>
 
 #include "metadata/PropertyType.h"
 
 namespace db {
+
+class PropertyContainer;
 
 template <typename T>
 concept DistinctSketchedType = std::same_as<T, types::Int64>
@@ -46,5 +49,7 @@ uint64_t hashDistinctValue<types::Duration>(const types::Duration::Primitive& va
 
 template <>
 uint64_t hashDistinctValue<types::Point>(const types::Point::Primitive& value);
+
+uint64_t hashDistinctValueAt(const PropertyContainer& container, size_t offset);
 
 }
