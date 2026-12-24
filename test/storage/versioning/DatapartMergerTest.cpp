@@ -1,10 +1,13 @@
 #include "gtest/gtest.h"
 
+#include <algorithm>
+
 #include "TuringTest.h"
 
 #include "mergers/DataPartMerger.h"
 #include "writers/DataPartBuilder.h"
 #include "metadata/GraphMetadata.h"
+#include "datapart/DataPart.h"
 #include "datapart/EdgeContainer.h"
 #include "datapart/NodeContainer.h"
 #include "versioning/CommitBuilder.h"
@@ -684,8 +687,8 @@ TEST_F(DataPartMergerTest, DeleteNodeAndMerge) {
         }
 
         if (_nodeToPropertyIDMap[deletedId].contains(ptId.getValue())) {
-            // confirm that the property container has reduced in size by 1
-            ASSERT_EQ(container->ids().size(), reader.getNodePropertyCount(ptId) - 1);
+            // confirm that the property container holds only the live values
+            ASSERT_EQ(container->ids().size(), reader.getNodePropertyCount(ptId));
 
             // confirm that every other value is valid
             switch (container->getValueType()) {
@@ -771,9 +774,9 @@ TEST_F(DataPartMergerTest, DeleteEdgeAndMerge) {
         if (ptId == idPropType->_id) {
             continue;
         }
-        // confirm that the property container has reduced in size by 1
+        // confirm that the property container holds only the live values
         if (_edgeToPropertyIDMap[deletedId].contains(ptId.getValue())) {
-            ASSERT_EQ(container->ids().size(), reader.getEdgePropertyCount(ptId) - 1);
+            ASSERT_EQ(container->ids().size(), reader.getEdgePropertyCount(ptId));
             // confirm that every other value is the same as before
             switch (container->getValueType()) {
                 case db::ValueType::Bool:
@@ -840,7 +843,12 @@ TEST_F(DataPartMergerTest, DeleteAllNodePropertiesAndMerge) {
     const auto reader = transaction.readGraph();
 
     // Confirm that the unmerged node property container has instances of the property
-    ASSERT_NE(0, reader.getNodePropertyCount(isRealPropType->_id));
+    const DataPartSpan unmergedParts = reader.getView().dataparts();
+    const bool unmergedPartsHoldTheProperty = std::ranges::any_of(unmergedParts, [&](const WeakArc<DataPart>& part) {
+        return part->nodeProperties().hasPropertyType(isRealPropType->_id);
+    });
+    ASSERT_TRUE(unmergedPartsHoldTheProperty);
+    ASSERT_EQ(0, reader.getNodePropertyCount(isRealPropType->_id));
     // Confirm that the merged node property container does not have instances of the property
     ASSERT_EQ(mergedDataPart.nodeProperties().find(isRealPropType->_id), mergedDataPart.nodeProperties().end());
 }
@@ -872,7 +880,12 @@ TEST_F(DataPartMergerTest, DeleteAllEdgePropertiesAndMerge) {
     const auto reader = transaction.readGraph();
 
     // Confirm that the unmerged edge property container has instances of the property
-    ASSERT_NE(0, reader.getEdgePropertyCount(proficiencyPropType->_id));
+    const DataPartSpan unmergedParts = reader.getView().dataparts();
+    const bool unmergedPartsHoldTheProperty = std::ranges::any_of(unmergedParts, [&](const WeakArc<DataPart>& part) {
+        return part->edgeProperties().hasPropertyType(proficiencyPropType->_id);
+    });
+    ASSERT_TRUE(unmergedPartsHoldTheProperty);
+    ASSERT_EQ(0, reader.getEdgePropertyCount(proficiencyPropType->_id));
     // Confirm that the merged edge property container does not have instances of the property
     ASSERT_EQ(mergedDataPart.edgeProperties().find(proficiencyPropType->_id), mergedDataPart.edgeProperties().end());
 }

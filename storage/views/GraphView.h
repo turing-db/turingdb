@@ -45,6 +45,8 @@ public:
     [[nodiscard]] const GraphMetadata& metadata() const { return _data->metadata(); }
     [[nodiscard]] EdgeBranchingCache& branchingCache() const { return _data->branchingCache(); }
     [[nodiscard]] CommitStatistics& statistics() const { return _data->statistics(); }
+    [[nodiscard]] const PropertyCounts& staleNodeProperties() const { return _data->staleNodeProperties(); }
+    [[nodiscard]] const PropertyCounts& staleEdgeProperties() const { return _data->staleEdgeProperties(); }
     [[nodiscard]] const CommitHistory& history() const { return _data->history(); }
     std::span<const WeakArc<Index>> indexes() const { return _data->indexes(); }
 

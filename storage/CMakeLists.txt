@@ -141,6 +141,8 @@ set(storage_sources
         versioning/CommitHash.cpp
         versioning/CommitData.cpp
         versioning/CommitStatistics.cpp
+        versioning/PropertyCounts.cpp
+        versioning/PropertyStatistics.cpp
         statistics/StatisticsWriter.cpp
         statistics/StatisticsLoader.cpp
         versioning/Commit.cpp
