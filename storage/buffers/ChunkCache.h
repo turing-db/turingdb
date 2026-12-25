@@ -37,6 +37,9 @@ struct ChunkCacheStatistics {
 // block goes to the pool every thread takes from, and past the pool's cap its pages are
 // given back. A block goes to the cache of the thread that frees it, wherever it came from.
 // A block left unused for the decay time is the kernel's to take, from a thread's next tick.
+// A block starts its own number of cache lines into a range a page longer than it, as jemalloc's
+// opt.cache_oblivious does: blocks that all start at multiples of 32 KiB put the same row of
+// every column in the same cache sets.
 class ChunkCache {
 public:
     static constexpr size_t MIN_BLOCK_BYTES = 64 * 1024;
@@ -134,9 +137,11 @@ private:
     std::atomic<size_t> _largeBytesOut {0};
     std::atomic<uint64_t> _nowMilliseconds {0};
     std::atomic<uint64_t> _poolDecayedMilliseconds {0};
+    std::atomic<size_t> _blocksPlaced {0};
 
     void* carveBlock(size_t classBytes);
     void purgeBlock(void* block, size_t classIndex);
+    void* placeBlock(char* range);
 };
 
 // The blocks one thread freed, by class, most recently freed first

@@ -30,6 +30,23 @@ constexpr bool UNDER_ASAN = false;
 #endif
 
 constexpr size_t GLOBAL_THREAD_CAP_BYTES = 64 * 1024 * 1024;
+constexpr size_t CACHE_LINE_BYTES = 64;
+// Odd, so that blocks placed one after another take every offset before one repeats
+constexpr size_t OFFSET_STRIDE = 37;
+
+// Ranges start at multiples of the slack, which every class is a multiple of, and a block
+// starts less than a slack into its range
+size_t getSlackBytes() {
+    static const size_t slackBytes = std::min(ChunkPages::getPageSize(), size_t {32 * 1024});
+
+    return slackBytes;
+}
+
+char* findRange(void* block) {
+    const uintptr_t address = reinterpret_cast<uintptr_t>(block);
+
+    return reinterpret_cast<char*>(address & ~(getSlackBytes() - 1));
+}
 
 void poisonBlock(void* block, size_t bytes) {
 #if defined(TURING_ADDRESS_SANITIZER)
@@ -258,7 +275,7 @@ void ChunkCache::decayPool(uint64_t nowMilliseconds) {
             const bool idle = freeBlock._freedMilliseconds + DECAY_MILLISECONDS <= nowMilliseconds;
 
             if (idle) {
-                const bool freedLazily = ChunkPages::freeLazily(freeBlock._block, classBytes);
+                const bool freedLazily = ChunkPages::freeLazily(findRange(freeBlock._block), classBytes + getSlackBytes());
                 if (freedLazily) {
                     _lazyBlocks[classIndex].push_back(freeBlock._block);
                     _lazyBytes += classBytes;
@@ -279,15 +296,15 @@ void ChunkCache::decayPool(uint64_t nowMilliseconds) {
 }
 
 void* ChunkCache::allocateLarge(size_t bytes) {
-    void* const block = ChunkPages::reserve(bytes);
+    char* const range = static_cast<char*>(ChunkPages::reserve(bytes + getSlackBytes()));
     _largeBlocksOut.fetch_add(1, std::memory_order_relaxed);
     _largeBytesOut.fetch_add(bytes, std::memory_order_relaxed);
 
-    return block;
+    return placeBlock(range);
 }
 
 void ChunkCache::deallocateLarge(void* block, size_t bytes) {
-    ChunkPages::release(block, bytes);
+    ChunkPages::release(findRange(block), bytes + getSlackBytes());
     _largeBlocksOut.fetch_sub(1, std::memory_order_relaxed);
     _largeBytesOut.fetch_sub(bytes, std::memory_order_relaxed);
 }
@@ -379,14 +396,15 @@ size_t ChunkCache::getClassBytes(size_t classIndex) {
 void ChunkCache::purgeBlock(void* block, size_t classIndex) {
     const size_t classBytes = getClassBytes(classIndex);
 
-    ChunkPages::purge(block, classBytes);
+    ChunkPages::purge(findRange(block), classBytes + getSlackBytes());
     _purgedBlocks[classIndex].push_back(block);
     _purgedBytes += classBytes;
     _purgeCount++;
 }
 
 void* ChunkCache::carveBlock(size_t classBytes) {
-    if (static_cast<size_t>(_extentEnd - _extentNext) < classBytes) {
+    const size_t rangeBytes = classBytes + getSlackBytes();
+    if (static_cast<size_t>(_extentEnd - _extentNext) < rangeBytes) {
         char* const extent = static_cast<char*>(ChunkPages::reserve(EXTENT_BYTES));
         _extents.emplace_back(extent, EXTENT_BYTES);
         _mappedBytes += EXTENT_BYTES;
@@ -394,11 +412,18 @@ void* ChunkCache::carveBlock(size_t classBytes) {
         _extentEnd = extent + EXTENT_BYTES;
     }
 
-    void* const block = _extentNext;
-    _extentNext += classBytes;
+    char* const range = _extentNext;
+    _extentNext += rangeBytes;
     _carvedBytes += classBytes;
 
-    return block;
+    return placeBlock(range);
+}
+
+void* ChunkCache::placeBlock(char* range) {
+    const size_t offsetCount = getSlackBytes() / CACHE_LINE_BYTES;
+    const size_t blockIndex = _blocksPlaced.fetch_add(1, std::memory_order_relaxed);
+
+    return range + blockIndex * OFFSET_STRIDE % offsetCount * CACHE_LINE_BYTES;
 }
 
 ChunkThreadCache::ChunkThreadCache(ChunkCache* cache)
