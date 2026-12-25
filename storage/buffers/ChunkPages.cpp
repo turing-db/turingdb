@@ -18,8 +18,9 @@ constexpr int RESERVE_FLAGS = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
 constexpr int RESERVE_FLAGS = MAP_PRIVATE | MAP_ANONYMOUS;
 #endif
 
-// Blocks are carved at multiples of 32 KiB, so under pages of 64 KiB a block may start or
-// end inside a page another block shares: only the pages wholly inside the range are its own
+// The cache carves ranges at multiples of a page or of 32 KiB, the smaller, so under pages of
+// 64 KiB a range may start or end inside a page another range shares: only the pages wholly
+// inside it are its own
 bool findWholePages(void* begin, size_t bytes, void*& pages, size_t& pageBytes) {
     static const size_t pageSize = ChunkPages::getPageSize();
     const uintptr_t start = reinterpret_cast<uintptr_t>(begin);
