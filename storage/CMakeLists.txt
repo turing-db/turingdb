@@ -10,7 +10,9 @@ set(storage_sources
         QueryTypeName.cpp
 
         buffers/BufferChunk.cpp
+        buffers/ChunkArena.cpp
         buffers/ChunkCache.cpp
+        buffers/ChunkFreeRuns.cpp
         buffers/ChunkPages.cpp
         buffers/ChunkVector.cpp
         buffers/RawBuffer.cpp

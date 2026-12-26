@@ -5,19 +5,12 @@
 #include <string.h>
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <new>
 
 #include "AddressSanitizer.h"
-
-#if defined(TURING_ADDRESS_SANITIZER)
-#include <sanitizer/asan_interface.h>
-#endif
-
+#include "ChunkArena.h"
 #include "ChunkPages.h"
-
-#include "BioAssert.h"
 
 using namespace db;
 
@@ -34,66 +27,39 @@ constexpr size_t CACHE_LINE_BYTES = 64;
 // Odd, so that blocks placed one after another take every offset before one repeats
 constexpr size_t OFFSET_STRIDE = 37;
 
-// Ranges start at multiples of the slack, which every class is a multiple of, and a block
-// starts less than a slack into its range
-size_t getSlackBytes() {
-    static const size_t slackBytes = std::min(ChunkPages::getPageSize(), size_t {32 * 1024});
-
-    return slackBytes;
-}
-
-char* findRange(void* block) {
-    const uintptr_t address = reinterpret_cast<uintptr_t>(block);
-
-    return reinterpret_cast<char*>(address & ~(getSlackBytes() - 1));
-}
-
-void poisonBlock(void* block, size_t bytes) {
-#if defined(TURING_ADDRESS_SANITIZER)
-    ASAN_POISON_MEMORY_REGION(block, bytes);
-#endif
-}
-
-void unpoisonBlock(void* block, size_t bytes) {
-#if defined(TURING_ADDRESS_SANITIZER)
-    ASAN_UNPOISON_MEMORY_REGION(block, bytes);
-#endif
-}
-
-enum class ThreadCacheState : uint8_t {
-    Unborn,
-    Alive,
-    Dead,
-};
-
-// Trivially destructible, so it still reads Dead while the thread's other thread_local
-// objects are destroyed after its cache
-thread_local ThreadCacheState threadCacheState {ThreadCacheState::Unborn};
 thread_local size_t threadBlockCount {0};
 thread_local uint64_t threadDecayedMilliseconds {0};
 
-class ThreadCacheHolder {
+// Trivially destructible, so it still names the thread's arena while the thread's other
+// thread_local objects are destroyed after the holder. The cache never destroys an arena.
+thread_local ChunkArena* exitedThreadArena {nullptr};
+
+class ThreadArenaHolder {
 public:
-    ThreadCacheHolder()
-        : _cache(&ChunkCache::getGlobal())
+    ThreadArenaHolder()
+        : _arena(ChunkCache::getGlobal().takeArena())
     {
-        threadCacheState = ThreadCacheState::Alive;
     }
 
-    ~ThreadCacheHolder() {
-        threadCacheState = ThreadCacheState::Dead;
+    ~ThreadArenaHolder() {
+        exitedThreadArena = _arena;
+        ChunkCache::getGlobal().retireArena(_arena);
     }
 
-    ChunkThreadCache& getCache() { return _cache; }
+    ChunkArena* getArena() const { return _arena; }
 
 private:
-    ChunkThreadCache _cache;
+    ChunkArena* _arena {nullptr};
 };
 
-ChunkThreadCache& threadCache() {
-    thread_local ThreadCacheHolder holder;
+ChunkArena* getThreadArena() {
+    if (exitedThreadArena) {
+        return exitedThreadArena;
+    }
 
-    return holder.getCache();
+    thread_local ThreadArenaHolder holder;
+
+    return holder.getArena();
 }
 
 }
@@ -105,8 +71,8 @@ ChunkCache::ChunkCache(size_t threadCapBytes, size_t poolCapBytes)
 }
 
 ChunkCache::~ChunkCache() {
-    for (const auto& [begin, bytes] : _extents) {
-        ChunkPages::release(begin, bytes);
+    for (char* const extent : _extents) {
+        ChunkPages::release(extent, EXTENT_BYTES);
     }
 }
 
@@ -124,12 +90,41 @@ bool ChunkCache::readsBypass(const char* setting) {
 }
 
 size_t ChunkCache::getBlockBytes(size_t bytes) {
-    const bool servedByClasses = bytes >= MIN_BLOCK_BYTES && bytes <= MAX_BLOCK_BYTES && !bypasses();
-    if (!servedByClasses) {
+    const bool servedByRuns = bytes >= MIN_BLOCK_BYTES && bytes <= MAX_BLOCK_BYTES && !bypasses();
+    if (!servedByRuns) {
         return bytes;
     }
 
-    return getClassBytes(getClassIndex(bytes));
+    return getRunBytes(bytes) - getUnitBytes();
+}
+
+// Ranges start at multiples of the unit, and a block starts less than a unit into its range
+size_t ChunkCache::getUnitBytes() {
+    static const size_t unitBytes = std::min(ChunkPages::getPageSize(), size_t {32 * 1024});
+
+    return unitBytes;
+}
+
+size_t ChunkCache::getRunBytes(size_t bytes) {
+    const size_t unitBytes = getUnitBytes();
+
+    return (bytes + unitBytes - 1) / unitBytes * unitBytes + unitBytes;
+}
+
+char* ChunkCache::getRange(const void* block) {
+    const uintptr_t address = reinterpret_cast<uintptr_t>(block);
+
+    return reinterpret_cast<char*>(address & ~(getUnitBytes() - 1));
+}
+
+size_t ChunkCache::getBlockOffset(size_t blockIndex) {
+    const size_t offsetCount = getUnitBytes() / CACHE_LINE_BYTES;
+
+    return blockIndex * OFFSET_STRIDE % offsetCount * CACHE_LINE_BYTES;
+}
+
+size_t ChunkCache::getExtentRunBytes() {
+    return EXTENT_BYTES - getUnitBytes();
 }
 
 size_t ChunkCache::getThreadBlockCount() {
@@ -147,15 +142,11 @@ void ChunkCache::decayIdleBlocks(uint64_t nowMilliseconds) {
     ChunkCache& cache = getGlobal();
     cache.advanceTime(nowMilliseconds);
 
-    if (threadCacheState == ThreadCacheState::Alive) {
-        threadCache().decay(nowMilliseconds);
-    }
-
-    uint64_t poolDecayed = cache._poolDecayedMilliseconds.load(std::memory_order_relaxed);
-    const bool poolTicks = nowMilliseconds >= poolDecayed + TICK_MILLISECONDS
-                        && cache._poolDecayedMilliseconds.compare_exchange_strong(poolDecayed, nowMilliseconds, std::memory_order_relaxed);
-    if (poolTicks) {
-        cache.decayPool(nowMilliseconds);
+    uint64_t decayed = cache._decayedMilliseconds.load(std::memory_order_relaxed);
+    const bool cacheTicks = nowMilliseconds >= decayed + TICK_MILLISECONDS
+                         && cache._decayedMilliseconds.compare_exchange_strong(decayed, nowMilliseconds, std::memory_order_relaxed);
+    if (cacheTicks) {
+        cache.decay(nowMilliseconds);
     }
 }
 
@@ -181,14 +172,7 @@ void* ChunkCache::allocate(size_t bytes) {
         return getGlobal().allocateLarge(bytes);
     }
 
-    const size_t classIndex = getClassIndex(bytes);
-    if (threadCacheState == ThreadCacheState::Dead) {
-        ChunkCache& cache = getGlobal();
-        cache.countBlockTakenWithoutThreadCache(getClassBytes(classIndex));
-        return cache.takeBlock(classIndex);
-    }
-
-    return threadCache().allocate(classIndex);
+    return getThreadArena()->allocate(bytes);
 }
 
 void ChunkCache::deallocate(void* block, size_t bytes) {
@@ -200,310 +184,163 @@ void ChunkCache::deallocate(void* block, size_t bytes) {
         return;
     }
 
-    // A thread whose cache is not made, or already destroyed, hands the block to the pool
-    const size_t classIndex = getClassIndex(bytes);
-    if (threadCacheState != ThreadCacheState::Alive) {
-        ChunkCache& cache = getGlobal();
-        cache.countBlockGivenWithoutThreadCache(getClassBytes(classIndex));
-        cache.giveBlock(ChunkFreeBlock {block, cache.getNowMilliseconds()}, classIndex);
-        return;
-    }
-
-    threadCache().deallocate(block, classIndex);
+    ChunkArena::getOwner(block)->deallocate(block, bytes);
 }
 
-void* ChunkCache::takeBlock(size_t classIndex) {
-    const size_t classBytes = getClassBytes(classIndex);
+ChunkArena* ChunkCache::takeArena() {
+    ChunkArena* retired = nullptr;
+    {
+        const std::lock_guard<std::mutex> lock(_mutex);
+
+        if (_retiredArenas.empty()) {
+            _arenas.push_back(std::make_unique<ChunkArena>(this));
+            return _arenas.back().get();
+        }
+
+        retired = _retiredArenas.back();
+        _retiredArenas.pop_back();
+    }
+
+    retired->adopt();
+
+    return retired;
+}
+
+void ChunkCache::retireArena(ChunkArena* arena) {
+    arena->retire();
 
     const std::lock_guard<std::mutex> lock(_mutex);
 
-    std::vector<ChunkFreeBlock>& resident = _residentBlocks[classIndex];
-    std::vector<void*>& lazy = _lazyBlocks[classIndex];
-    std::vector<void*>& purged = _purgedBlocks[classIndex];
+    _retiredArenas.push_back(arena);
+}
 
-    void* block = nullptr;
-    if (!resident.empty()) {
-        block = resident.back()._block;
-        resident.pop_back();
-        _residentBytes -= classBytes;
-    } else if (!lazy.empty()) {
-        block = lazy.back();
-        lazy.pop_back();
-        _lazyBytes -= classBytes;
-    } else if (!purged.empty()) {
-        block = purged.back();
-        purged.pop_back();
-        _purgedBytes -= classBytes;
+char* ChunkCache::takeExtent(bool& resident, uint64_t& freedMilliseconds) {
+    const std::lock_guard<std::mutex> lock(_mutex);
+
+    if (!_residentExtents.empty()) {
+        const std::vector<ChunkPoolExtent>::iterator lowest = std::ranges::min_element(_residentExtents, {}, &ChunkPoolExtent::_extent);
+        const ChunkPoolExtent taken = *lowest;
+        *lowest = _residentExtents.back();
+        _residentExtents.pop_back();
+
+        resident = true;
+        freedMilliseconds = taken._freedMilliseconds;
+        return taken._extent;
+    } else if (!_returnedExtents.empty()) {
+        const std::vector<char*>::iterator lowest = std::ranges::min_element(_returnedExtents);
+        char* const taken = *lowest;
+        *lowest = _returnedExtents.back();
+        _returnedExtents.pop_back();
+
+        resident = false;
+        freedMilliseconds = 0;
+        return taken;
+    }
+
+    char* const extent = static_cast<char*>(ChunkPages::reserveAligned(EXTENT_BYTES, EXTENT_BYTES));
+    new (extent) ChunkExtentHeader();
+    _extents.push_back(extent);
+
+    resident = false;
+    freedMilliseconds = 0;
+
+    return extent;
+}
+
+void ChunkCache::giveExtent(char* extent, bool resident, uint64_t freedMilliseconds) {
+    const size_t runBytes = getExtentRunBytes();
+
+    const std::lock_guard<std::mutex> lock(_mutex);
+
+    const bool keepsResident = resident && (_residentExtents.size() + 1) * runBytes <= _poolCapBytes;
+    if (keepsResident) {
+        _residentExtents.push_back(ChunkPoolExtent {extent, freedMilliseconds});
+        return;
+    } else if (resident) {
+        purgePages(extent + getUnitBytes(), runBytes);
+    }
+
+    _returnedExtents.push_back(extent);
+}
+
+void ChunkCache::returnPages(char* begin, size_t bytes) {
+    if (ChunkPages::freeLazily(begin, bytes)) {
+        _lazyFreeCount.fetch_add(1, std::memory_order_relaxed);
     } else {
-        return carveBlock(classBytes);
+        purgePages(begin, bytes);
     }
-
-    unpoisonBlock(block, classBytes);
-
-    return block;
-}
-
-void ChunkCache::giveBlock(ChunkFreeBlock freeBlock, size_t classIndex) {
-    const size_t classBytes = getClassBytes(classIndex);
-    poisonBlock(freeBlock._block, classBytes);
-
-    const std::lock_guard<std::mutex> lock(_mutex);
-
-    if (_residentBytes + classBytes > _poolCapBytes) {
-        purgeBlock(freeBlock._block, classIndex);
-        return;
-    }
-
-    _residentBlocks[classIndex].push_back(freeBlock);
-    _residentBytes += classBytes;
 }
 
 void ChunkCache::advanceTime(uint64_t nowMilliseconds) {
     _nowMilliseconds.store(nowMilliseconds, std::memory_order_relaxed);
 }
 
-void ChunkCache::decayPool(uint64_t nowMilliseconds) {
-    const std::lock_guard<std::mutex> lock(_mutex);
-
-    for (size_t classIndex = 0; classIndex < CLASS_COUNT; classIndex++) {
-        std::vector<ChunkFreeBlock>& resident = _residentBlocks[classIndex];
-        const size_t classBytes = getClassBytes(classIndex);
+void ChunkCache::decay(uint64_t nowMilliseconds) {
+    std::vector<ChunkArena*> arenas;
+    {
+        const std::lock_guard<std::mutex> lock(_mutex);
 
         size_t kept = 0;
-        for (size_t position = 0; position < resident.size(); position++) {
-            const ChunkFreeBlock freeBlock = resident[position];
-            const bool idle = freeBlock._freedMilliseconds + DECAY_MILLISECONDS <= nowMilliseconds;
+        for (size_t position = 0; position < _residentExtents.size(); position++) {
+            const ChunkPoolExtent poolExtent = _residentExtents[position];
+            const bool idle = poolExtent._freedMilliseconds + DECAY_MILLISECONDS <= nowMilliseconds;
 
             if (idle) {
-                const bool freedLazily = ChunkPages::freeLazily(findRange(freeBlock._block), classBytes + getSlackBytes());
-                if (freedLazily) {
-                    _lazyBlocks[classIndex].push_back(freeBlock._block);
-                    _lazyBytes += classBytes;
-                    _lazyFreeCount++;
-                } else {
-                    purgeBlock(freeBlock._block, classIndex);
-                }
-
-                _residentBytes -= classBytes;
+                returnPages(poolExtent._extent + getUnitBytes(), getExtentRunBytes());
+                _returnedExtents.push_back(poolExtent._extent);
             } else {
-                resident[kept] = freeBlock;
+                _residentExtents[kept] = poolExtent;
                 kept++;
             }
         }
 
-        resident.resize(kept);
+        _residentExtents.resize(kept);
+
+        for (const std::unique_ptr<ChunkArena>& arena : _arenas) {
+            arenas.push_back(arena.get());
+        }
+    }
+
+    for (ChunkArena* const arena : arenas) {
+        arena->decay(nowMilliseconds);
     }
 }
 
 void* ChunkCache::allocateLarge(size_t bytes) {
-    char* const range = static_cast<char*>(ChunkPages::reserve(bytes + getSlackBytes()));
+    char* const range = static_cast<char*>(ChunkPages::reserve(bytes + getUnitBytes()));
     _largeBlocksOut.fetch_add(1, std::memory_order_relaxed);
     _largeBytesOut.fetch_add(bytes, std::memory_order_relaxed);
 
-    return placeBlock(range);
+    return range + getBlockOffset(_largeBlocksPlaced.fetch_add(1, std::memory_order_relaxed));
 }
 
 void ChunkCache::deallocateLarge(void* block, size_t bytes) {
-    ChunkPages::release(findRange(block), bytes + getSlackBytes());
+    ChunkPages::release(getRange(block), bytes + getUnitBytes());
     _largeBlocksOut.fetch_sub(1, std::memory_order_relaxed);
     _largeBytesOut.fetch_sub(bytes, std::memory_order_relaxed);
-}
-
-void ChunkCache::addThreadCache(ChunkThreadCache* threadCache) {
-    const std::lock_guard<std::mutex> lock(_mutex);
-
-    _threadCaches.push_back(threadCache);
-}
-
-void ChunkCache::removeThreadCache(ChunkThreadCache* threadCache) {
-    const std::lock_guard<std::mutex> lock(_mutex);
-
-    _threadCaches.erase(std::ranges::find(_threadCaches, threadCache));
-    _blocksTakenWithoutThreadCache += threadCache->getBlocksTaken();
-    _blocksGivenWithoutThreadCache += threadCache->getBlocksGiven();
-    _bytesTakenWithoutThreadCache += threadCache->getBytesTaken();
-    _bytesGivenWithoutThreadCache += threadCache->getBytesGiven();
-}
-
-void ChunkCache::countBlockTakenWithoutThreadCache(size_t classBytes) {
-    const std::lock_guard<std::mutex> lock(_mutex);
-
-    _blocksTakenWithoutThreadCache++;
-    _bytesTakenWithoutThreadCache += classBytes;
-}
-
-void ChunkCache::countBlockGivenWithoutThreadCache(size_t classBytes) {
-    const std::lock_guard<std::mutex> lock(_mutex);
-
-    _blocksGivenWithoutThreadCache++;
-    _bytesGivenWithoutThreadCache += classBytes;
 }
 
 void ChunkCache::getStatistics(ChunkCacheStatistics& statistics) const {
     const std::lock_guard<std::mutex> lock(_mutex);
 
-    size_t blocksTaken = _blocksTakenWithoutThreadCache;
-    size_t blocksGiven = _blocksGivenWithoutThreadCache;
-    size_t bytesTaken = _bytesTakenWithoutThreadCache;
-    size_t bytesGiven = _bytesGivenWithoutThreadCache;
-    for (const ChunkThreadCache* const threadCache : _threadCaches) {
-        blocksTaken += threadCache->getBlocksTaken();
-        blocksGiven += threadCache->getBlocksGiven();
-        bytesTaken += threadCache->getBytesTaken();
-        bytesGiven += threadCache->getBytesGiven();
+    statistics = ChunkCacheStatistics {};
+    for (const std::unique_ptr<ChunkArena>& arena : _arenas) {
+        statistics._blocksOut += arena->getBlocksOut();
+        statistics._bytesOut += arena->getBytesOut();
+        statistics._arenaResidentBytes += arena->getResidentBytes();
+        statistics._arenaReturnedBytes += arena->getReturnedBytes();
     }
 
-    statistics._mappedBytes = _mappedBytes;
-    statistics._carvedBytes = _carvedBytes;
-    statistics._blocksOut = blocksTaken - blocksGiven;
-    statistics._bytesOut = bytesTaken - bytesGiven;
-    statistics._poolResidentBytes = _residentBytes;
-    statistics._poolLazyBytes = _lazyBytes;
-    statistics._poolPurgedBytes = _purgedBytes;
-    statistics._lazyFreeCount = _lazyFreeCount;
-    statistics._purgeCount = _purgeCount;
+    statistics._mappedBytes = _extents.size() * EXTENT_BYTES;
+    statistics._poolResidentBytes = _residentExtents.size() * getExtentRunBytes();
+    statistics._poolReturnedBytes = _returnedExtents.size() * getExtentRunBytes();
+    statistics._lazyFreeCount = _lazyFreeCount.load(std::memory_order_relaxed);
+    statistics._purgeCount = _purgeCount.load(std::memory_order_relaxed);
     statistics._largeBlocksOut = _largeBlocksOut.load(std::memory_order_relaxed);
     statistics._largeBytesOut = _largeBytesOut.load(std::memory_order_relaxed);
 }
 
-// The classes are 64 KiB times 1, 1.5, 2, 3, 4, 6 ... up to 32 MiB
-size_t ChunkCache::getClassIndex(size_t bytes) {
-    if (bytes <= MIN_BLOCK_BYTES) {
-        return 0;
-    }
-
-    const size_t power = static_cast<size_t>(std::bit_width(bytes - 1));
-    const size_t threeQuarters = size_t {3} << (power - 2);
-
-    if (bytes <= threeQuarters) {
-        return 2 * power - 33;
-    }
-
-    return 2 * power - 32;
-}
-
-size_t ChunkCache::getClassBytes(size_t classIndex) {
-    bioassert(classIndex < CLASS_COUNT, "ChunkCache::getClassBytes: no class {}", classIndex);
-
-    const size_t power = 16 + classIndex / 2;
-    if (classIndex % 2 == 0) {
-        return size_t {1} << power;
-    }
-
-    return size_t {3} << (power - 1);
-}
-
-void ChunkCache::purgeBlock(void* block, size_t classIndex) {
-    const size_t classBytes = getClassBytes(classIndex);
-
-    ChunkPages::purge(findRange(block), classBytes + getSlackBytes());
-    _purgedBlocks[classIndex].push_back(block);
-    _purgedBytes += classBytes;
-    _purgeCount++;
-}
-
-void* ChunkCache::carveBlock(size_t classBytes) {
-    const size_t rangeBytes = classBytes + getSlackBytes();
-    if (static_cast<size_t>(_extentEnd - _extentNext) < rangeBytes) {
-        char* const extent = static_cast<char*>(ChunkPages::reserve(EXTENT_BYTES));
-        _extents.emplace_back(extent, EXTENT_BYTES);
-        _mappedBytes += EXTENT_BYTES;
-        _extentNext = extent;
-        _extentEnd = extent + EXTENT_BYTES;
-    }
-
-    char* const range = _extentNext;
-    _extentNext += rangeBytes;
-    _carvedBytes += classBytes;
-
-    return placeBlock(range);
-}
-
-void* ChunkCache::placeBlock(char* range) {
-    const size_t offsetCount = getSlackBytes() / CACHE_LINE_BYTES;
-    const size_t blockIndex = _blocksPlaced.fetch_add(1, std::memory_order_relaxed);
-
-    return range + blockIndex * OFFSET_STRIDE % offsetCount * CACHE_LINE_BYTES;
-}
-
-ChunkThreadCache::ChunkThreadCache(ChunkCache* cache)
-    : _cache(cache)
-{
-    _cache->addThreadCache(this);
-}
-
-ChunkThreadCache::~ChunkThreadCache() {
-    for (size_t classIndex = 0; classIndex < ChunkCache::CLASS_COUNT; classIndex++) {
-        for (const ChunkFreeBlock& freeBlock : _freeBlocks[classIndex]) {
-            _cache->giveBlock(freeBlock, classIndex);
-        }
-    }
-
-    _cache->removeThreadCache(this);
-}
-
-void* ChunkThreadCache::allocate(size_t classIndex) {
-    const size_t classBytes = ChunkCache::getClassBytes(classIndex);
-    countTaken(classBytes);
-
-    std::vector<ChunkFreeBlock>& blocks = _freeBlocks[classIndex];
-    if (blocks.empty()) {
-        return _cache->takeBlock(classIndex);
-    }
-
-    void* const block = blocks.back()._block;
-    blocks.pop_back();
-    _freeBytes -= classBytes;
-
-    unpoisonBlock(block, classBytes);
-
-    return block;
-}
-
-void ChunkThreadCache::deallocate(void* block, size_t classIndex) {
-    const size_t classBytes = ChunkCache::getClassBytes(classIndex);
-    countGiven(classBytes);
-
-    const ChunkFreeBlock freeBlock {block, _cache->getNowMilliseconds()};
-    if (_freeBytes + classBytes > _cache->getThreadCapBytes()) {
-        _cache->giveBlock(freeBlock, classIndex);
-        return;
-    }
-
-    poisonBlock(block, classBytes);
-    _freeBlocks[classIndex].push_back(freeBlock);
-    _freeBytes += classBytes;
-}
-
-void ChunkThreadCache::decay(uint64_t nowMilliseconds) {
-    for (size_t classIndex = 0; classIndex < ChunkCache::CLASS_COUNT; classIndex++) {
-        std::vector<ChunkFreeBlock>& blocks = _freeBlocks[classIndex];
-        const size_t classBytes = ChunkCache::getClassBytes(classIndex);
-
-        size_t kept = 0;
-        for (size_t position = 0; position < blocks.size(); position++) {
-            const ChunkFreeBlock freeBlock = blocks[position];
-            const bool idle = freeBlock._freedMilliseconds + ChunkCache::DECAY_MILLISECONDS <= nowMilliseconds;
-
-            if (idle) {
-                _cache->giveBlock(freeBlock, classIndex);
-                _freeBytes -= classBytes;
-            } else {
-                blocks[kept] = freeBlock;
-                kept++;
-            }
-        }
-
-        blocks.resize(kept);
-    }
-}
-
-void ChunkThreadCache::countTaken(size_t classBytes) {
-    _blocksTaken.store(_blocksTaken.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
-    _bytesTaken.store(_bytesTaken.load(std::memory_order_relaxed) + classBytes, std::memory_order_relaxed);
-}
-
-void ChunkThreadCache::countGiven(size_t classBytes) {
-    _blocksGiven.store(_blocksGiven.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
-    _bytesGiven.store(_bytesGiven.load(std::memory_order_relaxed) + classBytes, std::memory_order_relaxed);
+void ChunkCache::purgePages(char* begin, size_t bytes) {
+    ChunkPages::purge(begin, bytes);
+    _purgeCount.fetch_add(1, std::memory_order_relaxed);
 }

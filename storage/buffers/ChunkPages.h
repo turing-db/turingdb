@@ -11,6 +11,9 @@ public:
     // Address space for @param bytes, backed by zero pages once touched
     static void* reserve(size_t bytes);
 
+    // Address space for @param bytes at a multiple of @param alignment, a multiple of the page
+    static void* reserveAligned(size_t bytes, size_t alignment);
+
     // Gives back the pages wholly inside a range and keeps its addresses: the next touch of
     // one reads zeros
     static void purge(void* begin, size_t bytes);

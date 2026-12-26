@@ -6,106 +6,152 @@
 
 #include <vector>
 
+#include "buffers/ChunkArena.h"
 #include "buffers/ChunkCache.h"
 
 using namespace db;
 
 namespace {
 
-constexpr size_t SMALLEST_CLASS_BYTES = 64 * 1024;
-constexpr size_t MEBIBYTE = 1024 * 1024;
+constexpr size_t SMALLEST_BLOCK_BYTES = ChunkCache::MIN_BLOCK_BYTES;
+constexpr size_t GIBIBYTE = 1024 * 1024 * 1024;
 
-void freeBlocks(ChunkThreadCache& thread, size_t count) {
-    std::vector<void*> blocks;
+void allocateBlocks(ChunkArena* arena, size_t count, std::vector<void*>& blocks) {
     for (size_t block = 0; block < count; block++) {
-        blocks.push_back(thread.allocate(0));
+        blocks.push_back(arena->allocate(SMALLEST_BLOCK_BYTES));
     }
+}
 
+void freeBlocks(ChunkArena* arena, const std::vector<void*>& blocks) {
     for (void* const block : blocks) {
-        thread.deallocate(block, 0);
+        arena->deallocate(block, SMALLEST_BLOCK_BYTES);
     }
 }
 
 }
 
-// A block left unused for the decay time is the kernel's to take, whether its thread's cache or
-// the pool held it, and the next query finds it where it was until the kernel needs the memory
-TEST(ChunkCacheDecayTest, keepsWhatThePoolWasGivenWithinTheDecayTime) {
-    ChunkCache cache(SMALLEST_CLASS_BYTES, 16 * MEBIBYTE);
-    ChunkThreadCache thread(&cache);
-    freeBlocks(thread, 4);
-
-    cache.decayPool(ChunkCache::DECAY_MILLISECONDS - 1);
-
-    ChunkCacheStatistics statistics;
-    cache.getStatistics(statistics);
-    EXPECT_EQ(statistics._poolResidentBytes, 3 * SMALLEST_CLASS_BYTES);
-    EXPECT_EQ(statistics._poolLazyBytes, 0u);
-}
-
-TEST(ChunkCacheDecayTest, letsTheKernelTakeWhatThePoolKeptPastTheDecayTime) {
-    ChunkCache cache(SMALLEST_CLASS_BYTES, 16 * MEBIBYTE);
-    ChunkThreadCache thread(&cache);
-    freeBlocks(thread, 4);
-
-    cache.decayPool(ChunkCache::DECAY_MILLISECONDS);
-
-    ChunkCacheStatistics statistics;
-    cache.getStatistics(statistics);
-    EXPECT_EQ(statistics._poolResidentBytes, 0u);
-    EXPECT_EQ(statistics._poolLazyBytes, 3 * SMALLEST_CLASS_BYTES);
-    EXPECT_EQ(statistics._lazyFreeCount, 3u);
-    EXPECT_EQ(statistics._poolPurgedBytes, 0u);
-
+// Free memory left unused for the decay time is the kernel's to take, whether an arena or the
+// pool holds it, and the next query finds it where it was until the kernel needs the memory
+TEST(ChunkCacheDecayTest, keepsWhatAnArenaFreedWithinTheDecayTime) {
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
     std::vector<void*> blocks;
-    for (size_t block = 0; block < 4; block++) {
-        blocks.push_back(thread.allocate(0));
-        memset(blocks.back(), 0x5a, SMALLEST_CLASS_BYTES);
-    }
+    allocateBlocks(arena, 4, blocks);
+    freeBlocks(arena, blocks);
 
-    cache.getStatistics(statistics);
-    EXPECT_EQ(statistics._poolLazyBytes, 0u);
-    EXPECT_EQ(statistics._carvedBytes, 4 * SMALLEST_CLASS_BYTES);
-
-    for (void* const block : blocks) {
-        thread.deallocate(block, 0);
-    }
-}
-
-TEST(ChunkCacheDecayTest, handsTheBlocksAThreadKeptPastTheDecayTimeToThePool) {
-    ChunkCache cache(16 * MEBIBYTE, 16 * MEBIBYTE);
-    ChunkThreadCache thread(&cache);
-    freeBlocks(thread, 4);
-
-    thread.decay(ChunkCache::DECAY_MILLISECONDS - 1);
-    EXPECT_EQ(thread.getFreeBytes(), 4 * SMALLEST_CLASS_BYTES);
-
-    thread.decay(ChunkCache::DECAY_MILLISECONDS);
-    EXPECT_EQ(thread.getFreeBytes(), 0u);
-
-    cache.decayPool(ChunkCache::DECAY_MILLISECONDS);
+    cache.decay(ChunkCache::DECAY_MILLISECONDS - 1);
 
     ChunkCacheStatistics statistics;
     cache.getStatistics(statistics);
-    EXPECT_EQ(statistics._poolResidentBytes, 0u);
-    EXPECT_EQ(statistics._poolLazyBytes, 4 * SMALLEST_CLASS_BYTES);
+    EXPECT_EQ(statistics._arenaResidentBytes, 4 * ChunkCache::getRunBytes(SMALLEST_BLOCK_BYTES));
+    EXPECT_EQ(statistics._lazyFreeCount, 0u);
 }
 
-TEST(ChunkCacheDecayTest, freesTheIdleBlocksOfTheCallingThreadLazilyOnATick) {
+TEST(ChunkCacheDecayTest, letsTheKernelTakeWhatAnArenaKeptPastTheDecayTime) {
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
+    std::vector<void*> blocks;
+    allocateBlocks(arena, 4, blocks);
+    freeBlocks(arena, blocks);
+
+    cache.decay(ChunkCache::DECAY_MILLISECONDS);
+
+    ChunkCacheStatistics statistics;
+    cache.getStatistics(statistics);
+    EXPECT_EQ(statistics._arenaResidentBytes, 0u);
+    EXPECT_EQ(statistics._arenaReturnedBytes, ChunkCache::getExtentRunBytes());
+    EXPECT_EQ(statistics._lazyFreeCount, 1u);
+    EXPECT_EQ(statistics._purgeCount, 0u);
+
+    std::vector<void*> again;
+    allocateBlocks(arena, 4, again);
+    for (size_t index = 0; index < again.size(); index++) {
+        EXPECT_EQ(ChunkCache::getRange(again[index]), ChunkCache::getRange(blocks[index]));
+        memset(again[index], 0x5a, SMALLEST_BLOCK_BYTES);
+    }
+
+    cache.getStatistics(statistics);
+    EXPECT_EQ(statistics._mappedBytes, ChunkCache::EXTENT_BYTES);
+
+    freeBlocks(arena, again);
+}
+
+// The block freed first sets the time of the run it merges into, so later frees beside it never
+// keep it resident past its own decay time
+TEST(ChunkCacheDecayTest, decaysAMergedRunFromItsEarliestFree) {
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
+    std::vector<void*> blocks;
+    allocateBlocks(arena, 2, blocks);
+
+    arena->deallocate(blocks[0], SMALLEST_BLOCK_BYTES);
+    cache.advanceTime(ChunkCache::DECAY_MILLISECONDS / 2);
+    arena->deallocate(blocks[1], SMALLEST_BLOCK_BYTES);
+
+    cache.decay(ChunkCache::DECAY_MILLISECONDS);
+
+    ChunkCacheStatistics statistics;
+    cache.getStatistics(statistics);
+    EXPECT_EQ(statistics._arenaResidentBytes, 0u);
+    EXPECT_EQ(statistics._lazyFreeCount, 1u);
+}
+
+TEST(ChunkCacheDecayTest, takesResidentRunsBeforeReturnedOnes) {
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
+    std::vector<void*> blocks;
+    allocateBlocks(arena, 3, blocks);
+
+    arena->deallocate(blocks[0], SMALLEST_BLOCK_BYTES);
+    cache.decay(ChunkCache::DECAY_MILLISECONDS);
+    cache.advanceTime(ChunkCache::DECAY_MILLISECONDS);
+    arena->deallocate(blocks[1], SMALLEST_BLOCK_BYTES);
+
+    void* const again = arena->allocate(SMALLEST_BLOCK_BYTES);
+    EXPECT_EQ(ChunkCache::getRange(again), ChunkCache::getRange(blocks[1]));
+
+    arena->deallocate(again, SMALLEST_BLOCK_BYTES);
+    arena->deallocate(blocks[2], SMALLEST_BLOCK_BYTES);
+}
+
+TEST(ChunkCacheDecayTest, letsTheKernelTakeThePoolsExtentsPastTheDecayTime) {
+    ChunkCache cache(0, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
+    std::vector<void*> blocks;
+    allocateBlocks(arena, 4, blocks);
+    freeBlocks(arena, blocks);
+
+    cache.decay(ChunkCache::DECAY_MILLISECONDS - 1);
+
+    ChunkCacheStatistics statistics;
+    cache.getStatistics(statistics);
+    EXPECT_EQ(statistics._poolResidentBytes, ChunkCache::getExtentRunBytes());
+    EXPECT_EQ(statistics._lazyFreeCount, 0u);
+
+    cache.decay(ChunkCache::DECAY_MILLISECONDS);
+
+    cache.getStatistics(statistics);
+    EXPECT_EQ(statistics._poolResidentBytes, 0u);
+    EXPECT_EQ(statistics._poolReturnedBytes, ChunkCache::getExtentRunBytes());
+    EXPECT_EQ(statistics._lazyFreeCount, 1u);
+}
+
+TEST(ChunkCacheDecayTest, freesTheIdleRunsOfTheArenasLazilyOnATick) {
     if (ChunkCache::bypasses()) {
         GTEST_SKIP() << "the chunk cache is bypassed here, as under ASan, so no block is kept";
     }
 
     ChunkCache& cache = ChunkCache::getGlobal();
-    void* const block = ChunkCache::allocate(SMALLEST_CLASS_BYTES);
+    void* const block = ChunkCache::allocate(SMALLEST_BLOCK_BYTES);
 
     ChunkCacheStatistics held;
     cache.getStatistics(held);
 
-    ChunkCache::deallocate(block, SMALLEST_CLASS_BYTES);
+    ChunkCache::deallocate(block, SMALLEST_BLOCK_BYTES);
     ChunkCache::decayIdleBlocks(cache.getNowMilliseconds() + ChunkCache::DECAY_MILLISECONDS);
 
     ChunkCacheStatistics after;
     cache.getStatistics(after);
-    EXPECT_EQ(after._poolLazyBytes, held._poolLazyBytes + SMALLEST_CLASS_BYTES);
+    EXPECT_GT(after._lazyFreeCount, held._lazyFreeCount);
+    EXPECT_EQ(after._arenaResidentBytes, 0u);
 }

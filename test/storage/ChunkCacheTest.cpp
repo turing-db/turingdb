@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
+#include <algorithm>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -15,6 +17,7 @@
 #include <sanitizer/asan_interface.h>
 #endif
 
+#include "buffers/ChunkArena.h"
 #include "buffers/ChunkCache.h"
 #include "buffers/ChunkPages.h"
 
@@ -24,15 +27,16 @@ namespace {
 
 constexpr size_t KIBIBYTE = 1024;
 constexpr size_t MEBIBYTE = 1024 * 1024;
-constexpr size_t SMALLEST_CLASS_BYTES = 64 * KIBIBYTE;
+constexpr size_t GIBIBYTE = 1024 * MEBIBYTE;
+constexpr size_t SMALLEST_BLOCK_BYTES = ChunkCache::MIN_BLOCK_BYTES;
 
-// A block freed past its thread's cache: the thread_local holding it is made before the
-// thread's cache, so it is destroyed after it
+// A block freed past its thread's arena: the thread_local holding it is made before the
+// thread's arena, so it is destroyed after it
 class LateHolder {
 public:
     ~LateHolder() {
         if (_block) {
-            ChunkCache::deallocate(_block, SMALLEST_CLASS_BYTES);
+            ChunkCache::deallocate(_block, SMALLEST_BLOCK_BYTES);
         }
     }
 
@@ -44,11 +48,36 @@ private:
 
 thread_local LateHolder lateHolder;
 
+void freeBlock(void* block, size_t bytes) {
+    ChunkArena::getOwner(block)->deallocate(block, bytes);
 }
 
-// Blocks come from size classes of 64 KiB times 1, 1.5, 2, 3 ... up to 32 MiB. A thread keeps
-// what it frees, most recently freed first, up to its cap; the pool takes what is past it, and
-// gives back the pages of what is past its own cap.
+size_t getBlockBytes(size_t bytes) {
+    return ChunkCache::getRunBytes(bytes) - ChunkCache::getUnitBytes();
+}
+
+void writeSignature(void* block, size_t bytes) {
+    const uint64_t signature = reinterpret_cast<uintptr_t>(block) ^ bytes;
+    memcpy(block, &signature, sizeof(signature));
+    memcpy(static_cast<char*>(block) + bytes - sizeof(signature), &signature, sizeof(signature));
+}
+
+bool readsSignature(const void* block, size_t bytes) {
+    const uint64_t signature = reinterpret_cast<uintptr_t>(block) ^ bytes;
+    uint64_t first = 0;
+    uint64_t last = 0;
+    memcpy(&first, block, sizeof(first));
+    memcpy(&last, static_cast<const char*>(block) + bytes - sizeof(last), sizeof(last));
+
+    return first == signature && last == signature;
+}
+
+}
+
+// Blocks are runs of whole units in the extents of a thread's arena. A request takes the free
+// run at the lowest address that holds it, and a freed run merges with its free neighbours. An
+// extent no block uses goes to the pool past the thread cap, and the pool gives back the pages
+// of what is past its own cap.
 class ChunkCacheTest : public testing::Test {
 protected:
     static void getStatistics(const ChunkCache& cache, ChunkCacheStatistics& statistics) {
@@ -56,96 +85,118 @@ protected:
     }
 };
 
-TEST_F(ChunkCacheTest, roundsARequestUpToItsClass) {
-    EXPECT_EQ(ChunkCache::getClassIndex(1), 0u);
-    EXPECT_EQ(ChunkCache::getClassIndex(SMALLEST_CLASS_BYTES), 0u);
-    EXPECT_EQ(ChunkCache::getClassIndex(SMALLEST_CLASS_BYTES + 1), 1u);
-    EXPECT_EQ(ChunkCache::getClassBytes(1), 96 * KIBIBYTE);
-    EXPECT_EQ(ChunkCache::getClassIndex(512 * KIBIBYTE), 6u);
-    EXPECT_EQ(ChunkCache::getClassIndex(ChunkCache::MAX_BLOCK_BYTES), ChunkCache::CLASS_COUNT - 1);
-    EXPECT_EQ(ChunkCache::getClassBytes(ChunkCache::CLASS_COUNT - 1), ChunkCache::MAX_BLOCK_BYTES);
+TEST_F(ChunkCacheTest, roundsARequestUpToWholeUnits) {
+    const size_t unitBytes = ChunkCache::getUnitBytes();
+    EXPECT_EQ(unitBytes, std::min(ChunkPages::getPageSize(), 32 * KIBIBYTE));
+    EXPECT_EQ(ChunkCache::getRunBytes(SMALLEST_BLOCK_BYTES), SMALLEST_BLOCK_BYTES + unitBytes);
+    EXPECT_EQ(ChunkCache::getRunBytes(SMALLEST_BLOCK_BYTES + 1), SMALLEST_BLOCK_BYTES + 2 * unitBytes);
 
-    for (size_t classIndex = 0; classIndex < ChunkCache::CLASS_COUNT; classIndex++) {
-        const size_t classBytes = ChunkCache::getClassBytes(classIndex);
-        EXPECT_EQ(ChunkCache::getClassIndex(classBytes), classIndex);
-        EXPECT_EQ(classBytes % (16 * KIBIBYTE), 0u);
+    if (!ChunkCache::bypasses()) {
+        EXPECT_EQ(ChunkCache::getBlockBytes(SMALLEST_BLOCK_BYTES), SMALLEST_BLOCK_BYTES);
+        EXPECT_EQ(ChunkCache::getBlockBytes(SMALLEST_BLOCK_BYTES + 1), SMALLEST_BLOCK_BYTES + unitBytes);
+        EXPECT_EQ(ChunkCache::getBlockBytes(ChunkCache::MAX_BLOCK_BYTES), ChunkCache::MAX_BLOCK_BYTES);
+    }
 
-        if (classIndex + 1 < ChunkCache::CLASS_COUNT) {
-            EXPECT_EQ(ChunkCache::getClassIndex(classBytes + 1), classIndex + 1);
+    EXPECT_EQ(ChunkCache::getBlockBytes(SMALLEST_BLOCK_BYTES - 1), SMALLEST_BLOCK_BYTES - 1);
+    EXPECT_EQ(ChunkCache::getBlockBytes(ChunkCache::MAX_BLOCK_BYTES + 1), ChunkCache::MAX_BLOCK_BYTES + 1);
+}
+
+TEST_F(ChunkCacheTest, takesTheLowestFreeRunThatHoldsARequest) {
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
+
+    void* const first = arena->allocate(SMALLEST_BLOCK_BYTES);
+    void* const second = arena->allocate(SMALLEST_BLOCK_BYTES);
+    void* const third = arena->allocate(SMALLEST_BLOCK_BYTES);
+    arena->deallocate(first, SMALLEST_BLOCK_BYTES);
+    arena->deallocate(second, SMALLEST_BLOCK_BYTES);
+
+    void* const wide = arena->allocate(2 * SMALLEST_BLOCK_BYTES);
+    EXPECT_EQ(ChunkCache::getRange(wide), ChunkCache::getRange(first));
+
+    arena->deallocate(wide, 2 * SMALLEST_BLOCK_BYTES);
+    arena->deallocate(third, SMALLEST_BLOCK_BYTES);
+}
+
+// A last-in first-out list per size hands the blocks of one round to the next round in reverse,
+// so the same requests write other pages each round
+TEST_F(ChunkCacheTest, takesTheSamePagesForTheSameRequestsEveryRound) {
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
+
+    const size_t sizes[] = {
+        SMALLEST_BLOCK_BYTES,
+        3 * SMALLEST_BLOCK_BYTES + 100,
+        MEBIBYTE,
+        SMALLEST_BLOCK_BYTES,
+        5 * MEBIBYTE,
+        SMALLEST_BLOCK_BYTES,
+    };
+
+    std::vector<char*> firstRanges;
+    for (size_t round = 0; round < 4; round++) {
+        std::vector<void*> blocks;
+        std::vector<char*> ranges;
+        for (const size_t bytes : sizes) {
+            blocks.push_back(arena->allocate(bytes));
+            ranges.push_back(ChunkCache::getRange(blocks.back()));
+        }
+
+        for (size_t index = 0; index < blocks.size(); index++) {
+            arena->deallocate(blocks[index], sizes[index]);
+        }
+
+        if (round == 0) {
+            firstRanges = ranges;
+        } else {
+            EXPECT_EQ(ranges, firstRanges) << "round " << round;
         }
     }
 }
 
-TEST_F(ChunkCacheTest, handsBackTheBlockFreedLast) {
-    ChunkCache cache(16 * MEBIBYTE, 16 * MEBIBYTE);
-    ChunkThreadCache thread(&cache);
-
-    void* const first = thread.allocate(0);
-    void* const second = thread.allocate(0);
-    thread.deallocate(first, 0);
-    thread.deallocate(second, 0);
-
-    EXPECT_EQ(thread.getFreeBytes(), 2 * SMALLEST_CLASS_BYTES);
-    EXPECT_EQ(thread.allocate(0), second);
-    EXPECT_EQ(thread.allocate(0), first);
-    EXPECT_EQ(thread.getFreeBytes(), 0u);
-
-    thread.deallocate(first, 0);
-    thread.deallocate(second, 0);
-}
-
-// The cache keeps its free lists outside the blocks, so a kept block comes back as it was freed,
-// through the thread's cache and through the pool
+// The cache keeps its free runs outside the blocks, so a block comes back as it was freed,
+// through its arena and through the pool
 TEST_F(ChunkCacheTest, handsBackAKeptBlockUntouched) {
-    ChunkCache cache(SMALLEST_CLASS_BYTES, 16 * MEBIBYTE);
-    ChunkThreadCache thread(&cache);
+    ChunkCache cache(0, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
 
-    void* const kept = thread.allocate(0);
-    void* const pooled = thread.allocate(0);
-    memset(kept, 0x3c, SMALLEST_CLASS_BYTES);
-    memset(pooled, 0xc3, SMALLEST_CLASS_BYTES);
-    thread.deallocate(kept, 0);
-    thread.deallocate(pooled, 0);
+    unsigned char* const block = static_cast<unsigned char*>(arena->allocate(SMALLEST_BLOCK_BYTES));
+    memset(block, 0x3c, SMALLEST_BLOCK_BYTES);
+    arena->deallocate(block, SMALLEST_BLOCK_BYTES);
 
-    std::vector<void*> others;
-    for (size_t classIndex = 1; classIndex < 6; classIndex++) {
-        others.push_back(thread.allocate(classIndex));
+    ChunkCacheStatistics statistics;
+    getStatistics(cache, statistics);
+    ASSERT_EQ(statistics._poolResidentBytes, ChunkCache::getExtentRunBytes());
+
+    ChunkArena* const other = cache.takeArena();
+    unsigned char* const again = static_cast<unsigned char*>(other->allocate(SMALLEST_BLOCK_BYTES));
+    ASSERT_EQ(ChunkCache::getRange(again), ChunkCache::getRange(block));
+
+    unsigned char* const overlapBegin = std::max(block, again);
+    unsigned char* const overlapEnd = std::min(block, again) + SMALLEST_BLOCK_BYTES;
+    for (unsigned char* byte = overlapBegin; byte < overlapEnd; byte++) {
+        ASSERT_EQ(*byte, 0x3c) << byte - again;
     }
 
-    for (size_t classIndex = 1; classIndex < 6; classIndex++) {
-        thread.deallocate(others[classIndex - 1], classIndex);
-    }
-
-    void* const keptAgain = thread.allocate(0);
-    void* const pooledAgain = thread.allocate(0);
-    ASSERT_EQ(keptAgain, kept);
-    ASSERT_EQ(pooledAgain, pooled);
-
-    const unsigned char* const keptBytes = static_cast<const unsigned char*>(kept);
-    const unsigned char* const pooledBytes = static_cast<const unsigned char*>(pooled);
-    for (size_t offset = 0; offset < SMALLEST_CLASS_BYTES; offset++) {
-        ASSERT_EQ(keptBytes[offset], 0x3c) << offset;
-        ASSERT_EQ(pooledBytes[offset], 0xc3) << offset;
-    }
-
-    thread.deallocate(kept, 0);
-    thread.deallocate(pooled, 0);
+    other->deallocate(again, SMALLEST_BLOCK_BYTES);
 }
 
 TEST_F(ChunkCacheTest, countsTheBytesOfTheBlocksOut) {
-    ChunkCache cache(16 * MEBIBYTE, 16 * MEBIBYTE);
-    ChunkThreadCache thread(&cache);
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
 
-    void* const small = thread.allocate(1);
-    void* const large = thread.allocate(3);
+    const size_t smallBytes = 96 * KIBIBYTE;
+    const size_t largeBytes = 256 * KIBIBYTE + 1;
+    void* const small = arena->allocate(smallBytes);
+    void* const large = arena->allocate(largeBytes);
 
     ChunkCacheStatistics statistics;
     getStatistics(cache, statistics);
     EXPECT_EQ(statistics._blocksOut, 2u);
-    EXPECT_EQ(statistics._bytesOut, ChunkCache::getClassBytes(1) + ChunkCache::getClassBytes(3));
+    EXPECT_EQ(statistics._bytesOut, getBlockBytes(smallBytes) + getBlockBytes(largeBytes));
 
-    thread.deallocate(small, 1);
-    thread.deallocate(large, 3);
+    arena->deallocate(small, smallBytes);
+    arena->deallocate(large, largeBytes);
 
     getStatistics(cache, statistics);
     EXPECT_EQ(statistics._blocksOut, 0u);
@@ -158,64 +209,70 @@ TEST_F(ChunkCacheTest, countsTheBlocksTheCallingThreadTakes) {
     }
 
     const size_t before = ChunkCache::getThreadBlockCount();
-    void* const small = ChunkCache::allocate(SMALLEST_CLASS_BYTES - 1);
-    void* const classed = ChunkCache::allocate(SMALLEST_CLASS_BYTES);
+    void* const small = ChunkCache::allocate(SMALLEST_BLOCK_BYTES - 1);
+    void* const carved = ChunkCache::allocate(SMALLEST_BLOCK_BYTES);
     void* const large = ChunkCache::allocate(ChunkCache::MAX_BLOCK_BYTES + 1);
     EXPECT_EQ(ChunkCache::getThreadBlockCount() - before, 2u);
 
-    ChunkCache::deallocate(small, SMALLEST_CLASS_BYTES - 1);
-    ChunkCache::deallocate(classed, SMALLEST_CLASS_BYTES);
+    ChunkCache::deallocate(small, SMALLEST_BLOCK_BYTES - 1);
+    ChunkCache::deallocate(carved, SMALLEST_BLOCK_BYTES);
     ChunkCache::deallocate(large, ChunkCache::MAX_BLOCK_BYTES + 1);
 }
 
-TEST_F(ChunkCacheTest, givesThePoolWhatIsPastTheThreadCap) {
-    ChunkCache cache(2 * SMALLEST_CLASS_BYTES, 16 * MEBIBYTE);
-    ChunkThreadCache thread(&cache);
+// Two blocks of the largest size do not fit one extent, so each takes its own
+TEST_F(ChunkCacheTest, givesThePoolTheUnusedExtentsPastTheThreadCap) {
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
 
     std::vector<void*> blocks;
     for (size_t block = 0; block < 3; block++) {
-        blocks.push_back(thread.allocate(0));
+        blocks.push_back(arena->allocate(ChunkCache::MAX_BLOCK_BYTES));
     }
 
     for (void* const block : blocks) {
-        thread.deallocate(block, 0);
+        arena->deallocate(block, ChunkCache::MAX_BLOCK_BYTES);
     }
 
     ChunkCacheStatistics statistics;
     getStatistics(cache, statistics);
-    EXPECT_EQ(thread.getFreeBytes(), 2 * SMALLEST_CLASS_BYTES);
-    EXPECT_EQ(statistics._poolResidentBytes, SMALLEST_CLASS_BYTES);
+    EXPECT_EQ(statistics._mappedBytes, 3 * ChunkCache::EXTENT_BYTES);
+    EXPECT_EQ(statistics._poolResidentBytes, 2 * ChunkCache::getExtentRunBytes());
+    EXPECT_EQ(statistics._arenaResidentBytes, ChunkCache::getRunBytes(ChunkCache::MAX_BLOCK_BYTES));
+    EXPECT_EQ(statistics._arenaResidentBytes + statistics._arenaReturnedBytes, ChunkCache::getExtentRunBytes());
     EXPECT_EQ(statistics._blocksOut, 0u);
 }
 
 TEST_F(ChunkCacheTest, givesBackThePagesOfWhatIsPastThePoolCap) {
-    ChunkCache cache(0, SMALLEST_CLASS_BYTES);
-    ChunkThreadCache thread(&cache);
+    ChunkCache cache(0, ChunkCache::getExtentRunBytes());
+    ChunkArena* const arena = cache.takeArena();
 
-    void* const kept = thread.allocate(0);
-    void* const purged = thread.allocate(0);
-    memset(kept, 0x5a, SMALLEST_CLASS_BYTES);
-    memset(purged, 0x5a, SMALLEST_CLASS_BYTES);
+    const size_t bytes = ChunkCache::MAX_BLOCK_BYTES;
+    void* const kept = arena->allocate(bytes);
+    void* const purged = arena->allocate(bytes);
+    memset(kept, 0x5a, bytes);
+    memset(purged, 0x5a, bytes);
 
-    thread.deallocate(kept, 0);
-    thread.deallocate(purged, 0);
+    arena->deallocate(kept, bytes);
+    arena->deallocate(purged, bytes);
 
     ChunkCacheStatistics statistics;
     getStatistics(cache, statistics);
-    EXPECT_EQ(statistics._poolResidentBytes, SMALLEST_CLASS_BYTES);
-    EXPECT_EQ(statistics._poolPurgedBytes, SMALLEST_CLASS_BYTES);
+    EXPECT_EQ(statistics._poolResidentBytes, ChunkCache::getExtentRunBytes());
+    EXPECT_EQ(statistics._poolReturnedBytes, ChunkCache::getExtentRunBytes());
     EXPECT_EQ(statistics._purgeCount, 1u);
 
-    EXPECT_EQ(thread.allocate(0), kept);
-    EXPECT_EQ(thread.allocate(0), purged);
+    unsigned char* const keptAgain = static_cast<unsigned char*>(arena->allocate(bytes));
+    unsigned char* const purgedAgain = static_cast<unsigned char*>(arena->allocate(bytes));
+    ASSERT_EQ(ChunkCache::getRange(keptAgain), ChunkCache::getRange(kept));
+    ASSERT_EQ(ChunkCache::getRange(purgedAgain), ChunkCache::getRange(purged));
 
-    const unsigned char* const bytes = static_cast<const unsigned char*>(purged);
-    for (size_t offset = 0; offset < SMALLEST_CLASS_BYTES; offset += 4096) {
-        ASSERT_EQ(bytes[offset], 0) << offset;
+    for (size_t offset = ChunkCache::getUnitBytes(); offset < bytes; offset += ChunkCache::getUnitBytes()) {
+        ASSERT_EQ(keptAgain[offset], 0x5a) << offset;
+        ASSERT_EQ(purgedAgain[offset], 0) << offset;
     }
 
-    thread.deallocate(kept, 0);
-    thread.deallocate(purged, 0);
+    arena->deallocate(keptAgain, bytes);
+    arena->deallocate(purgedAgain, bytes);
 }
 
 TEST_F(ChunkCacheTest, purgesOnlyThePagesWhollyInsideARange) {
@@ -233,33 +290,44 @@ TEST_F(ChunkCacheTest, purgesOnlyThePagesWhollyInsideARange) {
     ChunkPages::release(pages, 4 * pageSize);
 }
 
-TEST_F(ChunkCacheTest, keepsABlockInTheCacheOfTheThreadFreeingIt) {
-    ChunkCache cache(16 * MEBIBYTE, 16 * MEBIBYTE);
-    ChunkThreadCache owner(&cache);
+TEST_F(ChunkCacheTest, reservesAnAlignedRange) {
+    void* const range = ChunkPages::reserveAligned(ChunkCache::EXTENT_BYTES, ChunkCache::EXTENT_BYTES);
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(range) % ChunkCache::EXTENT_BYTES, 0u);
 
-    void* const block = owner.allocate(2);
+    ChunkPages::release(range, ChunkCache::EXTENT_BYTES);
+}
 
-    size_t freedThere = 0;
-    std::thread other([&cache, block, &freedThere] {
-        ChunkThreadCache freeing(&cache);
-        freeing.deallocate(block, 2);
-        freedThere = freeing.getFreeBytes();
+TEST_F(ChunkCacheTest, returnsABlockToTheArenaOfItsExtent) {
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const owner = cache.takeArena();
+
+    constexpr size_t BLOCK_BYTES = 2 * SMALLEST_BLOCK_BYTES;
+    void* const block = owner->allocate(BLOCK_BYTES);
+    EXPECT_EQ(ChunkArena::getOwner(block), owner);
+
+    ChunkArena* freeingArena = nullptr;
+    std::thread other([&cache, &freeingArena, block] {
+        freeingArena = cache.takeArena();
+        freeBlock(block, BLOCK_BYTES);
+        cache.retireArena(freeingArena);
     });
     other.join();
 
     ChunkCacheStatistics statistics;
     getStatistics(cache, statistics);
-    EXPECT_EQ(freedThere, ChunkCache::getClassBytes(2));
-    EXPECT_EQ(owner.getFreeBytes(), 0u);
-    EXPECT_EQ(statistics._poolResidentBytes, ChunkCache::getClassBytes(2));
+    EXPECT_NE(freeingArena, owner);
+    EXPECT_EQ(freeingArena->getResidentBytes(), 0u);
+    EXPECT_EQ(owner->getResidentBytes(), ChunkCache::getRunBytes(BLOCK_BYTES));
+    EXPECT_EQ(statistics._poolResidentBytes, 0u);
     EXPECT_EQ(statistics._blocksOut, 0u);
-    EXPECT_EQ(owner.allocate(2), block);
 
-    owner.deallocate(block, 2);
+    void* const again = owner->allocate(BLOCK_BYTES);
+    EXPECT_EQ(ChunkCache::getRange(again), ChunkCache::getRange(block));
+    owner->deallocate(again, BLOCK_BYTES);
 }
 
-TEST_F(ChunkCacheTest, keepsLargeBlocksOutOfTheClasses) {
-    ChunkCache cache(16 * MEBIBYTE, 16 * MEBIBYTE);
+TEST_F(ChunkCacheTest, keepsLargeBlocksOutOfTheExtents) {
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
 
     const size_t bytes = ChunkCache::MAX_BLOCK_BYTES + 1;
     void* const block = cache.allocateLarge(bytes);
@@ -299,61 +367,56 @@ TEST_F(ChunkCacheTest, poisonsTheBlocksItKeeps) {
         GTEST_SKIP() << "ASAN_OPTIONS sets allow_user_poisoning=0; handsBackAKeptBlockUntouched covers the cache's writes";
     }
 
-    ChunkCache cache(16 * MEBIBYTE, SMALLEST_CLASS_BYTES);
-    ChunkThreadCache thread(&cache);
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, GIBIBYTE);
+    ChunkArena* const arena = cache.takeArena();
 
-    void* const block = thread.allocate(0);
-    thread.deallocate(block, 0);
+    void* const block = arena->allocate(SMALLEST_BLOCK_BYTES);
+    arena->deallocate(block, SMALLEST_BLOCK_BYTES);
     EXPECT_TRUE(__asan_address_is_poisoned(block));
 
-    void* const again = thread.allocate(0);
+    void* const again = arena->allocate(SMALLEST_BLOCK_BYTES);
     EXPECT_FALSE(__asan_address_is_poisoned(again));
-    thread.deallocate(again, 0);
+    arena->deallocate(again, SMALLEST_BLOCK_BYTES);
 }
 #endif
 
-TEST_F(ChunkCacheTest, givesThePoolABlockFreedAfterTheThreadsCache) {
+TEST_F(ChunkCacheTest, givesThePoolTheExtentOfABlockFreedAfterItsThreadExited) {
     if (ChunkCache::bypasses()) {
         GTEST_SKIP() << "the global cache is bypassed here, as under ASan; the plain and TSan builds run this path";
     }
 
     ChunkCache& cache = ChunkCache::getGlobal();
-    ChunkCacheStatistics before;
-    getStatistics(cache, before);
-
     ChunkCacheStatistics held;
     std::thread exiting([&cache, &held] {
         lateHolder.hold(nullptr);
-        lateHolder.hold(ChunkCache::allocate(SMALLEST_CLASS_BYTES));
+        lateHolder.hold(ChunkCache::allocate(SMALLEST_BLOCK_BYTES));
         getStatistics(cache, held);
     });
     exiting.join();
 
     ChunkCacheStatistics after;
     getStatistics(cache, after);
-    EXPECT_EQ(after._blocksOut, before._blocksOut);
-    EXPECT_EQ(after._poolPurgedBytes, before._poolPurgedBytes);
-    EXPECT_GE(after._poolResidentBytes, held._poolResidentBytes + SMALLEST_CLASS_BYTES);
+    EXPECT_EQ(after._blocksOut, held._blocksOut - 1);
+    EXPECT_EQ(after._purgeCount, held._purgeCount);
+    EXPECT_GE(after._poolResidentBytes, held._poolResidentBytes + ChunkCache::getExtentRunBytes());
 }
 
 // Eight queries of the 9 legs at once hold 11.7 GB of columns, so no constant cap may make the
-// free path purge: what a thread frees stays resident, in its cache or the pool
+// free path purge: what a thread frees stays resident, in its arena or the pool
 TEST_F(ChunkCacheTest, keepsWhatAQueryFreesResident) {
-    constexpr size_t FREED_BYTES = 3 * KIBIBYTE * MEBIBYTE;
+    constexpr size_t FREED_BYTES = 3 * GIBIBYTE;
+    constexpr size_t EXTENT_COUNT = FREED_BYTES / ChunkCache::MAX_BLOCK_BYTES;
     if (ChunkCache::bypasses()) {
         GTEST_SKIP() << "the global cache is bypassed here, as under ASan; the plain and TSan builds run this path";
-    } else if (ChunkPages::getPhysicalBytes() / 2 < FREED_BYTES) {
-        GTEST_SKIP() << "half of this machine's memory is under the " << FREED_BYTES << " bytes the test frees";
+    } else if (ChunkPages::getPhysicalBytes() / 2 < EXTENT_COUNT * ChunkCache::EXTENT_BYTES) {
+        GTEST_SKIP() << "half of this machine's memory is under the " << EXTENT_COUNT << " extents the test frees";
     }
 
     ChunkCache& cache = ChunkCache::getGlobal();
-    ChunkCacheStatistics before;
-    getStatistics(cache, before);
-
     ChunkCacheStatistics held;
     std::thread query([&cache, &held] {
         std::vector<void*> blocks;
-        for (size_t block = 0; block < FREED_BYTES / ChunkCache::MAX_BLOCK_BYTES; block++) {
+        for (size_t block = 0; block < EXTENT_COUNT; block++) {
             blocks.push_back(ChunkCache::allocate(ChunkCache::MAX_BLOCK_BYTES));
         }
 
@@ -367,33 +430,33 @@ TEST_F(ChunkCacheTest, keepsWhatAQueryFreesResident) {
 
     ChunkCacheStatistics after;
     getStatistics(cache, after);
-    EXPECT_EQ(after._poolPurgedBytes, before._poolPurgedBytes);
+    EXPECT_EQ(after._purgeCount, held._purgeCount);
     EXPECT_GE(after._poolResidentBytes, held._poolResidentBytes + FREED_BYTES);
 }
 
-// Threads allocate and free blocks of every class, each freeing some of the blocks another
-// allocated and reading the statistics while the others run, then exit. Every block is back
-// in the pool, and none is lost or doubled.
-TEST_F(ChunkCacheTest, accountsForEveryBlockAcrossThreads) {
+// Threads allocate and free blocks of many sizes, each freeing some of the blocks another
+// allocated and reading the statistics while the others run, then exit. No two blocks overlap,
+// every block is back in the pool, and none is lost or doubled.
+TEST_F(ChunkCacheTest, accountsForEveryRunAcrossThreads) {
     constexpr size_t THREAD_COUNT = 8;
     constexpr size_t ROUND_COUNT = 400;
 
-    ChunkCache cache(4 * MEBIBYTE, 64 * MEBIBYTE);
+    ChunkCache cache(ChunkCache::EXTENT_BYTES, 4 * GIBIBYTE);
     std::mutex handedMutex;
     std::vector<std::pair<void*, size_t>> handed;
 
     std::vector<std::thread> threads;
     for (size_t threadIndex = 0; threadIndex < THREAD_COUNT; threadIndex++) {
         threads.emplace_back([&cache, &handedMutex, &handed, threadIndex] {
-            ChunkThreadCache thread(&cache);
+            ChunkArena* const arena = cache.takeArena();
             std::mt19937 random(static_cast<unsigned>(threadIndex));
             std::vector<std::pair<void*, size_t>> held;
 
             for (size_t round = 0; round < ROUND_COUNT; round++) {
-                const size_t classIndex = random() % 8;
-                void* const block = thread.allocate(classIndex);
-                memset(block, static_cast<int>(threadIndex), 64);
-                held.emplace_back(block, classIndex);
+                const size_t bytes = SMALLEST_BLOCK_BYTES * (1 + random() % 8) + random() % 4096;
+                void* const block = arena->allocate(bytes);
+                writeSignature(block, bytes);
+                held.emplace_back(block, bytes);
 
                 if (round % 3 == 0) {
                     const std::lock_guard<std::mutex> lock(handedMutex);
@@ -410,12 +473,14 @@ TEST_F(ChunkCacheTest, accountsForEveryBlockAcrossThreads) {
                     }
 
                     if (taken.first) {
-                        thread.deallocate(taken.first, taken.second);
+                        EXPECT_TRUE(readsSignature(taken.first, taken.second));
+                        freeBlock(taken.first, taken.second);
                     }
                 }
 
                 if (held.size() > 16) {
-                    thread.deallocate(held.front().first, held.front().second);
+                    EXPECT_TRUE(readsSignature(held.front().first, held.front().second));
+                    freeBlock(held.front().first, held.front().second);
                     held.erase(held.begin());
                 }
 
@@ -425,9 +490,12 @@ TEST_F(ChunkCacheTest, accountsForEveryBlockAcrossThreads) {
                 }
             }
 
-            for (const auto& [block, classIndex] : held) {
-                thread.deallocate(block, classIndex);
+            for (const auto& [block, bytes] : held) {
+                EXPECT_TRUE(readsSignature(block, bytes));
+                freeBlock(block, bytes);
             }
+
+            cache.retireArena(arena);
         });
     }
 
@@ -435,16 +503,18 @@ TEST_F(ChunkCacheTest, accountsForEveryBlockAcrossThreads) {
         thread.join();
     }
 
-    {
-        ChunkThreadCache main(&cache);
-        for (const auto& [block, classIndex] : handed) {
-            main.deallocate(block, classIndex);
-        }
+    for (const auto& [block, bytes] : handed) {
+        EXPECT_TRUE(readsSignature(block, bytes));
+        freeBlock(block, bytes);
     }
 
     ChunkCacheStatistics statistics;
     getStatistics(cache, statistics);
+    const size_t extentCount = statistics._mappedBytes / ChunkCache::EXTENT_BYTES;
+    const size_t freeBytes = statistics._arenaResidentBytes + statistics._arenaReturnedBytes
+                           + statistics._poolResidentBytes + statistics._poolReturnedBytes;
     EXPECT_EQ(statistics._blocksOut, 0u);
     EXPECT_EQ(statistics._bytesOut, 0u);
-    EXPECT_EQ(statistics._poolResidentBytes + statistics._poolPurgedBytes, statistics._carvedBytes);
+    EXPECT_EQ(freeBytes, extentCount * ChunkCache::getExtentRunBytes());
+    EXPECT_EQ(statistics._poolResidentBytes + statistics._poolReturnedBytes, extentCount * ChunkCache::getExtentRunBytes());
 }

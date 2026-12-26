@@ -47,6 +47,24 @@ void* ChunkPages::reserve(size_t bytes) {
     return begin;
 }
 
+void* ChunkPages::reserveAligned(size_t bytes, size_t alignment) {
+    char* const range = static_cast<char*>(reserve(bytes + alignment));
+    const uintptr_t start = reinterpret_cast<uintptr_t>(range);
+    char* const aligned = reinterpret_cast<char*>((start + alignment - 1) & ~(alignment - 1));
+    const size_t headBytes = static_cast<size_t>(aligned - range);
+    const size_t tailBytes = alignment - headBytes;
+
+    if (headBytes != 0) {
+        release(range, headBytes);
+    }
+
+    if (tailBytes != 0) {
+        release(aligned + bytes, tailBytes);
+    }
+
+    return aligned;
+}
+
 void ChunkPages::purge(void* begin, size_t bytes) {
     void* pages = nullptr;
     size_t pageBytes = 0;

@@ -23,7 +23,7 @@ size_t getBlocksOut() {
 }
 
 // A column of 64 KiB or more takes its buffer from the chunk cache, and the next column of the
-// same size class on the thread takes the same block back
+// same size on the thread takes the same run back
 class ColumnChunkCacheTest : public testing::Test {
 protected:
     void SetUp() override {
@@ -46,7 +46,7 @@ TEST_F(ColumnChunkCacheTest, takesAChunkSizedBufferFromTheCache) {
     EXPECT_EQ(getBlocksOut(), blocksBefore);
 
     ColumnVector<uint64_t> next(CHUNK_ROWS);
-    EXPECT_EQ(next.data(), freed);
+    EXPECT_EQ(ChunkCache::getRange(next.data()), ChunkCache::getRange(freed));
 }
 
 TEST_F(ColumnChunkCacheTest, takesTheValuesOfANullableColumnFromTheCache) {

@@ -15,7 +15,7 @@ constexpr size_t HEADER_BYTES = sizeof(BufferChunk<uint64_t>);
 constexpr size_t RESERVED_VALUES = 16384;
 
 size_t getReservedBlockBytes() {
-    return ChunkCache::getClassBytes(ChunkCache::getClassIndex(HEADER_BYTES + RESERVED_VALUES * sizeof(uint64_t)));
+    return ChunkCache::getBlockBytes(HEADER_BYTES + RESERVED_VALUES * sizeof(uint64_t));
 }
 
 size_t getBytesOut() {
