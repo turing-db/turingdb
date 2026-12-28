@@ -253,7 +253,7 @@ def FoldConstantLayouts : Pass<"fold_constant_layouts"> {
 }
 
 def FormDependentFactors : Pass<"form_dependent_factors"> {
-    let summary = "Compute once per distinct key what a hop or a walk and the ops after it compute from that key alone, constants and parameters, as a db.dependent_factor, and join each row to the rows of its key";
+    let summary = "Compute once per distinct key what a hop or a walk and the ops after it compute from that key alone, constants and parameters, and raise on no value, as a db.dependent_factor, and join each row to the rows of its key";
     let dependentDialects = ["mlir::db::DB"];
 }
 

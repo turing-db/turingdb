@@ -272,7 +272,7 @@ public:
 
                 addInsideOp(op, carrySet);
             } else if (computesAValuePerRow(op)) {
-                if (takeAvailable(reads)) {
+                if (!mayRaise(op) && takeAvailable(reads)) {
                     addInsideOp(op, carrySet);
                 } else {
                     addOutsideOp(op);

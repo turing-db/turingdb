@@ -55,7 +55,7 @@ std::string literalList(size_t length) {
 }
 
 // 600 rows reach the hop to the compartment on 200 reactions, so two rows in three repeat a
-// reaction. The body reads the compartment's rank and multiplies each number of @param list by it.
+// reaction. The body reads the compartment's rank and compares each number of @param list with it.
 std::string comprehensionProgram(const std::string& list) {
     return R"mlir(
 func.func @main() {
@@ -64,12 +64,12 @@ func.func @main() {
   %r, %e0, %t0, %x1 = db.get_in_edges_by_type_and_label(%x, ["INPUT"], ["Reaction"], {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
   %r1, %e1, %t1, %c = db.get_out_edges_by_type_and_label(%r, ["IN"], ["Compartment"], {}) : (!db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
   %rank = db.get_node_properties(%c, "rank") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
-  %scaled = db.list_comprehension(%list, {%rank}) {
+  %compared = db.list_comprehension(%list, {%rank}) {
   ^bb0(%element: !db.column<none>, %tag: !db.column<ui64>, %rankIn: !db.column<!storage.nullable<i64>>):
-    %product = db.mul %element, %rankIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<none>
-    db.comprehension_yield %tag, %product : !db.column<none>
-  } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<none>>>
-  db.output(%scaled) names ["scaled"] : !db.column<!storage.nullable<!storage.list<none>>>
+    %equal = db.eq %element, %rankIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
+    db.comprehension_yield %tag, %equal : !db.column<!storage.bool>
+  } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<!storage.bool>>>
+  db.output(%compared) names ["compared"] : !db.column<!storage.nullable<!storage.list<!storage.bool>>>
   return
 }
 )mlir";
@@ -181,7 +181,7 @@ protected:
     IRContext _mlirContext;
 };
 
-// A property read and 100 multiplications per row: the body costs more than the lookup and the
+// A property read and 100 comparisons per row: the body costs more than the lookup and the
 // gather of its one column, counted once per element
 TEST_F(FactorRowCostTest, formsAFactorWhoseBodyRunsOverEachElementOfALongList) {
     EXPECT_EQ(countFactorsFormed(comprehensionProgram(literalList(100))), 1u);
@@ -191,7 +191,7 @@ TEST_F(FactorRowCostTest, formsAFactorWhosePredicateRunsOverEachElementOfALongLi
     EXPECT_EQ(countFactorsFormed(predicateProgram(literalList(100))), 1u);
 }
 
-// A property read and 2 multiplications per row save less than the lookup a row pays
+// A property read and 2 comparisons per row save less than the lookup a row pays
 TEST_F(FactorRowCostTest, formsNoFactorWhoseBodyRunsOverAShortList) {
     EXPECT_EQ(countFactorsFormed(comprehensionProgram(literalList(2))), 0u);
 }
