@@ -429,7 +429,10 @@ void NLExecutor::runHashJoinCollect(NLExecutionContext* context, NLFunctionData*
 
 void NLExecutor::runDependentReset(NLExecutionContext* context, NLFunctionData* data) {
     const NLDependentResetData* reset = static_cast<NLDependentResetData*>(data);
-    reset->getBuffer()->reset();
+    NLDependentBuffer* buffer = reset->getBuffer();
+
+    buffer->reset();
+    buffer->setMaxCellCount(context->getDependentJoinSettings()._maxTableCells);
 }
 
 void NLExecutor::runDependentEnter(NLExecutionContext* context, NLFunctionData* data) {
@@ -445,7 +448,7 @@ void NLExecutor::runDependentEnter(NLExecutionContext* context, NLFunctionData* 
     const std::span<const size_t> newKeyRows = buffer->getKeyRowsToCompute();
 
     const bool repeatsKeys = rowCount == 0 || knownRows >= settings._minHitRate * static_cast<double>(rowCount);
-    const bool takesTheKeys = newKeyRows.empty() || !buffer->isFull();
+    const bool takesTheKeys = buffer->holdsEveryKey() || !buffer->isFull();
     const bool keeps = repeatsKeys && takesTheKeys;
     enter->setKeeps(keeps);
 
@@ -475,8 +478,7 @@ void NLExecutor::runDependentCollect(NLExecutionContext* context, NLFunctionData
     const std::vector<const Column*>& keys = collect->getKeyColumns();
     const size_t rowCount = keys.front()->size();
 
-    const size_t cellCount = (buffer->getRowCount() + rowCount) * buffer->getColumnBuffers().size();
-    if (cellCount > context->getDependentJoinSettings()._maxTableCells) {
+    if (!buffer->fits(rowCount)) {
         buffer->abandonBatch();
         buffer->markFull();
         return;

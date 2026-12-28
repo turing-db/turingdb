@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -67,10 +68,16 @@ public:
     // Forget every key and row, keeping the column buffers' capacity
     void reset();
 
+    // The values the table may hold: one per row and column it keeps, and one per key and key
+    // column it numbers
+    void setMaxCellCount(size_t count) { _maxCellCount = count; }
+
     // Number the @param rowCount rows of @param keyColumns, one chunk per key column. A key
-    // not seen before takes the next slot. A key whose rows the table does not hold, new or
-    // not, joins the batch the body runs over next. The chunk is kept until the batch is
-    // abandoned.
+    // not seen before takes the next slot, unless the table is full, or numbering the chunk's
+    // keys could take it past its cap, which fills it. A full table numbers no key, and a row
+    // whose key it has not numbered is in no slot. A numbered key whose rows the table does
+    // not hold, new or not, joins the batch the body runs over next. The chunk is kept until
+    // the batch is abandoned.
     void enter(std::span<const Column* const> keyColumns, size_t rowCount);
 
     // The slot of each row the last enter numbered, and the first row of each key the body
@@ -83,6 +90,9 @@ public:
     // earlier one: the rows whose body the table saves once it keeps their keys
     size_t getKnownRowCount() const { return _knownRowCount; }
 
+    // Whether the table holds the rows of every key the last enter brought
+    bool holdsEveryKey() const { return _keyRowsToCompute.empty() && _unnumberedRowCount == 0; }
+
     // Drop the open batch and the rows filed under it: its keys stay numbered, the table holds
     // no row of theirs, and the chunk entered last is not kept
     void abandonBatch();
@@ -90,7 +100,7 @@ public:
     // Whether the table keeps the rows of the chunk entered last
     bool keepsChunk() const { return _keepsChunk; }
 
-    // A full table takes no new key: it reached its cap partway through a batch
+    // A full table takes no new key: it reached its cap
     bool isFull() const { return _full; }
     void markFull() { _full = true; }
 
@@ -112,8 +122,12 @@ public:
     // abandoned partway
     size_t getRowCount() const { return _bufferRowCount + _pendingSlots.size(); }
 
-    // The values the table holds: one per row and column it keeps
-    size_t getCellCount() const { return getRowCount() * _columnBuffers.size(); }
+    // The values the table holds: one per row and column it keeps, and one per key and key
+    // column it numbers
+    size_t getCellCount() const { return getRowCount() * _columnBuffers.size() + getSlotCount() * getKeys().size(); }
+
+    // Whether the table can take @param rowCount more rows within its cap
+    bool fits(size_t rowCount) const { return getCellCount() + rowCount * _columnBuffers.size() <= _maxCellCount; }
 
 private:
     NLGroupHashTable _keyTable;
@@ -126,7 +140,9 @@ private:
     std::vector<bool> _held;
     ChunkVector<size_t> _keyRowsToCompute;
     size_t _knownRowCount {0};
+    size_t _unnumberedRowCount {0};
     size_t _bufferRowCount {0};
+    size_t _maxCellCount {std::numeric_limits<size_t>::max()};
     bool _keepsChunk {false};
     bool _full {false};
 

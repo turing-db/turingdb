@@ -99,16 +99,18 @@ enum class NLGroupHashTableKind {
 };
 
 // The rows of a step mapped to their groups. A group the step creates takes the next dense index,
-// and the row that created it is kept.
+// and the row that created it is kept. An assignment that creates no group, as ClickHouse's
+// aggregation past max_rows_to_group_by, leaves a row whose key no group holds in NO_GROUP.
 class NLGroupAssignment {
 public:
     static constexpr size_t NO_GROUP = std::numeric_limits<size_t>::max();
 
-    NLGroupAssignment(std::span<size_t> groups, ChunkVector<size_t>& newGroupRows, size_t& groupCount);
+    NLGroupAssignment(std::span<size_t> groups, ChunkVector<size_t>& newGroupRows, size_t& groupCount, bool createsGroups);
     ~NLGroupAssignment();
 
     size_t getRowCount() const { return _groups.size(); }
     size_t getGroupCount() const { return _groupCount; }
+    bool createsGroups() const { return _createsGroups; }
 
     void setGroup(size_t row, size_t group) { _groups[row] = group; }
     size_t createGroup(size_t row);
@@ -118,6 +120,7 @@ private:
     std::span<size_t> _groups;
     ChunkVector<size_t>& _newGroupRows;
     size_t& _groupCount;
+    bool _createsGroups {true};
 };
 
 // The table of a group hash table without a key: every row falls in the one group of the empty key
@@ -246,6 +249,10 @@ public:
     template <typename CreateValue>
     size_t findOrCreateWrittenKey(CreateValue&& createValue);
 
+    // The value of @param key, or NO_VALUE for a key no cell holds
+    size_t find(std::string_view key) const;
+    size_t findWrittenKey() const { return find(_key.getBytes()); }
+
     void clear();
 
 private:
@@ -264,6 +271,9 @@ private:
 
     template <typename KeepKey, typename CreateValue>
     size_t findOrCreateKept(std::string_view key, KeepKey&& keepKey, CreateValue&& createValue);
+
+    // The slot of the cell holding @param key, or of the empty cell it would take
+    size_t findSlot(std::string_view key, uint64_t hash) const;
 };
 
 // The table of one string key, ClickHouse's key_string. Element is the column's element, a
@@ -295,10 +305,16 @@ private:
 // it holds is not serialized again
 class NLNumberedKey {
 public:
+    static constexpr uint64_t NO_NUMBER = NLByteKeyCells::NO_VALUE;
+
     explicit NLNumberedKey(NLKeyAppendFunction keyAppend);
     ~NLNumberedKey();
 
     void number(const Column* column, size_t rowCount);
+
+    // The numbers the values of the rows already have, NO_NUMBER for a value never numbered
+    void lookUp(const Column* column, size_t rowCount);
+
     uint64_t getNumber(size_t row) const { return _rowNumbers[row]; }
     void clear();
 
@@ -308,6 +324,10 @@ private:
     size_t _numberCount {0};
     ChunkVector<uint64_t> _rowNumbers;
 
+    template <bool NumbersNewValues>
+    void numberRows(const Column* column, size_t rowCount);
+
+    template <bool NumbersNewValues>
     uint64_t numberOf(const Column* column, size_t row);
 };
 
@@ -351,6 +371,9 @@ public:
     // Map each of the rowCount rows of keyColumns, one chunk per key, to its group, creating a
     // group for each key seen for the first time
     void assign(std::span<const Column* const> keyColumns, size_t rowCount);
+
+    // assign creating no group: a row whose key no group holds is in NLGroupAssignment::NO_GROUP
+    void find(std::span<const Column* const> keyColumns, size_t rowCount);
 
     // The group of each row the last assign mapped, and the rows that created a group, in order
     const ColumnVector<size_t>* getRowGroupColumn() const { return &_rowGroups; }
@@ -401,6 +424,8 @@ private:
 
     template <typename PackedTable>
     void choosePackedTable(size_t bitmapBytes);
+
+    void assignRows(std::span<const Column* const> keyColumns, size_t rowCount, bool createsGroups);
 };
 
 }

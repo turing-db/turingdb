@@ -258,3 +258,5 @@ add_turing_test(test_query_ir_collect_tag_merge CollectTagMergeTest.cpp)
 
 # A grouped sink fed a step's rows out of the order of their row tags emits its groups in the order the tags make them in.
 add_turing_test(test_query_ir_group_emission_order GroupEmissionOrderTest.cpp)
+
+add_ir_tests(test_query_ir_group_hash_table_find GroupHashTableFindTest.cpp)

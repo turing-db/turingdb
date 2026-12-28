@@ -92,7 +92,7 @@ protected:
 
             std::vector<size_t> groups(ROW_COUNT, NLGroupAssignment::NO_GROUP);
             ChunkVector<size_t> newGroupRows;
-            NLGroupAssignment assignment(groups, newGroupRows, groupCount);
+            NLGroupAssignment assignment(groups, newGroupRows, groupCount, true);
 
             const Column* keyColumn = &column;
             table.assign(std::span<const Column* const> {&keyColumn, 1}, assignment);

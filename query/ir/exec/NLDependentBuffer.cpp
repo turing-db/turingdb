@@ -76,6 +76,7 @@ void NLDependentBuffer::reset() {
     _held.clear();
     _keyRowsToCompute.clear();
     _knownRowCount = 0;
+    _unnumberedRowCount = 0;
     _bufferRowCount = 0;
     _keepsChunk = false;
     _full = false;
@@ -87,7 +88,15 @@ void NLDependentBuffer::reset() {
 void NLDependentBuffer::enter(std::span<const Column* const> keyColumns, size_t rowCount) {
     const size_t knownSlotCount = _runs.size();
 
-    _keyTable.assign(keyColumns, rowCount);
+    if (getCellCount() + rowCount * keyColumns.size() > _maxCellCount) {
+        _full = true;
+    }
+
+    if (_full) {
+        _keyTable.find(keyColumns, rowCount);
+    } else {
+        _keyTable.assign(keyColumns, rowCount);
+    }
 
     const size_t slotCount = _keyTable.getGroupCount();
     _runs.resize(slotCount);
@@ -96,17 +105,21 @@ void NLDependentBuffer::enter(std::span<const Column* const> keyColumns, size_t 
 
     const std::span<const size_t> slots = _keyTable.getRowGroups();
     _keyRowsToCompute.clear();
-    _knownRowCount = rowCount - (slotCount - knownSlotCount);
+    _unnumberedRowCount = 0;
     _keepsChunk = true;
 
     for (size_t row = 0; row < rowCount; row++) {
         const size_t slot = slots[row];
-        if (!_held[slot] && _batchPositions[slot] == NO_BATCH_POSITION) {
+        if (slot == NLGroupAssignment::NO_GROUP) {
+            _unnumberedRowCount++;
+        } else if (!_held[slot] && _batchPositions[slot] == NO_BATCH_POSITION) {
             _batchPositions[slot] = _batchSlots.size();
             _batchSlots.push_back(slot);
             _keyRowsToCompute.push_back(row);
         }
     }
+
+    _knownRowCount = rowCount - (slotCount - knownSlotCount) - _unnumberedRowCount;
 }
 
 void NLDependentBuffer::abandonBatch() {
