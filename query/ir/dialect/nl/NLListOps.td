@@ -65,7 +65,7 @@ def MakeMap : NLOp<"make_map", [Pure, RowAlignedThroughOperands, InferTypeOpAdap
 /**
 * KeepRecords
 */
-def KeepRecords : NLOp<"keep_records", [RowAlignedThroughOperands, InferTypeOpAdaptor]> {
+def KeepRecords : NLOp<"keep_records", [MemoryEffects<[MemRead, MemWrite]>, RowAlignedThroughOperands, InferTypeOpAdaptor]> {
   let summary = "Append each row's record to the table of its type and name the row it wrote";
   let description = [{
     What a record that outlives its step is kept as. Row r of every operand is appended,
@@ -186,7 +186,7 @@ def MergeMaps : NLOp<"merge_maps", [Pure, RowAlignedThroughOperands]> {
 /**
 * StaticMapKey
 */
-def StaticMapKey : NLOp<"static_map_key", [Pure, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def StaticMapKey : NLOp<"static_map_key", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of one value of a map chunk, by a key fixed at plan time";
   let description = [{
     Imperative counterpart of db.static_map_key. Row r of the result views the value row r's
@@ -215,7 +215,7 @@ def StaticMapKey : NLOp<"static_map_key", [Pure, ConstantThroughOperands, RowAli
 /**
 * Range
 */
-def Range : NLOp<"range", [Pure, RowAlignedThroughOperands]> {
+def Range : NLOp<"range", [MayRaise, RowAlignedThroughOperands]> {
   let summary = "Row-wise build of the list of integers each row's bounds span";
 
   let description = [{
@@ -246,7 +246,7 @@ def Range : NLOp<"range", [Pure, RowAlignedThroughOperands]> {
 /**
 * ListSlice
 */
-def ListSlice : NLOp<"list_slice", [Pure, RowAlignedThroughOperands, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def ListSlice : NLOp<"list_slice", [MayRaise, RowAlignedThroughOperands, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of the run of a list its bounds span";
 
   let description = [{
@@ -277,7 +277,7 @@ def ListSlice : NLOp<"list_slice", [Pure, RowAlignedThroughOperands, AttrSizedOp
 /**
 * SortMulti
 */
-def SortMulti : NLOp<"sort_multi", [Pure, RowAlignedThroughOperands, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def SortMulti : NLOp<"sort_multi", [MayRaise, RowAlignedThroughOperands, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise sort of a list of maps on the values of some keys";
 
   let description = [{
@@ -319,7 +319,7 @@ def SortMulti : NLOp<"sort_multi", [Pure, RowAlignedThroughOperands, AttrSizedOp
 //   %m = nl.percentile_cont %values, %p
 //          : (!nl.chunk<!storage.list<i64>>, !nl.chunk<!storage.nullable<f64>>)
 //          -> !nl.chunk<!storage.nullable<f64>>
-class NLPercentileOp<string mnemonic> : NLOp<mnemonic, [NoMemoryEffect, RowAlignedThroughOperands]> {
+class NLPercentileOp<string mnemonic> : NLOp<mnemonic, [MayRaise, RowAlignedThroughOperands]> {
   let summary = "Row-wise read of a percentile of the numbers a list holds";
 
   let arguments = (ins NLChunk:$list, NLChunk:$percentile);
@@ -334,7 +334,7 @@ def PercentileDisc : NLPercentileOp<"percentile_disc">;
 /**
 * ListComprehension
 */
-def ListComprehension : NLOp<"list_comprehension", [Pure, RowAlignedThroughOperands]> {
+def ListComprehension : NLOp<"list_comprehension", [RecursiveMemoryEffects, RecursivelySpeculatable, RowAlignedThroughOperands]> {
   let summary = "Row-wise build of one list per row out of the elements of that row's list";
 
   let description = [{
@@ -382,7 +382,7 @@ def ListComprehension : NLOp<"list_comprehension", [Pure, RowAlignedThroughOpera
 /**
 * ListPredicate
 */
-def ListPredicate : NLOp<"list_predicate", [Pure, RowAlignedThroughOperands]> {
+def ListPredicate : NLOp<"list_predicate", [RecursiveMemoryEffects, RecursivelySpeculatable, RowAlignedThroughOperands]> {
   let summary = "Row-wise decision of whether a predicate holds for the elements of that row's list";
 
   let description = [{
@@ -423,7 +423,7 @@ def ListPredicate : NLOp<"list_predicate", [Pure, RowAlignedThroughOperands]> {
 /**
 * Reduce
 */
-def Reduce : NLOp<"reduce", [Pure, RowAlignedThroughOperands]> {
+def Reduce : NLOp<"reduce", [RecursiveMemoryEffects, RecursivelySpeculatable, RowAlignedThroughOperands]> {
   let summary = "Row-wise fold of the elements of each row's list into one value per row";
 
   let description = [{
@@ -481,7 +481,7 @@ def ReduceYield : NLOp<"reduce_yield", [Pure, Terminator, ParentOneOf<["Reduce",
 /**
 * AllReduce
 */
-def AllReduce : NLOp<"all_reduce", [Pure, RowAlignedThroughOperands]> {
+def AllReduce : NLOp<"all_reduce", [RecursiveMemoryEffects, RecursivelySpeculatable, RowAlignedThroughOperands]> {
   let summary = "Row-wise decision of whether a predicate holds after every step of a fold over that row's list";
 
   let description = [{
@@ -557,7 +557,7 @@ def ComprehensionYield : NLOp<"comprehension_yield",
   }];
 }
 
-def ListIndex : NLOp<"list_index", [Pure, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def ListIndex : NLOp<"list_index", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of one element of a list chunk, by position";
   let description = [{
       %e = nl.list_index %xs, %i : (!nl.chunk<!storage.list<!storage.any>>, !nl.chunk<i64>) -> !nl.chunk<!storage.any>
@@ -578,7 +578,7 @@ def ListIndex : NLOp<"list_index", [Pure, ConstantThroughOperands, RowAlignedThr
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def DynamicMapKey : NLOp<"dynamic_map_key", [Pure, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def DynamicMapKey : NLOp<"dynamic_map_key", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of one value of a map chunk, by a key read per row";
   let description = [{
     Imperative counterpart of db.dynamic_map_key. Row r of the result views the value row
@@ -604,7 +604,7 @@ def DynamicMapKey : NLOp<"dynamic_map_key", [Pure, ConstantThroughOperands, RowA
   let assemblyFormat = "$map `,` $key attr-dict `:` functional-type(operands, results)";
 }
 
-def ContainerIndex : NLOp<"container_index", [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def ContainerIndex : NLOp<"container_index", [MayRaise, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise read of an element of a list or a value of a map, by an index read per row";
   let description = [{
     Imperative counterpart of db.container_index. Row r reads the element row r's list holds

@@ -10,7 +10,7 @@ include "DBTypes.td"
 /**
 * CrossProduct
 */
-def CrossProduct : TuringOp<"cross_product", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRowSource", "getYieldedResultOffset"]>, RowOrderOpInterface]> {
+def CrossProduct : TuringOp<"cross_product", [RecursiveMemoryEffects, RecursivelySpeculatable, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRowSource", "getYieldedResultOffset"]>, RowOrderOpInterface]> {
   let summary = "Cross every row of one column dataflow with every row of another";
 
   let description = [{
@@ -39,7 +39,7 @@ def CrossProduct : TuringOp<"cross_product", [Pure, DeclareOpInterfaceMethods<Co
 
     The result types are not spelled after the regions; the parser recovers them
     from the two yields and the verifier checks they line up. Reading the graph
-    is deterministic, so the op is Pure.
+    is deterministic, so the op has the effects of its regions alone.
   }];
 
   // The results are the concatenation of the two factors' yielded columns; the
@@ -65,7 +65,7 @@ def CrossProduct : TuringOp<"cross_product", [Pure, DeclareOpInterfaceMethods<Co
 /**
 * HashJoin
 */
-def HashJoin : TuringOp<"hash_join", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRowSource", "getYieldedResultOffset"]>, RowOrderOpInterface]> {
+def HashJoin : TuringOp<"hash_join", [RecursiveMemoryEffects, RecursivelySpeculatable, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRowSource", "getYieldedResultOffset"]>, RowOrderOpInterface]> {
   let summary = "Cross two column dataflows, keeping the rows their key columns agree on";
 
   let description = [{
@@ -103,7 +103,7 @@ def HashJoin : TuringOp<"hash_join", [Pure, DeclareOpInterfaceMethods<ColumnCarr
 
     As on db.cross_product the result types are not spelled after the regions;
     the parser recovers them from the two yields and the verifier checks they line
-    up. Reading the graph is deterministic, so the op is Pure.
+    up. Reading the graph is deterministic, so the op has the effects of its regions alone.
   }];
 
   // Which column of each factor's yield carries the join key: the left factor's,
@@ -134,7 +134,7 @@ def HashJoin : TuringOp<"hash_join", [Pure, DeclareOpInterfaceMethods<ColumnCarr
 /**
 * DependentFactor
 */
-def DependentFactor : TuringOp<"dependent_factor", [Pure, KeepsRowsApart]> {
+def DependentFactor : TuringOp<"dependent_factor", [RecursiveMemoryEffects, RecursivelySpeculatable, KeepsRowsApart]> {
   let summary = "Hold a dataflow over a key, whose rows every join naming it reads once per key";
 
   let description = [{

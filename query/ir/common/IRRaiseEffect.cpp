@@ -21,6 +21,10 @@ void db::addRaiseEffect(mlir::Operation* operation, llvm::SmallVectorImpl<mlir::
     }
 }
 
+bool db::runsWithoutRaisingItself(mlir::Operation* operation) {
+    return operation->hasTrait<mlir::OpTrait::RecursivelySpeculatableImplTrait>() || mlir::isSpeculatable(operation);
+}
+
 bool db::hasNoEffectButRaising(mlir::Operation* operation) {
     const std::optional<llvm::SmallVector<mlir::MemoryEffects::EffectInstance>> effects = mlir::getEffectsRecursively(operation);
     if (!effects) {

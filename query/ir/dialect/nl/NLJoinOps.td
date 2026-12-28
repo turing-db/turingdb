@@ -70,7 +70,7 @@ def CrossProduct : NLOp<"cross_product", [Pure, InferTypeOpAdaptor, AttrSizedOpe
 // NOT Pure: each nl.hash_join_buffer is a distinct build side, so two must never
 // be CSE'd into one, and an unread one must not be DCE'd - resetting its buffers
 // and its key index is a side effect (like nl.sort_buffer).
-def HashJoinBuffer : NLOp<"hash_join_buffer", []> {
+def HashJoinBuffer : NLOp<"hash_join_buffer", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and reset) the build side of one hash join";
   let description = [{
     Sits at the top of the block the join's two loop nests are rooted in - the
@@ -100,7 +100,7 @@ def HashJoinBuffer : NLOp<"hash_join_buffer", []> {
 // NOT Pure: it appends the current chunk's rows to the handle's buffers and
 // indexes their keys, so it must run exactly where it sits, once per build-loop
 // step, and must not be hoisted, CSE'd or eliminated.
-def HashJoinCollect : NLOp<"hash_join_collect", []> {
+def HashJoinCollect : NLOp<"hash_join_collect", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Append this step's chunk of every build column to a hash join";
   let description = [{
     Runs in the build loop body, once per step. Appends the current chunk of each
@@ -191,7 +191,7 @@ def HashJoinProbe : NLOp<"hash_join_probe", [Pure, DeclareOpInterfaceMethods<Vie
 */
 // NOT Pure: each nl.dependent_buffer is the table of one factor, so two must never be
 // CSE'd into one, and emptying it at the start of the run is a side effect.
-def DependentBuffer : NLOp<"dependent_buffer", []> {
+def DependentBuffer : NLOp<"dependent_buffer", [MemoryEffects<[MemAlloc]>]> {
   let summary = "Create the table of the rows a dependent factor makes for each key";
   let description = [{
     Sits at the top of the program, so the table lives for the whole run and every join
@@ -212,7 +212,7 @@ def DependentBuffer : NLOp<"dependent_buffer", []> {
 * DependentEnter
 */
 // NOT Pure: it gives the keys it has not seen a slot of the table.
-def DependentEnter : NLOp<"dependent_enter", [InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def DependentEnter : NLOp<"dependent_enter", [MemoryEffects<[MemRead, MemWrite]>, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Number the keys of a chunk in a dependent join's table";
   let description = [{
     Gives each row of the chunk the slot of its key, and a key the table has not seen a
@@ -241,7 +241,7 @@ def DependentEnter : NLOp<"dependent_enter", [InferTypeOpAdaptor, DeclareOpInter
 * DependentCollect
 */
 // NOT Pure: it appends the current chunk's rows to the table, so it runs exactly where it sits.
-def DependentCollect : NLOp<"dependent_collect", [AttrSizedOperandSegments]> {
+def DependentCollect : NLOp<"dependent_collect", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "File the rows a dependent factor's body makes under the slots of their keys";
   let description = [{
     Runs in the innermost loop of the factor's body. `keys` are the key as the body left
@@ -270,7 +270,7 @@ def DependentCollect : NLOp<"dependent_collect", [AttrSizedOperandSegments]> {
 * DependentKept
 */
 // NOT Pure: the answer changes as the collects of the body run.
-def DependentKept : NLOp<"dependent_kept", []> {
+def DependentKept : NLOp<"dependent_kept", [MemoryEffects<[MemRead]>]> {
   let summary = "Say whether a dependent join keeps the rows of the chunk it entered last";
   let description = [{
     Runs after the factor's body. It holds when the enter chose to keep the chunk's rows
@@ -295,9 +295,9 @@ def DependentKept : NLOp<"dependent_kept", []> {
 /**
 * DependentProbe
 */
-// Pure: given a filled table it pairs the same rows with the same chunk, and it writes only
-// its own result chunks.
-def DependentProbe : NLOp<"dependent_probe", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
+// Given a filled table it pairs the same rows with the same chunk, and it writes only its own
+// result chunks: its one effect is a raise of its condition.
+def DependentProbe : NLOp<"dependent_probe", [RecursiveMemoryEffects, RecursivelySpeculatable, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create an iterator over each row paired with the rows of its slot";
   let description = [{
     Stands where nl.hash_join_probe stands: for each row of the chunk, in order, it pairs

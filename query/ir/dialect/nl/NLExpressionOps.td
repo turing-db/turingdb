@@ -91,7 +91,7 @@ def RowConstant : NLOp<"row_constant", [Pure, ConstantResult, SameOperandsAndRes
 /**
 * Add
 */
-def Add : NLOp<"add", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Add : NLOp<"add", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise addition of two value chunks";
   let description = [{
       Result type is determined by the types (e.g. int -> double promotion
@@ -106,7 +106,7 @@ def Add : NLOp<"add", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def Concat : NLOp<"concat", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Concat : NLOp<"concat", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise concatenation of two string or two list chunks";
   let description = [{
       %r = nl.concat %x, %y : (!nl.chunk<!storage.string>, !nl.chunk<!storage.string>) -> !nl.chunk<!storage.string>
@@ -119,7 +119,7 @@ def Concat : NLOp<"concat", [Pure, ConstantThroughOperands, RowAlignedThroughOpe
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def Sub : NLOp<"sub", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Sub : NLOp<"sub", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise subtraction of two value chunks";
   let description = [{
       Result type is determined by the types (e.g. int -> double promotion
@@ -134,7 +134,7 @@ def Sub : NLOp<"sub", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def Mul : NLOp<"mul", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Mul : NLOp<"mul", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise multiplication of two value chunks";
   let description = [{
       Result type is determined by the types (e.g. int -> double promotion
@@ -149,7 +149,7 @@ def Mul : NLOp<"mul", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def Div : NLOp<"div", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Div : NLOp<"div", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise division of two value chunks";
   let description = [{
       Result type is determined by the types (e.g. int -> double promotion
@@ -165,7 +165,7 @@ def Div : NLOp<"div", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def Mod : NLOp<"mod", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Mod : NLOp<"mod", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise modulo of two value chunks";
   let description = [{
       Modulo by zero throws.
@@ -179,7 +179,7 @@ def Mod : NLOp<"mod", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def Pow : NLOp<"pow", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Pow : NLOp<"pow", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise exponentiation of two value chunks";
   let description = [{
       %r = nl.pow %x, %y : (!nl.chunk<i64>, !nl.chunk<i64>) -> !nl.chunk<f64>
@@ -403,7 +403,7 @@ def InTable : NLOp<"in_table", [Pure, RowAlignedWithFirstOperand]> {
 // NOT Pure: each nl.lazy_slot is a slot of its own, so two must never be CSE'd into one,
 // and emptying it each time its block runs is a side effect, as resetting an nl.count is.
 // ConstantResult: each value it holds stands for every row of the run.
-def LazySlot : NLOp<"lazy_slot", [ConstantResult, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def LazySlot : NLOp<"lazy_slot", [MemoryEffects<[MemAlloc]>, ConstantResult, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Open an empty slot for the values an nl.lazy_fill computes";
   let description = [{
     Each run of the block holding it opens the slot empty, so the nl.lazy_fill naming it
@@ -429,7 +429,7 @@ def LazySlot : NLOp<"lazy_slot", [ConstantResult, DeclareOpInterfaceMethods<View
 * LazyFill
 */
 // NOT Pure: it fills its slot, and its region may raise, so it runs exactly where it sits.
-def LazyFill : NLOp<"lazy_fill", [DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getRegionStepBlock"]>]> {
+def LazyFill : NLOp<"lazy_fill", [RecursiveMemoryEffects, MemoryEffects<[MemWrite]>, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getRegionStepBlock"]>]> {
   let summary = "Compute values over constants in the first step a row reaches, and keep them";
   let description = [{
     The region computes over the one row its argument holds and yields one row of each
@@ -492,7 +492,7 @@ def IndexOf : NLOp<"index_of", [Pure, ConstantThroughOperands, RowAlignedThrough
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def And : NLOp<"and", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def And : NLOp<"and", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise logical AND of two boolean chunks";
   let description = [{
       Three-valued (Kleene) logic: null AND false is false, null AND true is
@@ -507,7 +507,7 @@ def And : NLOp<"and", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def Or : NLOp<"or", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Or : NLOp<"or", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise logical OR of two boolean chunks";
   let description = [{
       Three-valued (Kleene) logic: null OR true is true, null OR false is
@@ -522,7 +522,7 @@ def Or : NLOp<"or", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> 
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def Xor : NLOp<"xor", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Xor : NLOp<"xor", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise logical XOR of two boolean chunks";
   let description = [{
       %r = nl.xor %x, %y : (!nl.chunk<!storage.nullable<i1>>, !nl.chunk<i1>) -> !nl.chunk<!storage.nullable<i1>>
@@ -534,7 +534,7 @@ def Xor : NLOp<"xor", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def Not : NLOp<"not", [Pure, ConstantThroughOperands, RowAlignedThroughOperands]> {
+def Not : NLOp<"not", [MayRaise, ConstantThroughOperands, RowAlignedThroughOperands]> {
   let summary = "Row-wise logical NOT of a boolean chunk";
   let description = [{
       Three-valued logic: NOT null is null, so the result is nullable when the
@@ -561,7 +561,7 @@ def ToNullable : NLOp<"to_nullable", [Pure, ConstantThroughOperands, RowAlignedT
   let assemblyFormat = "$operand attr-dict `:` functional-type(operands, results)";
 }
 
-def CheckedCast : NLOp<"checked_cast", [NoMemoryEffect, RowAlignedThroughOperands]> {
+def CheckedCast : NLOp<"checked_cast", [MayRaise, RowAlignedThroughOperands]> {
   let summary = "Read the node or the relationship each tagged cell of a chunk holds";
   let description = [{
       db.checked_cast lowers to this. A null cell, and every row of a null literal, reads

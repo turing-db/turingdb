@@ -7,8 +7,8 @@ include "NLDialect.td"
 include "NLTypes.td"
 include "StorageEnums.td"
 
-class NLUnaryFunctionOp<string mnemonic, list<Trait> extraTraits = []>
-    : NLOp<mnemonic, !listconcat([Pure, RowAlignedThroughOperands], extraTraits)> {
+class NLUnaryFunctionOp<string mnemonic, list<Trait> extraTraits = [], list<Trait> effects = [MayRaise]>
+    : NLOp<mnemonic, !listconcat(effects, [RowAlignedThroughOperands], extraTraits)> {
   let summary = "Apply a unary scalar function row-wise to a value chunk";
 
   let arguments = (ins NLChunk:$operand);
@@ -35,10 +35,10 @@ def ToDuration : NLUnaryFunctionOp<"to_duration", [ConstantThroughOperands]>;
 def ToPoint : NLUnaryFunctionOp<"to_point", [ConstantThroughOperands]>;
 def ToString : NLUnaryFunctionOp<"to_string", [ConstantThroughOperands]>;
 
-def ToIntegerOrNull : NLUnaryFunctionOp<"to_integer_or_null", [ConstantThroughOperands]>;
-def ToFloatOrNull : NLUnaryFunctionOp<"to_float_or_null", [ConstantThroughOperands]>;
-def ToBooleanOrNull : NLUnaryFunctionOp<"to_boolean_or_null", [ConstantThroughOperands]>;
-def ToStringOrNull : NLUnaryFunctionOp<"to_string_or_null", [ConstantThroughOperands]>;
+def ToIntegerOrNull : NLUnaryFunctionOp<"to_integer_or_null", [ConstantThroughOperands], [Pure]>;
+def ToFloatOrNull : NLUnaryFunctionOp<"to_float_or_null", [ConstantThroughOperands], [Pure]>;
+def ToBooleanOrNull : NLUnaryFunctionOp<"to_boolean_or_null", [ConstantThroughOperands], [Pure]>;
+def ToStringOrNull : NLUnaryFunctionOp<"to_string_or_null", [ConstantThroughOperands], [Pure]>;
 
 def ToIntegerList : NLUnaryFunctionOp<"to_integer_list", [ConstantThroughOperands]>;
 def ToFloatList : NLUnaryFunctionOp<"to_float_list", [ConstantThroughOperands]>;
@@ -109,7 +109,7 @@ def ElementID : NLUnaryFunctionOp<"element_id", [ConstantThroughOperands]>;
 
 // db.entity_id_of lowers to this: the node or edge chunk naming, row for row, the entity each
 // value of its operand names by its ID, the invalid ID where it names none
-def EntityIDOf : NLUnaryFunctionOp<"entity_id_of", [ConstantThroughOperands]> {
+def EntityIDOf : NLUnaryFunctionOp<"entity_id_of", [ConstantThroughOperands], [Pure]> {
   let hasVerifier = 1;
 }
 
@@ -158,7 +158,7 @@ class NLNormalFormFunctionOp<string mnemonic> : NLUnaryFunctionOp<mnemonic, [Con
 def Normalize : NLNormalFormFunctionOp<"normalize">;
 def IsNormalized : NLNormalFormFunctionOp<"is_normalized">;
 
-def Substring : NLOp<"substring", [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def Substring : NLOp<"substring", [MayRaise, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise substring [start, start + length)";
 
   let arguments = (ins NLChunk:$string, NLChunk:$start, Optional<NLChunk>:$length);
@@ -167,7 +167,7 @@ def Substring : NLOp<"substring", [Pure, RowAlignedThroughOperands, DeclareOpInt
   let assemblyFormat = "$string `,` $start (`,` $length^)? attr-dict `:` functional-type(operands, results)";
 }
 
-def Split : NLOp<"split", [Pure, RowAlignedThroughOperands]> {
+def Split : NLOp<"split", [MayRaise, RowAlignedThroughOperands]> {
   let summary = "Row-wise split on a delimiter, or on every delimiter of a list";
 
   let arguments = (ins NLChunk:$string, NLChunk:$delimiter);
@@ -177,7 +177,7 @@ def Split : NLOp<"split", [Pure, RowAlignedThroughOperands]> {
   let assemblyFormat = "$string `,` $delimiter attr-dict `:` functional-type(operands, results)";
 }
 
-class NLStringEndOp<string mnemonic> : NLOp<mnemonic, [Pure, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+class NLStringEndOp<string mnemonic> : NLOp<mnemonic, [MayRaise, RowAlignedThroughOperands, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Row-wise run of characters at one end of a string";
 
   let arguments = (ins NLChunk:$string, NLChunk:$length);
@@ -189,7 +189,7 @@ class NLStringEndOp<string mnemonic> : NLOp<mnemonic, [Pure, RowAlignedThroughOp
 def Left : NLStringEndOp<"left">;
 def Right : NLStringEndOp<"right">;
 
-def Replace : NLOp<"replace", [Pure, RowAlignedThroughOperands]> {
+def Replace : NLOp<"replace", [MayRaise, RowAlignedThroughOperands]> {
   let summary = "Row-wise replacement of every occurrence of a search string";
 
   let arguments = (ins NLChunk:$string, NLChunk:$search, NLChunk:$replacement);
@@ -198,7 +198,7 @@ def Replace : NLOp<"replace", [Pure, RowAlignedThroughOperands]> {
   let assemblyFormat = "$string `,` $search `,` $replacement attr-dict `:` functional-type(operands, results)";
 }
 
-def PointDistance : NLOp<"point_distance", [Pure, RowAlignedThroughOperands]> {
+def PointDistance : NLOp<"point_distance", [MayRaise, RowAlignedThroughOperands]> {
   let summary = "Row-wise distance between two points, null across CRSs";
 
   let arguments = (ins NLChunk:$lhs, NLChunk:$rhs);
@@ -207,7 +207,7 @@ def PointDistance : NLOp<"point_distance", [Pure, RowAlignedThroughOperands]> {
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
-def PointWithinBBox : NLOp<"point_within_bbox", [Pure, RowAlignedThroughOperands]> {
+def PointWithinBBox : NLOp<"point_within_bbox", [MayRaise, RowAlignedThroughOperands]> {
   let summary = "Row-wise test of a point against a box, null unless the three share a CRS";
 
   let arguments = (ins NLChunk:$point, NLChunk:$lowerLeft, NLChunk:$upperRight);

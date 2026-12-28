@@ -8,6 +8,8 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include "IRRaiseEffect.h"
+
 using namespace db;
 
 namespace {
@@ -31,8 +33,9 @@ bool computesThroughOperands(mlir::Operation* operation) {
     return operation->hasTrait<mlir::OpTrait::ConstantThroughOperands>();
 }
 
-bool computesThroughOperandsWithoutRaising(mlir::Operation* operation) {
-    return computesThroughOperands(operation) && runsWithoutRaising(operation);
+bool computesConstantsThroughOperands(mlir::Operation* operation) {
+    const bool computesWhereItStands = operation->hasTrait<mlir::OpTrait::RunsWhereItStands>() || runsWithoutRaising(operation);
+    return computesThroughOperands(operation) && computesWhereItStands;
 }
 
 bool isConstantColumn(mlir::Value root,
@@ -129,20 +132,20 @@ bool db::isFunctionArgument(mlir::Value value) {
 
 bool db::yieldsConstantColumn(mlir::Value value) {
     llvm::DenseMap<mlir::Value, bool> classified;
-    return isConstantColumn(value, holdsOneValueForEveryRow, computesThroughOperandsWithoutRaising, classified);
+    return isConstantColumn(value, holdsOneValueForEveryRow, computesConstantsThroughOperands, classified);
 }
 
 bool db::yieldsConstantColumn(mlir::Value value, llvm::DenseMap<mlir::Value, bool>& classified) {
-    return isConstantColumn(value, holdsOneValueForEveryRow, computesThroughOperandsWithoutRaising, classified);
+    return isConstantColumn(value, holdsOneValueForEveryRow, computesConstantsThroughOperands, classified);
 }
 
 bool db::isRunInvariant(mlir::Value value) {
     llvm::DenseMap<mlir::Value, bool> classified;
-    return isConstantColumn(value, isKnownBeforeTheRun, computesThroughOperandsWithoutRaising, classified);
+    return isConstantColumn(value, isKnownBeforeTheRun, computesConstantsThroughOperands, classified);
 }
 
 bool db::isRunInvariant(mlir::Value value, llvm::DenseMap<mlir::Value, bool>& classified) {
-    return isConstantColumn(value, isKnownBeforeTheRun, computesThroughOperandsWithoutRaising, classified);
+    return isConstantColumn(value, isKnownBeforeTheRun, computesConstantsThroughOperands, classified);
 }
 
 bool db::readsNoRow(mlir::Value value) {
@@ -168,7 +171,7 @@ void db::forgetErasedValues(mlir::Operation* operation, llvm::DenseMap<mlir::Val
 
 bool db::runsWithoutRaising(mlir::Operation* operation) {
     const mlir::WalkResult walked = operation->walk([](mlir::Operation* nested) {
-        return mlir::isSpeculatable(nested) ? mlir::WalkResult::advance() : mlir::WalkResult::interrupt();
+        return runsWithoutRaisingItself(nested) ? mlir::WalkResult::advance() : mlir::WalkResult::interrupt();
     });
 
     return !walked.wasInterrupted();

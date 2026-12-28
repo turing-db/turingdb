@@ -15,7 +15,7 @@ include "StorageTypes.td"
 // NOT Pure: each nl.count is a distinct counter, so two must never be CSE'd into
 // one, and an unread one must not be DCE'd - resetting the tally is a side effect
 // (like nl.limit / nl.sort_buffer).
-def Count : NLOp<"count", []> {
+def Count : NLOp<"count", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and reset) a row-count accumulator, initialized to zero";
   let description = [{
     Sits at the top of the scope it governs - function scope for a top-level or
@@ -36,7 +36,7 @@ def Count : NLOp<"count", []> {
 // NOT Pure: it increments the handle, so it must run exactly where it sits, once
 // per producing-loop step, and must not be hoisted, CSE'd or eliminated. The count
 // sibling of nl.limit_update / nl.sort_collect.
-def CountUpdate : NLOp<"count_update", []> {
+def CountUpdate : NLOp<"count_update", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Charge this step's non-null rows against a count accumulator";
   let description = [{
     Runs in the producing loop body, once per step. Adds the number of non-null
@@ -68,7 +68,7 @@ def CountUpdate : NLOp<"count_update", []> {
 // the producing loop), so it must run exactly where it sits - after that loop -
 // and must not be hoisted, CSE'd or eliminated. The count sibling of
 // nl.limit_truncate, which likewise reads mutable counter state.
-def CountResult : NLOp<"count_result", []> {
+def CountResult : NLOp<"count_result", [MemoryEffects<[MemRead]>]> {
   let summary = "Materialize the single result row of a count as a chunk";
   let description = [{
     The emit step of a COUNT. It reads a filled nl.count_state and materializes the
@@ -144,7 +144,7 @@ def CountScanRows : NLOp<"count_scan_rows", [Pure, InferTypeOpAdaptor]> {
 // NOT Pure: the value-reducing sibling of nl.count. Each nl.aggregate is a
 // distinct accumulator, so two must never be CSE'd into one, and an unread one
 // must not be DCE'd - resetting the accumulator is a side effect.
-def Aggregate : NLOp<"aggregate", []> {
+def Aggregate : NLOp<"aggregate", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and reset) a value-aggregate accumulator";
   let description = [{
     The value-reducing counterpart of nl.count. Sits at the top of the scope it
@@ -170,7 +170,7 @@ def Aggregate : NLOp<"aggregate", []> {
 */
 // NOT Pure: it folds the chunk into the handle, so it must run exactly where it
 // sits, once per producing-loop step. The value sibling of nl.count_update.
-def AggregateUpdate : NLOp<"aggregate_update", []> {
+def AggregateUpdate : NLOp<"aggregate_update", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Fold this step's non-null rows into a value-aggregate accumulator";
   let description = [{
     Runs in the producing loop body, once per step. Reduces the present (non-null)
@@ -206,7 +206,7 @@ def AggregateUpdate : NLOp<"aggregate_update", []> {
 // NOT Pure: it reads the handle's mutable accumulator (set by the
 // nl.aggregate_updates in the producing loop), so it must run exactly where it
 // sits - after that loop. The value sibling of nl.count_result.
-def AggregateResult : NLOp<"aggregate_result", []> {
+def AggregateResult : NLOp<"aggregate_result", [MemoryEffects<[MemRead]>]> {
   let summary = "Materialize the single result row of a value-aggregate as a chunk";
   let description = [{
     The emit step of a SUM/MIN/MAX/AVG. It reads a filled nl.aggregate_state and
@@ -244,7 +244,7 @@ def AggregateResult : NLOp<"aggregate_result", []> {
 // NOT Pure: each nl.group_aggregate_buffer is a distinct accumulator, so two must
 // never be CSE'd into one, and an unread one must not be DCE'd - resetting its
 // group table is a side effect (like nl.sort_buffer).
-def GroupAggregateBuffer : NLOp<"group_aggregate_buffer", [DeclareOpInterfaceMethods<RowTagStateOpInterface>]> {
+def GroupAggregateBuffer : NLOp<"group_aggregate_buffer", [MemoryEffects<[MemAlloc, MemWrite]>, DeclareOpInterfaceMethods<RowTagStateOpInterface>]> {
   let summary = "Create (and reset) a per-group accumulator for one grouped aggregation";
   let description = [{
     Sits at the top of the scope it governs - function scope for a top-level
@@ -287,7 +287,7 @@ def GroupAggregateBuffer : NLOp<"group_aggregate_buffer", [DeclareOpInterfaceMet
 // NOT Pure: it folds the current chunk into the handle's group table, so it must
 // run exactly where it sits, once per producing-loop step, and must not be
 // hoisted, CSE'd or eliminated. The grouped sibling of nl.sort_collect.
-def GroupAggregateUpdate : NLOp<"group_aggregate_update", [AttrSizedOperandSegments]> {
+def GroupAggregateUpdate : NLOp<"group_aggregate_update", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Fold this step's chunk of every column into a grouped accumulator";
   let description = [{
     Runs in the producing loop body, once per step. Assigns each row to its group
@@ -356,7 +356,7 @@ def GroupAggregate : NLOp<"group_aggregate", [Pure, DeclareOpInterfaceMethods<Vi
 * CollectBuffer
 */
 // NOT Pure: a distinct accumulator (no CSE); resetting its group table is a side effect.
-def CollectBuffer : NLOp<"collect_buffer", [DeclareOpInterfaceMethods<RowTagStateOpInterface>]> {
+def CollectBuffer : NLOp<"collect_buffer", [MemoryEffects<[MemAlloc, MemWrite]>, DeclareOpInterfaceMethods<RowTagStateOpInterface>]> {
   let summary = "Create (and reset) a per-group value-list accumulator for one collect";
   let description = [{
     Hoisted above the loops; produces the !nl.collect_state handle nl.collect_update
@@ -402,7 +402,7 @@ def CollectBuffer : NLOp<"collect_buffer", [DeclareOpInterfaceMethods<RowTagStat
 * CollectUpdate
 */
 // NOT Pure: appends to the per-group lists; must run where it sits, once per step.
-def CollectUpdate : NLOp<"collect_update", [AttrSizedOperandSegments]> {
+def CollectUpdate : NLOp<"collect_update", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Append this step's rows to the per-group value lists";
   let description = [{
     Assigns each row to its group by the grouping-key tuple and appends its values to
@@ -431,7 +431,7 @@ def CollectUpdate : NLOp<"collect_update", [AttrSizedOperandSegments]> {
 * RestoreStepOrder
 */
 // NOT Pure: it reorders what the state holds, so it must run where it sits, once per step.
-def RestoreStepOrder : NLOp<"restore_step_order", []> {
+def RestoreStepOrder : NLOp<"restore_step_order", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Put the rows a sink took in a step back in the order of their row tags";
   let description = [{
     Ends a step of a sink whose updates name the row tag of each row, the state coming from

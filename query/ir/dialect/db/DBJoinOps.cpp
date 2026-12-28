@@ -641,7 +641,7 @@ Speculation::Speculatability DependentJoin::getSpeculatability() {
         const WalkResult raises = current->walk([&factors, &reached](Operation* nested) {
             DependentJoin join = dyn_cast<DependentJoin>(nested);
             if (!join) {
-                return isSpeculatable(nested) ? WalkResult::advance() : WalkResult::interrupt();
+                return ::db::runsWithoutRaisingItself(nested) ? WalkResult::advance() : WalkResult::interrupt();
             }
 
             Operation* const joined = join.getFactor().getDefiningOp();

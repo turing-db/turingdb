@@ -17,6 +17,13 @@ template <typename ConcreteType>
 class ConstantThroughOperands
     : public TraitBase<ConcreteType, ConstantThroughOperands> {};
 
+// An op that runs where it stands: lowering placed it in the step whose rows read it, and
+// nothing moves it after. Whether it may raise then decides neither where it runs nor whether
+// it holds one value for every row.
+template <typename ConcreteType>
+class RunsWhereItStands
+    : public TraitBase<ConcreteType, RunsWhereItStands> {};
+
 // An op whose result holds one value for every row, whatever its operands hold
 template <typename ConcreteType>
 class ConstantResult
@@ -55,7 +62,8 @@ bool yieldsConstantColumn(mlir::Value value);
 bool yieldsConstantColumn(mlir::Value value, llvm::DenseMap<mlir::Value, bool>& classified);
 
 // Whether @param value holds one value for the whole run, known before any row is: a
-// parameter, a literal, or what ops that cannot raise compute from those alone. A body run
+// parameter, a literal, or what ops that cannot raise, or that run where they stand, compute
+// from those alone. A body run
 // once per row binds its arguments anew for each row, so they are not.
 bool isRunInvariant(mlir::Value value);
 

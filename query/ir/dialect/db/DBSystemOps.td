@@ -23,7 +23,7 @@ class SystemOp<string mnemonic, list<Trait> traits = []>
 /**
 * LoadGraph
 */
-def LoadGraph : SystemOp<"load_graph"> {
+def LoadGraph : SystemOp<"load_graph", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Load a named graph from the data directory into memory";
   let description = [{
     `LOAD GRAPH social`. Reads the graph's dumped commits off disk and publishes
@@ -41,7 +41,7 @@ def LoadGraph : SystemOp<"load_graph"> {
 /**
 * CreateGraph
 */
-def CreateGraph : SystemOp<"create_graph"> {
+def CreateGraph : SystemOp<"create_graph", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Create an empty graph under a given name";
   let description = [{
     `CREATE GRAPH social`. Registers a new, empty graph in the system and reports
@@ -59,7 +59,7 @@ def CreateGraph : SystemOp<"create_graph"> {
 /**
 * ImportGraph
 */
-def ImportGraph : SystemOp<"import_graph"> {
+def ImportGraph : SystemOp<"import_graph", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Build a graph by importing a file of a declared format";
   let description = [{
     The common op behind `LOAD JSONL`, `LOAD GML` and `LOAD PARQUET`: all three
@@ -104,7 +104,7 @@ def ImportGraph : SystemOp<"import_graph"> {
 /**
 * ListGraphs
 */
-def ListGraphs : SystemOp<"list_graphs"> {
+def ListGraphs : SystemOp<"list_graphs", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every graph currently loaded in memory";
   let description = [{
     `LIST GRAPH`. One row per loaded graph, holding its name.
@@ -120,7 +120,7 @@ def ListGraphs : SystemOp<"list_graphs"> {
 /**
 * ListAvailableGraphs
 */
-def ListAvailableGraphs : SystemOp<"list_available_graphs"> {
+def ListAvailableGraphs : SystemOp<"list_available_graphs", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every graph on disk or in memory, with its current load state";
   let description = [{
     `LIST AVAILABLE GRAPHS`. One row per graph in the graphs directory - loaded
@@ -142,7 +142,7 @@ def ListAvailableGraphs : SystemOp<"list_available_graphs"> {
 /**
 * ChangeCommand
 */
-def ChangeCommand : SystemOp<"change"> {
+def ChangeCommand : SystemOp<"change", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Create, submit, delete or list the changes of a graph";
   let description = [{
     `CHANGE NEW` / `SUBMIT` / `DELETE` / `LIST`, selected by `change_operation`. All four
@@ -164,7 +164,7 @@ def ChangeCommand : SystemOp<"change"> {
 /**
 * CommitChange
 */
-def CommitChange : SystemOp<"commit"> {
+def CommitChange : SystemOp<"commit", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Commit the writes buffered in the session's change";
   let description = [{
     `COMMIT`. Turns the change's buffered writes into a commit, which is what
@@ -180,7 +180,7 @@ def CommitChange : SystemOp<"commit"> {
 /**
 * LoadCommit
 */
-def LoadCommit : SystemOp<"load_commit"> {
+def LoadCommit : SystemOp<"load_commit", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Load one commit of the session's graph from disk";
   let description = [{
     `LOAD COMMIT "a1b2c3"`. Brings a single dumped commit of the selected graph
@@ -199,7 +199,7 @@ def LoadCommit : SystemOp<"load_commit"> {
 /**
 * MergeDataParts
 */
-def MergeDataParts : SystemOp<"merge_dataparts"> {
+def MergeDataParts : SystemOp<"merge_dataparts", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Merge the data parts of the session's graph into fewer, larger ones";
   let description = [{
     `MERGE_DATAPARTS`. A maintenance command: it compacts the graph's immutable
@@ -214,7 +214,7 @@ def MergeDataParts : SystemOp<"merge_dataparts"> {
 /**
 * S3Connect
 */
-def S3Connect : SystemOp<"s3_connect"> {
+def S3Connect : SystemOp<"s3_connect", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Open the session's S3 client with a set of credentials";
   let description = [{
     `S3 CONNECT "<id>" "<secret>" "<region>"`. Creates the client the transfers
@@ -231,7 +231,7 @@ def S3Connect : SystemOp<"s3_connect"> {
 /**
 * S3Transfer
 */
-def S3Transfer : SystemOp<"s3_transfer"> {
+def S3Transfer : SystemOp<"s3_transfer", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Move files between the data directory and an S3 bucket";
   let description = [{
     `S3 PULL` / `S3 PUSH`, selected by `direction`. The S3 URL of the query is
@@ -258,7 +258,7 @@ def S3Transfer : SystemOp<"s3_transfer"> {
 /**
 * ShowProcedures
 */
-def ShowProcedures : SystemOp<"show_procedures"> {
+def ShowProcedures : SystemOp<"show_procedures", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every callable procedure, with its signature";
   let description = [{
     `SHOW PROCEDURES`. One row per procedure of every namespace, carrying its
@@ -277,7 +277,7 @@ def ShowProcedures : SystemOp<"show_procedures"> {
 /**
 * InstallExtension
 */
-def InstallExtension : SystemOp<"install_extension"> {
+def InstallExtension : SystemOp<"install_extension", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Install an extension into the running server";
   let description = [{
     `INSTALL <name>`. Loads the extension and reports its name as its single
@@ -295,7 +295,7 @@ def InstallExtension : SystemOp<"install_extension"> {
 /**
 * ShowExtensions
 */
-def ShowExtensions : SystemOp<"show_extensions"> {
+def ShowExtensions : SystemOp<"show_extensions", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every installed extension";
   let description = [{
     `SHOW EXTENSIONS`. One row per installed extension, holding its name.
@@ -311,7 +311,7 @@ def ShowExtensions : SystemOp<"show_extensions"> {
 /**
 * CreateVectorIndex
 */
-def CreateVectorIndex : SystemOp<"create_vector_index"> {
+def CreateVectorIndex : SystemOp<"create_vector_index", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Create a vector index of a given dimension and metric";
   let description = [{
     `CREATE VECTOR INDEX vec1 WITH DIMENSION 128 METRIC EUCLID TYPE HNSW`. Creates
@@ -337,7 +337,7 @@ def CreateVectorIndex : SystemOp<"create_vector_index"> {
 /**
 * DeleteVectorIndex
 */
-def DeleteVectorIndex : SystemOp<"delete_vector_index"> {
+def DeleteVectorIndex : SystemOp<"delete_vector_index", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Delete a vector index";
   let description = [{
     `DELETE VECTOR INDEX vec1`. Drops the library and reports its name as its
@@ -355,7 +355,7 @@ def DeleteVectorIndex : SystemOp<"delete_vector_index"> {
 /**
 * ShowVectorIndexes
 */
-def ShowVectorIndexes : SystemOp<"show_vector_indexes"> {
+def ShowVectorIndexes : SystemOp<"show_vector_indexes", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every vector index, with its dimension";
   let description = [{
     `SHOW VECTOR INDEXES`. One row per library, carrying its name and the
@@ -373,7 +373,7 @@ def ShowVectorIndexes : SystemOp<"show_vector_indexes"> {
 /**
 * LoadVector
 */
-def LoadVector : SystemOp<"load_vector"> {
+def LoadVector : SystemOp<"load_vector", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Load vectors from a CSV file into a vector index";
   let description = [{
     `LOAD VECTOR FROM "vectors.csv" IN vec1`. Reads one `id,dim1,...,dimN` row per
@@ -392,7 +392,7 @@ def LoadVector : SystemOp<"load_vector"> {
 /**
 * LoadEmbedding
 */
-def LoadEmbedding : SystemOp<"load_embedding"> {
+def LoadEmbedding : SystemOp<"load_embedding", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Load node embeddings from a Parquet file into a node property";
   let description = [{
     `LOAD EMBEDDING FROM "emb.parquet" AS vec`. Reads a node ID and an embedding
@@ -413,7 +413,7 @@ def LoadEmbedding : SystemOp<"load_embedding"> {
 /**
 * CreatePropertyIndex
 */
-def CreatePropertyIndex : SystemOp<"create_property_index"> {
+def CreatePropertyIndex : SystemOp<"create_property_index", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Declare a property index over the nodes or the edges";
   let description = [{
     `CREATE INDEX byName FOR (n) ON n.name`, and its `FOR [e]` edge form, selected
@@ -431,7 +431,7 @@ def CreatePropertyIndex : SystemOp<"create_property_index"> {
 /**
 * DropIndex
 */
-def DropIndex : SystemOp<"drop_index"> {
+def DropIndex : SystemOp<"drop_index", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Drop a property index by name";
   let description = [{
     `DROP INDEX byName`. Stages the drop on the session's change, so - like
@@ -449,7 +449,7 @@ def DropIndex : SystemOp<"drop_index"> {
 /**
 * Explain
 */
-def Explain : SystemOp<"explain"> {
+def Explain : SystemOp<"explain", [NoMemoryEffect]> {
   let summary = "Report the compilation stages an EXPLAIN prefix asked for";
   let description = [{
     `EXPLAIN <query>`. The stages are rendered while the explained query is

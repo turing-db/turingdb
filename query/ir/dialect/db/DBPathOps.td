@@ -13,7 +13,7 @@ include "StorageTypes.td"
 /**
 * ExplorePaths
 */
-def ExplorePaths : TuringOp<"explore_paths", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<OpAsmOpInterface, ["getAsmResultNames"]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getRowSource", "getRegionCarrySet", "getCarrySetMutable", "getRegionCarrySetMutable"]>, RowOrderOpInterface, KeepsRowsApart, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
+def ExplorePaths : TuringOp<"explore_paths", [RecursiveMemoryEffects, RecursivelySpeculatable, AttrSizedOperandSegments, DeclareOpInterfaceMethods<OpAsmOpInterface, ["getAsmResultNames"]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getRowSource", "getRegionCarrySet", "getCarrySetMutable", "getRegionCarrySetMutable"]>, RowOrderOpInterface, KeepsRowsApart, DeclareOpInterfaceMethods<RowCostOpInterface>]> {
   let summary = "Enumerate the variable-length paths leaving each input node, filtering carried columns alongside";
 
   let description = [{
@@ -303,7 +303,7 @@ def MakePath : TuringOp<"make_path", [Pure]> {
 /**
 * PathElements
 */
-def PathElements : TuringOp<"path_elements", [NoMemoryEffect,
+def PathElements : TuringOp<"path_elements", [MayRaise,
                                                DeclareOpInterfaceMethods<ConditionallySpeculatable>,
                                                ConstantThroughOperands]> {
   let summary = "Read the nodes, the relationships or the length of each named path";

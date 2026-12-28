@@ -12,7 +12,7 @@ include "NLTypes.td"
 // NOT Pure: it re-initializes the accumulator, so it must run exactly where it
 // sits - once per step of the rows the OPTIONAL MATCH joins onto - and must not
 // be hoisted, CSE'd or eliminated (like nl.sort_buffer).
-def OptionalBuffer : NLOp<"optional_buffer", [RowAlignedThroughOperands]> {
+def OptionalBuffer : NLOp<"optional_buffer", [MemoryEffects<[MemAlloc, MemWrite]>, RowAlignedThroughOperands]> {
   let summary = "Create (and reset) the accumulator for one OPTIONAL MATCH over this step's rows";
   let description = [{
     Sits at the top of the block whose step it covers - the innermost loop body
@@ -51,7 +51,7 @@ def OptionalBuffer : NLOp<"optional_buffer", [RowAlignedThroughOperands]> {
 // NOT Pure: it appends the step's matched rows to the accumulator and marks the
 // input rows they came from, so it must run exactly where it sits (like
 // nl.sort_collect).
-def OptionalCollect : NLOp<"optional_collect", [AttrSizedOperandSegments]> {
+def OptionalCollect : NLOp<"optional_collect", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Append this step's matched rows to an OPTIONAL MATCH accumulator";
   let description = [{
     Runs in the pattern's innermost loop body, once per step. Appends the current
@@ -109,7 +109,7 @@ def OptionalDrain : NLOp<"optional_drain", [Pure, DeclareOpInterfaceMethods<View
 /**
 * ExistsBuffer
 */
-def ExistsBuffer : NLOp<"exists_buffer", [RowAlignedThroughOperands]> {
+def ExistsBuffer : NLOp<"exists_buffer", [MemoryEffects<[MemAlloc, MemWrite]>, RowAlignedThroughOperands]> {
   let summary = "Create (and reset) the accumulator for one EXISTS over this step's rows";
   let description = [{
     Sits at the top of the block whose step it covers - the innermost loop body
@@ -146,7 +146,7 @@ def ExistsBuffer : NLOp<"exists_buffer", [RowAlignedThroughOperands]> {
 */
 // NOT Pure: it marks the input rows this step's rows came from, so it must run exactly
 // where it sits (like nl.optional_collect).
-def ExistsMark : NLOp<"exists_mark", [AttrSizedOperandSegments]> {
+def ExistsMark : NLOp<"exists_mark", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Mark the input rows an EXISTS body produced a row for";
   let description = [{
     Runs in the body's innermost loop body, once per step. Marks as matched each input
@@ -210,7 +210,7 @@ def ExistsResult : NLOp<"exists_result", [Pure, RowAlignedThroughOperands]> {
 /**
 * CountSubqueryBuffer
 */
-def CountSubqueryBuffer : NLOp<"count_subquery_buffer", [RowAlignedThroughOperands]> {
+def CountSubqueryBuffer : NLOp<"count_subquery_buffer", [MemoryEffects<[MemAlloc, MemWrite]>, RowAlignedThroughOperands]> {
   let summary = "Create (and reset) the accumulator for one COUNT subquery over this step's rows";
   let description = [{
     nl.exists_buffer's counting sibling: it sits at the top of the block whose step it
@@ -237,7 +237,7 @@ def CountSubqueryBuffer : NLOp<"count_subquery_buffer", [RowAlignedThroughOperan
 */
 // NOT Pure: it adds to the counts of the input rows this step's rows came from, so it
 // must run exactly where it sits.
-def CountSubqueryTally : NLOp<"count_subquery_tally", [AttrSizedOperandSegments]> {
+def CountSubqueryTally : NLOp<"count_subquery_tally", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Count the rows a COUNT body produced toward the input rows they came from";
   let description = [{
     Runs in the body's innermost loop body, once per step. Adds one to the count of the
@@ -294,7 +294,7 @@ def CountSubqueryResult : NLOp<"count_subquery_result", [Pure, RowAlignedThrough
 // NOT Pure: it re-initializes the accumulator, so it must run exactly where it sits -
 // once per step of the rows the lists are read beside - and must not be hoisted, CSE'd
 // or eliminated (like nl.optional_buffer).
-def RowListsBuffer : NLOp<"row_lists_buffer", [RowAlignedThroughOperands]> {
+def RowListsBuffer : NLOp<"row_lists_buffer", [MemoryEffects<[MemAlloc, MemWrite]>, RowAlignedThroughOperands]> {
   let summary = "Create (and reset) the accumulator for one list per row of this step";
 
   let description = [{
@@ -331,7 +331,7 @@ def RowListsBuffer : NLOp<"row_lists_buffer", [RowAlignedThroughOperands]> {
 */
 // NOT Pure: it stages this step's values in the accumulator, so it must run exactly
 // where it sits (like nl.optional_collect).
-def RowListsCollect : NLOp<"row_lists_collect", [AttrSizedOperandSegments]> {
+def RowListsCollect : NLOp<"row_lists_collect", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Stage what this step of a body's rows contribute to the lists";
 
   let description = [{

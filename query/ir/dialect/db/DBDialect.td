@@ -31,9 +31,9 @@ def MayRaise : TraitList<[MemoryEffectsOpInterface, NativeOpTrait<"MayRaise">]>;
 // Base, from which all TuringDB dialects are derived.
 //
 // Pure on an op here says it reads the graph and writes nothing - not that it keeps the
-// row count. db.limit, db.sort, db.cross_product and db.optional_match all change the
-// number of rows and all carry Pure, so a canonicalizer added to the pass pipeline has to
-// be told to leave them alone.
+// row count. db.limit and db.sort change the number of rows and carry Pure, and so are
+// db.cross_product and db.optional_match wherever their regions are, so a canonicalizer
+// added to the pass pipeline has to be told to leave them alone.
 class TuringOp<string mnemonic, list<Trait> traits = []>
     : Op<DB, mnemonic, traits>;
 

@@ -10,7 +10,7 @@ include "NLTypes.td"
 /**
 * For
 */
-def For : NLOp<"for", [SingleBlockImplicitTerminator<"Yield">, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def For : NLOp<"for", [RecursiveMemoryEffects, MemoryEffects<[MemRead, MemWrite]>, SingleBlockImplicitTerminator<"Yield">, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Drive a database iterator chunk by chunk";
   let description = [{
     Runs the body once per iterator step until the iterator is exhausted.
@@ -52,7 +52,7 @@ def For : NLOp<"for", [SingleBlockImplicitTerminator<"Yield">, DeclareOpInterfac
 /**
 * If
 */
-def If : NLOp<"if", [SingleBlockImplicitTerminator<"Yield">, NoRegionArguments, RunsInParentStep]> {
+def If : NLOp<"if", [RecursiveMemoryEffects, SingleBlockImplicitTerminator<"Yield">, NoRegionArguments, RunsInParentStep]> {
   let summary = "Run one of two regions, chosen once per step";
   let description = [{
     Runs the `then` region when the condition holds and the `else` region, which may be
@@ -90,7 +90,7 @@ def If : NLOp<"if", [SingleBlockImplicitTerminator<"Yield">, NoRegionArguments, 
 /**
 * Subroutine
 */
-def Subroutine : NLOp<"subroutine", [SingleBlockImplicitTerminator<"Yield">, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def Subroutine : NLOp<"subroutine", [RecursiveMemoryEffects, SingleBlockImplicitTerminator<"Yield">, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Hold ops that several nl.call run";
   let description = [{
     Holds ops to run from more than one place, written once. Each nl.call of the handle
@@ -140,7 +140,7 @@ def Subroutine : NLOp<"subroutine", [SingleBlockImplicitTerminator<"Yield">, Dec
 /**
 * Call
 */
-def Call : NLOp<"call", []> {
+def Call : NLOp<"call", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Run a subroutine over chunks of this step";
   let description = [{
     Runs the body of a subroutine once, with its arguments bound to the given values. A
@@ -249,7 +249,7 @@ def AllRows : NLOp<"all_rows", [Pure, InferTypeOpAdaptor, DeclareOpInterfaceMeth
 /**
 * Output
 */
-def Output : NLOp<"output", [AttrSizedOperandSegments]> {
+def Output : NLOp<"output", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Send a row of chunks out as columns of the query result";
   let description = [{
     The sink of the nested loop, mirroring a result builder (LingoDB's
@@ -359,7 +359,7 @@ def Output : NLOp<"output", [AttrSizedOperandSegments]> {
 */
 // NOT Pure: each nl.limit is a distinct counter, so two must never be CSE'd into
 // one, and an unread one must not be DCE'd - its reset is a side effect.
-def Limit : NLOp<"limit", []> {
+def Limit : NLOp<"limit", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and reset) a row-limit counter, initialized to N rows";
   let description = [{
     Sits at the top of the scope it governs - function scope for a top-level
@@ -404,7 +404,7 @@ def Limit : NLOp<"limit", []> {
 */
 // NOT Pure: like nl.limit, it resets a distinct counter each time it runs, so it must
 // not be CSE'd, hoisted or eliminated.
-def LimitRemaining : NLOp<"limit_remaining", []> {
+def LimitRemaining : NLOp<"limit_remaining", [MemoryEffects<[MemAlloc, MemRead, MemWrite]>]> {
   let summary = "Create (and reset) a row-limit counter, initialized to what another one still admits";
   let description = [{
     Reads the remaining budget of the source counter at the point it runs and
@@ -434,7 +434,7 @@ def LimitRemaining : NLOp<"limit_remaining", []> {
 */
 // NOT Pure: it mutates the handle, so it must run exactly where it sits and must
 // not be eliminated.
-def LimitUpdate : NLOp<"limit_update", []> {
+def LimitUpdate : NLOp<"limit_update", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Charge this step's rows against a limit counter";
   let description = [{
     Runs in the innermost loop body just before nl.output. Reads the row count of
@@ -455,7 +455,7 @@ def LimitUpdate : NLOp<"limit_update", []> {
 // nl.limit_update), so it must run exactly where it sits and must not be hoisted,
 // CSE'd or reordered past the update. InferTypeOpAdaptor: the results mirror the
 // column operand types, copied across by inferReturnTypes, as on nl.cross_product.
-def LimitTruncate : NLOp<"limit_truncate", [InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def LimitTruncate : NLOp<"limit_truncate", [MemoryEffects<[MemRead]>, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Copy the first emitThisStep rows of each column into fresh chunks";
   let description = [{
     Sits in the producing loop body, just after nl.limit_update and just before the
@@ -489,7 +489,7 @@ def LimitTruncate : NLOp<"limit_truncate", [InferTypeOpAdaptor, DeclareOpInterfa
 // NOT Pure: each nl.skip is a distinct counter, so two must never be CSE'd into
 // one, and an unread one must not be DCE'd - its reset is a side effect. The skip
 // sibling of nl.limit.
-def Skip : NLOp<"skip", []> {
+def Skip : NLOp<"skip", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and reset) a row-skip counter, initialized to M rows to drop";
   let description = [{
     Sits at the top of the scope it governs - function scope for a top-level SKIP
@@ -522,7 +522,7 @@ def Skip : NLOp<"skip", []> {
 */
 // NOT Pure: it mutates the handle, so it must run exactly where it sits and must
 // not be eliminated. The skip sibling of nl.limit_update.
-def SkipUpdate : NLOp<"skip_update", []> {
+def SkipUpdate : NLOp<"skip_update", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Charge this step's rows against a skip counter";
   let description = [{
     Runs in the innermost loop body just before nl.skip_truncate. Reads the row
@@ -544,7 +544,7 @@ def SkipUpdate : NLOp<"skip_update", []> {
 // hoisted, CSE'd or reordered past the update. InferTypeOpAdaptor: the results
 // mirror the column operand types, copied across by inferReturnTypes, as on
 // nl.limit_truncate.
-def SkipTruncate : NLOp<"skip_truncate", [InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def SkipTruncate : NLOp<"skip_truncate", [MemoryEffects<[MemRead]>, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Copy the surviving suffix of each column into fresh chunks";
   let description = [{
     The skip sibling of nl.limit_truncate. Sits in the producing loop body, just
@@ -586,7 +586,7 @@ def SkipTruncate : NLOp<"skip_truncate", [InferTypeOpAdaptor, DeclareOpInterface
 // NOT Pure: each nl.sort_buffer is a distinct accumulator, so two must never be
 // CSE'd into one, and an unread one must not be DCE'd - resetting its buffers is
 // a side effect (like nl.limit).
-def SortBuffer : NLOp<"sort_buffer", []> {
+def SortBuffer : NLOp<"sort_buffer", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and reset) a row accumulator for one ORDER BY";
   let description = [{
     Sits at the top of the scope it governs - function scope for a top-level
@@ -644,7 +644,7 @@ def SortBuffer : NLOp<"sort_buffer", []> {
 // NOT Pure: it appends the current chunk's rows to the handle's buffers, so it
 // must run exactly where it sits, once per producing-loop step, and must not be
 // hoisted, CSE'd or eliminated.
-def SortCollect : NLOp<"sort_collect", []> {
+def SortCollect : NLOp<"sort_collect", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Append this step's chunk of every column to a sort accumulator";
   let description = [{
     Runs in the producing loop body, once per step. Appends the current chunk of
@@ -702,7 +702,7 @@ def Sort : NLOp<"sort", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, 
 
 // NOT Pure: resetting the seen-set is a side effect, and two seen-sets must never
 // be CSE'd into one (like nl.limit / nl.sort_buffer).
-def Distinct : NLOp<"distinct", []> {
+def Distinct : NLOp<"distinct", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and reset) a seen-set for one DISTINCT";
   let description = [{
     Hoisted to the top of the scope it governs (function scope for a top-level or
@@ -720,7 +720,7 @@ def Distinct : NLOp<"distinct", []> {
 
 // NOT Pure: it mutates the seen-set, so it must run where it sits and must not be
 // hoisted, CSE'd or eliminated. InferTypeOpAdaptor: results mirror the columns.
-def DistinctFilter : NLOp<"distinct_filter", [InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def DistinctFilter : NLOp<"distinct_filter", [MemoryEffects<[MemRead, MemWrite]>, InferTypeOpAdaptor, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Keep only the rows of each column not seen before, as fresh chunks";
   let description = [{
     Runs in the producing loop body, once per step. Treats each row as the tuple
@@ -791,7 +791,7 @@ def Gather : NLOp<"gather", [Pure, RowAlignedWithFirstOperand, DeclareOpInterfac
 */
 // NOT Pure: each nl.row_buffer is a distinct accumulator, and resetting its buffers
 // is a side effect (like nl.sort_buffer).
-def RowBuffer : NLOp<"row_buffer", []> {
+def RowBuffer : NLOp<"row_buffer", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and reset) a row accumulator";
   let description = [{
     Sits at the top of the block whose step it covers - the block the branches of a
@@ -833,7 +833,7 @@ def RowTags : NLOp<"row_tags", [Pure, RowAlignedThroughOperands]> {
 */
 // NOT Pure: it appends the current chunk's rows to the handle's buffers, so it must run
 // exactly where it sits (like nl.sort_collect).
-def RowCollect : NLOp<"row_collect", [AttrSizedOperandSegments]> {
+def RowCollect : NLOp<"row_collect", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Append this step's chunk of every column to a row accumulator";
   let description = [{
     Runs in the innermost loop body of what produces the rows, once per step, and

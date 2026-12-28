@@ -2,6 +2,7 @@
 #define TURINGDB_NL_DIALECT
 
 include "mlir/IR/OpBase.td"
+include "mlir/Interfaces/SideEffectInterfaces.td"
 
 include "IRViewSource.td"
 
@@ -30,8 +31,13 @@ def ConstantResult : NativeOpTrait<"ConstantResult">;
 def RowAlignedThroughOperands : NativeOpTrait<"RowAlignedThroughOperands">;
 def RowAlignedWithFirstOperand : NativeOpTrait<"RowAlignedWithFirstOperand">;
 
+def RunsWhereItStands : NativeOpTrait<"RunsWhereItStands">;
+
+// In place of NoMemoryEffect on an op that may raise on some values, as in the db dialect
+def MayRaise : TraitList<[MemoryEffectsOpInterface, NativeOpTrait<"MayRaise">]>;
+
 // Base, from which all nested-loop dialect ops are derived
 class NLOp<string mnemonic, list<Trait> traits = []>
-    : Op<NL, mnemonic, traits>;
+    : Op<NL, mnemonic, !listconcat([RunsWhereItStands], traits)>;
 
 #endif //TURINGDB_NL_DIALECT

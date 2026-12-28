@@ -10,7 +10,7 @@ include "DBTypes.td"
 /**
 * PatternComprehension
 */
-def PatternComprehension : TuringOp<"pattern_comprehension", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRegionCarrySet"]>]> {
+def PatternComprehension : TuringOp<"pattern_comprehension", [RecursiveMemoryEffects, RecursivelySpeculatable, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getRegionCarrySet"]>]> {
   let summary = "Build one list per row out of the matches a pattern finds for that row";
 
   let description = [{
@@ -62,7 +62,7 @@ def PatternComprehension : TuringOp<"pattern_comprehension", [Pure, DeclareOpInt
 /**
 * OptionalMatch
 */
-def OptionalMatch : TuringOp<"optional_match", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet"]>, RowOrderOpInterface]> {
+def OptionalMatch : TuringOp<"optional_match", [RecursiveMemoryEffects, RecursivelySpeculatable, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet"]>, RowOrderOpInterface]> {
   let summary = "Match a pattern against the rows in flight, keeping the rows it does not match";
 
   let description = [{
@@ -152,7 +152,7 @@ def OptionalYield : TuringOp<"optional_yield", [Pure, Terminator, AttrSizedOpera
 /**
 * CallSubquery
 */
-def CallSubquery : TuringOp<"call_subquery", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getYieldedResultOffset"]>]> {
+def CallSubquery : TuringOp<"call_subquery", [RecursiveMemoryEffects, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getYieldedResultOffset"]>]> {
   let summary = "Run a query of its own once per row in flight";
 
   let description = [{
@@ -191,7 +191,7 @@ def CallSubquery : TuringOp<"call_subquery", [DeclareOpInterfaceMethods<ColumnCa
     are the operands still, however many rows the body walked or wrote for each of
     them. A unit body is never `optional` - it yields no row for OPTIONAL to pad.
 
-    The body may write to the graph, so the op is not Pure.
+    The op has the effects of its body, which may write to the graph.
   }];
 
   let arguments = (ins Variadic<Column>:$input_columns,
@@ -236,7 +236,7 @@ def SubqueryYield : TuringOp<"subquery_yield", [Pure, Terminator, AttrSizedOpera
 /**
 * ExistsSubquery
 */
-def ExistsSubquery : TuringOp<"exists_subquery", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getCardinalityColumn"]>]> {
+def ExistsSubquery : TuringOp<"exists_subquery", [RecursiveMemoryEffects, RecursivelySpeculatable, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getCardinalityColumn"]>]> {
   let summary = "Answer, per row in flight, whether a body produces a row of its own for it";
 
   let description = [{
@@ -311,7 +311,7 @@ def ExistsYield : TuringOp<"exists_yield", [Pure, Terminator, AttrSizedOperandSe
 /**
 * CountSubquery
 */
-def CountSubquery : TuringOp<"count_subquery", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getCardinalityColumn"]>]> {
+def CountSubquery : TuringOp<"count_subquery", [RecursiveMemoryEffects, RecursivelySpeculatable, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getCardinalityColumn"]>]> {
   let summary = "Answer, per row in flight, how many rows a body produces for it";
 
   let description = [{
@@ -372,7 +372,7 @@ def CountSubqueryYield : TuringOp<"count_subquery_yield", [Pure, Terminator, Att
 /**
 * CollectSubquery
 */
-def CollectSubquery : TuringOp<"collect_subquery", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getCardinalityColumn"]>]> {
+def CollectSubquery : TuringOp<"collect_subquery", [RecursiveMemoryEffects, RecursivelySpeculatable, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getCardinalityColumn"]>]> {
   let summary = "Build, per row in flight, the list of what a body returns for it";
 
   let description = [{

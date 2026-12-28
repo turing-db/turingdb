@@ -348,7 +348,7 @@ LogicalResult Coalesce::verifyRegions() {
 // anyway, and asking it would walk them again at every level of the nesting
 Speculation::Speculatability Coalesce::getSpeculatability() {
     const WalkResult walked = getOperation()->walk([](Operation* nested) {
-        const bool runsWithoutRaising = isa<Coalesce>(nested) || isSpeculatable(nested);
+        const bool runsWithoutRaising = isa<Coalesce>(nested) || ::db::runsWithoutRaisingItself(nested);
         return runsWithoutRaising ? WalkResult::advance() : WalkResult::interrupt();
     });
 

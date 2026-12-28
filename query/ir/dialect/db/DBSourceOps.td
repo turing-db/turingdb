@@ -296,7 +296,7 @@ def UnwindRange : TuringOp<"unwind_range", [MayRaise, AttrSizedOperandSegments, 
 /**
 * UnwindComputed
 */
-def UnwindComputed : TuringOp<"unwind_computed", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "collectCarriedColumns"]>, RowOrderOpInterface]> {
+def UnwindComputed : TuringOp<"unwind_computed", [RecursiveMemoryEffects, RecursivelySpeculatable, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "collectCarriedColumns"]>, RowOrderOpInterface]> {
   let summary = "Produce one row per element of a value its region computes for each input row";
 
   let description = [{
@@ -347,7 +347,7 @@ def UnwindYield : TuringOp<"unwind_yield", [Pure, Terminator, HasParent<"UnwindC
 /**
 * CallProcedure
 */
-def CallProcedure : TuringOp<"call_procedure", [AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
+def CallProcedure : TuringOp<"call_procedure", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable"]>]> {
   let summary = "Call a registered procedure, yielding the return values named";
 
   let description = [{

@@ -14,6 +14,7 @@
 #include "StorageAttributes.h"
 
 #include "IRConstantColumn.h"
+#include "IRRaiseEffect.h"
 #include "IRRowAlignment.h"
 #include "IRViewSource.h"
 

@@ -12,7 +12,7 @@ include "StorageTypes.td"
 /**
 * NodeSetBuffer
 */
-def NodeSetBuffer : NLOp<"node_set_buffer", []> {
+def NodeSetBuffer : NLOp<"node_set_buffer", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and empty) the node set one exploration ends on";
   let description = [{
     Hoisted above the loops; produces the !nl.node_set_state handle the collects append
@@ -30,7 +30,7 @@ def NodeSetBuffer : NLOp<"node_set_buffer", []> {
 /**
 * NodeSetCollect
 */
-def NodeSetCollect : NLOp<"node_set_collect", []> {
+def NodeSetCollect : NLOp<"node_set_collect", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Append this step's nodes to a node set";
   let description = [{
     Runs in the loop that binds the node chunk, once per step, so that by the time that loop
@@ -47,7 +47,7 @@ def NodeSetCollect : NLOp<"node_set_collect", []> {
 /**
 * ExplorePaths
 */
-def ExplorePaths : NLOp<"explore_paths", [Pure, InferTypeOpAdaptor, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
+def ExplorePaths : NLOp<"explore_paths", [RecursiveMemoryEffects, RecursivelySpeculatable, InferTypeOpAdaptor, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator over the variable-length paths leaving a chunk of nodes";
   let description = [{
     Imperative counterpart of db.explore_paths. Each step of an enclosing nl.for fills
@@ -193,7 +193,7 @@ def MakePath : NLOp<"make_path", [Pure, RowAlignedThroughOperands]> {
 /**
 * PathElements
 */
-def PathElements : NLOp<"path_elements", [Pure, RowAlignedThroughOperands]> {
+def PathElements : NLOp<"path_elements", [MayRaise, RowAlignedThroughOperands]> {
   let summary = "Read the nodes, the relationships or the length of each named path of a chunk";
   let description = [{
     Imperative counterpart of db.path_elements: one list of node IDs, one list of edge
@@ -217,7 +217,7 @@ def PathElements : NLOp<"path_elements", [Pure, RowAlignedThroughOperands]> {
 /**
 * ShortestPathBuffer
 */
-def ShortestPathBuffer : NLOp<"shortest_path_buffer", []> {
+def ShortestPathBuffer : NLOp<"shortest_path_buffer", [MemoryEffects<[MemAlloc, MemWrite]>]> {
   let summary = "Create (and reset) a shortest-path search accumulator";
   let description = [{
     Hoisted above the loops; produces the !nl.shortest_path_state handle the updates
@@ -235,7 +235,7 @@ def ShortestPathBuffer : NLOp<"shortest_path_buffer", []> {
 /**
 * ShortestPathUpdate
 */
-def ShortestPathUpdate : NLOp<"shortest_path_update", []> {
+def ShortestPathUpdate : NLOp<"shortest_path_update", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Append this step's nodes to the source or target node set";
   let description = [{
     Appends the step's node chunk to the target set when `target` is present, else the

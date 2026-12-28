@@ -5,7 +5,7 @@ include "NLDialect.td"
 include "NLTypes.td"
 include "StorageTypes.td"
 
-def CreateNode : NLOp<"create_node", [AttrSizedOperandSegments, RowAlignedThroughOperands]> {
+def CreateNode : NLOp<"create_node", [MemoryEffects<[MemWrite]>, AttrSizedOperandSegments, RowAlignedThroughOperands]> {
   let summary = "Write one node per input row into the open transaction's write buffer";
   let description = [{
     Adds one pending node per row to the transaction's CommitWriteBuffer.
@@ -31,7 +31,7 @@ def CreateNode : NLOp<"create_node", [AttrSizedOperandSegments, RowAlignedThroug
   }];
 }
 
-def CreateEdge : NLOp<"create_edge", [AttrSizedOperandSegments, RowAlignedThroughOperands]> {
+def CreateEdge : NLOp<"create_edge", [MemoryEffects<[MemWrite]>, AttrSizedOperandSegments, RowAlignedThroughOperands]> {
   let summary = "Write one edge per input row into the open transaction's write buffer";
   let description = [{
     Adds one pending edge per row to the transaction's CommitWriteBuffer.
@@ -67,7 +67,7 @@ def CreateEdge : NLOp<"create_edge", [AttrSizedOperandSegments, RowAlignedThroug
   }];
 }
 
-def Merge : NLOp<"merge", [AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
+def Merge : NLOp<"merge", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getViewSource"]>]> {
   let summary = "Look one MERGE path pattern up per row of the input chunks, writing it when the graph does not hold it";
 
   let description = [{
@@ -127,7 +127,7 @@ def Merge : NLOp<"merge", [AttrSizedOperandSegments, DeclareOpInterfaceMethods<V
   }];
 }
 
-def SetNodeProperty : NLOp<"set_node_property", [AttrSizedOperandSegments]> {
+def SetNodeProperty : NLOp<"set_node_property", [MemoryEffects<[MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Update one named property per input node in the open transaction's write buffer";
   let description = [{
       nl.for %nodes in %scan {
@@ -150,7 +150,7 @@ def SetNodeProperty : NLOp<"set_node_property", [AttrSizedOperandSegments]> {
   let hasVerifier = 1;
 }
 
-def SetEdgeProperty : NLOp<"set_edge_property", [AttrSizedOperandSegments]> {
+def SetEdgeProperty : NLOp<"set_edge_property", [MemoryEffects<[MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Update one named property per input edge in the open transaction's write buffer";
   let description = [{
       nl.for %s, %e, %t in %edges {
@@ -173,7 +173,7 @@ def SetEdgeProperty : NLOp<"set_edge_property", [AttrSizedOperandSegments]> {
   let hasVerifier = 1;
 }
 
-def SetNodeProperties : NLOp<"set_node_properties", [AttrSizedOperandSegments]> {
+def SetNodeProperties : NLOp<"set_node_properties", [MemoryEffects<[MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Write each input node's map as its properties in the open transaction's write buffer";
   let description = [{
       nl.for %nodes in %scan {
@@ -198,7 +198,7 @@ def SetNodeProperties : NLOp<"set_node_properties", [AttrSizedOperandSegments]> 
   let hasVerifier = 1;
 }
 
-def SetEdgeProperties : NLOp<"set_edge_properties", [AttrSizedOperandSegments]> {
+def SetEdgeProperties : NLOp<"set_edge_properties", [MemoryEffects<[MemWrite]>, AttrSizedOperandSegments]> {
   let summary = "Write each input edge's map as its properties in the open transaction's write buffer";
   let description = [{
       nl.for %s, %e, %t in %edges {
@@ -223,7 +223,7 @@ def SetEdgeProperties : NLOp<"set_edge_properties", [AttrSizedOperandSegments]> 
   let hasVerifier = 1;
 }
 
-def DeleteNode : NLOp<"delete_node"> {
+def DeleteNode : NLOp<"delete_node", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Tombstone each input node in the open transaction's write buffer";
   let description = [{
       nl.for %nodes in %scan {
@@ -245,7 +245,7 @@ def DeleteNode : NLOp<"delete_node"> {
   }];
 }
 
-def DeleteEdge : NLOp<"delete_edge"> {
+def DeleteEdge : NLOp<"delete_edge", [MemoryEffects<[MemWrite]>]> {
   let summary = "Tombstone each input edge in the open transaction's write buffer";
   let description = [{
       nl.for %s, %e, %t in %edges {

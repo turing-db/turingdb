@@ -21,7 +21,7 @@ class NLSystemOp<string mnemonic, list<Trait> traits = []>
 /**
 * LoadGraph
 */
-def LoadGraph : NLSystemOp<"load_graph"> {
+def LoadGraph : NLSystemOp<"load_graph", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Load a named graph from the data directory into memory";
   let description = [{
     Imperative counterpart of db.load_graph. Runs once at function scope and
@@ -39,7 +39,7 @@ def LoadGraph : NLSystemOp<"load_graph"> {
 /**
 * CreateGraph
 */
-def CreateGraph : NLSystemOp<"create_graph"> {
+def CreateGraph : NLSystemOp<"create_graph", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Create an empty graph under a given name";
   let description = [{
     Imperative counterpart of db.create_graph. Fills its chunk with the single
@@ -57,7 +57,7 @@ def CreateGraph : NLSystemOp<"create_graph"> {
 /**
 * ImportGraph
 */
-def ImportGraph : NLSystemOp<"import_graph"> {
+def ImportGraph : NLSystemOp<"import_graph", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Build a graph by importing a file of a declared format";
   let description = [{
     Imperative counterpart of db.import_graph. Fills its chunk with the single
@@ -84,7 +84,7 @@ def ImportGraph : NLSystemOp<"import_graph"> {
 /**
 * ListGraphs
 */
-def ListGraphs : NLSystemOp<"list_graphs"> {
+def ListGraphs : NLSystemOp<"list_graphs", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every graph currently loaded in memory";
   let description = [{
     Imperative counterpart of db.list_graphs. Fills its chunk with one row per
@@ -101,7 +101,7 @@ def ListGraphs : NLSystemOp<"list_graphs"> {
 /**
 * ListAvailableGraphs
 */
-def ListAvailableGraphs : NLSystemOp<"list_available_graphs"> {
+def ListAvailableGraphs : NLSystemOp<"list_available_graphs", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every graph on disk or in memory, with its current load state";
   let description = [{
     Imperative counterpart of db.list_available_graphs. Fills its three
@@ -121,7 +121,7 @@ def ListAvailableGraphs : NLSystemOp<"list_available_graphs"> {
 /**
 * ChangeCommand
 */
-def ChangeCommand : NLSystemOp<"change"> {
+def ChangeCommand : NLSystemOp<"change", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Create, submit, delete or list the changes of a graph";
   let description = [{
     Imperative counterpart of db.change. Fills its chunk with the ID of the
@@ -139,7 +139,7 @@ def ChangeCommand : NLSystemOp<"change"> {
 /**
 * CommitChange
 */
-def CommitChange : NLSystemOp<"commit"> {
+def CommitChange : NLSystemOp<"commit", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Commit the writes buffered in the session's change";
   let description = [{
     Imperative counterpart of db.commit. Produces no chunk.
@@ -153,7 +153,7 @@ def CommitChange : NLSystemOp<"commit"> {
 /**
 * LoadCommit
 */
-def LoadCommit : NLSystemOp<"load_commit"> {
+def LoadCommit : NLSystemOp<"load_commit", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Load one commit of the session's graph from disk";
   let description = [{
     Imperative counterpart of db.load_commit. Parses the hash and loads the
@@ -170,7 +170,7 @@ def LoadCommit : NLSystemOp<"load_commit"> {
 /**
 * MergeDataParts
 */
-def MergeDataParts : NLSystemOp<"merge_dataparts"> {
+def MergeDataParts : NLSystemOp<"merge_dataparts", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Merge the data parts of the session's graph into fewer, larger ones";
   let description = [{
     Imperative counterpart of db.merge_dataparts. Produces no chunk.
@@ -184,7 +184,7 @@ def MergeDataParts : NLSystemOp<"merge_dataparts"> {
 /**
 * S3Connect
 */
-def S3Connect : NLSystemOp<"s3_connect"> {
+def S3Connect : NLSystemOp<"s3_connect", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Open the session's S3 client with a set of credentials";
   let description = [{
     Imperative counterpart of db.s3_connect. Produces no chunk.
@@ -200,7 +200,7 @@ def S3Connect : NLSystemOp<"s3_connect"> {
 /**
 * S3Transfer
 */
-def S3Transfer : NLSystemOp<"s3_transfer"> {
+def S3Transfer : NLSystemOp<"s3_transfer", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Move files between the data directory and an S3 bucket";
   let description = [{
     Imperative counterpart of db.s3_transfer. Produces no chunk.
@@ -222,7 +222,7 @@ def S3Transfer : NLSystemOp<"s3_transfer"> {
 /**
 * ShowProcedures
 */
-def ShowProcedures : NLSystemOp<"show_procedures"> {
+def ShowProcedures : NLSystemOp<"show_procedures", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every callable procedure, with its signature";
   let description = [{
     Imperative counterpart of db.show_procedures. Fills its two row-aligned
@@ -240,7 +240,7 @@ def ShowProcedures : NLSystemOp<"show_procedures"> {
 /**
 * InstallExtension
 */
-def InstallExtension : NLSystemOp<"install_extension"> {
+def InstallExtension : NLSystemOp<"install_extension", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Install an extension into the running server";
   let description = [{
     Imperative counterpart of db.install_extension. Fills its chunk with the
@@ -258,7 +258,7 @@ def InstallExtension : NLSystemOp<"install_extension"> {
 /**
 * ShowExtensions
 */
-def ShowExtensions : NLSystemOp<"show_extensions"> {
+def ShowExtensions : NLSystemOp<"show_extensions", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every installed extension";
   let description = [{
     Imperative counterpart of db.show_extensions. Fills its chunk with one row
@@ -275,7 +275,7 @@ def ShowExtensions : NLSystemOp<"show_extensions"> {
 /**
 * CreateVectorIndex
 */
-def CreateVectorIndex : NLSystemOp<"create_vector_index"> {
+def CreateVectorIndex : NLSystemOp<"create_vector_index", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Create a vector index of a given dimension and metric";
   let description = [{
     Imperative counterpart of db.create_vector_index. Fills its chunk with the
@@ -300,7 +300,7 @@ def CreateVectorIndex : NLSystemOp<"create_vector_index"> {
 /**
 * DeleteVectorIndex
 */
-def DeleteVectorIndex : NLSystemOp<"delete_vector_index"> {
+def DeleteVectorIndex : NLSystemOp<"delete_vector_index", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Delete a vector index";
   let description = [{
     Imperative counterpart of db.delete_vector_index. Fills its chunk with the
@@ -318,7 +318,7 @@ def DeleteVectorIndex : NLSystemOp<"delete_vector_index"> {
 /**
 * ShowVectorIndexes
 */
-def ShowVectorIndexes : NLSystemOp<"show_vector_indexes"> {
+def ShowVectorIndexes : NLSystemOp<"show_vector_indexes", [MemoryEffects<[MemRead]>]> {
   let summary = "Name every vector index, with its dimension";
   let description = [{
     Imperative counterpart of db.show_vector_indexes. Fills its two row-aligned
@@ -336,7 +336,7 @@ def ShowVectorIndexes : NLSystemOp<"show_vector_indexes"> {
 /**
 * LoadVector
 */
-def LoadVector : NLSystemOp<"load_vector"> {
+def LoadVector : NLSystemOp<"load_vector", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Load vectors from a CSV file into a vector index";
   let description = [{
     Imperative counterpart of db.load_vector. Fills its chunk with the single row
@@ -354,7 +354,7 @@ def LoadVector : NLSystemOp<"load_vector"> {
 /**
 * LoadEmbedding
 */
-def LoadEmbedding : NLSystemOp<"load_embedding"> {
+def LoadEmbedding : NLSystemOp<"load_embedding", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Load node embeddings from a Parquet file into a node property";
   let description = [{
     Imperative counterpart of db.load_embedding. Stages one property write per
@@ -373,7 +373,7 @@ def LoadEmbedding : NLSystemOp<"load_embedding"> {
 /**
 * CreatePropertyIndex
 */
-def CreatePropertyIndex : NLSystemOp<"create_property_index"> {
+def CreatePropertyIndex : NLSystemOp<"create_property_index", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Declare a property index over the nodes or the edges";
   let description = [{
     Imperative counterpart of db.create_property_index. Builds the index and
@@ -390,7 +390,7 @@ def CreatePropertyIndex : NLSystemOp<"create_property_index"> {
 /**
 * DropIndex
 */
-def DropIndex : NLSystemOp<"drop_index"> {
+def DropIndex : NLSystemOp<"drop_index", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Drop a property index by name";
   let description = [{
     Imperative counterpart of db.drop_index. Stages the drop on the change;
@@ -407,7 +407,7 @@ def DropIndex : NLSystemOp<"drop_index"> {
 /**
 * Explain
 */
-def Explain : NLSystemOp<"explain"> {
+def Explain : NLSystemOp<"explain", [NoMemoryEffect]> {
   let summary = "Report the compilation stages an EXPLAIN prefix asked for";
   let description = [{
     Imperative counterpart of db.explain. Fills its two row-aligned chunks with

@@ -19,6 +19,11 @@ void addRaiseEffect(mlir::Operation* operation, llvm::SmallVectorImpl<mlir::Memo
 // Whether @param operation has no effect, or none but a raise
 bool hasNoEffectButRaising(mlir::Operation* operation);
 
+// Whether @param operation runs without raising, leaving aside the ops it holds, for a walk that
+// asks every nested op: an op whose answer is that of its ops would walk them again at every
+// level of the nesting
+bool runsWithoutRaisingItself(mlir::Operation* operation);
+
 }
 
 namespace mlir::OpTrait {

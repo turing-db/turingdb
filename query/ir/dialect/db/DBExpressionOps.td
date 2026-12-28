@@ -139,7 +139,7 @@ def ToNullable : TuringOp<"to_nullable", [Pure, ConstantThroughOperands, Declare
   let hasVerifier = 1;
 }
 
-def CheckedCast : TuringOp<"checked_cast", [NoMemoryEffect, DeclareOpInterfaceMethods<ConditionallySpeculatable>]> {
+def CheckedCast : TuringOp<"checked_cast", [MayRaise, DeclareOpInterfaceMethods<ConditionallySpeculatable>]> {
   let summary = "Read the node or the relationship each row's value holds";
   let description = [{
     A pattern naming a variable whose type is known per row - a value read out of a map, a
@@ -389,7 +389,7 @@ def Case : TuringOp<"case", [Pure, ConstantThroughOperands, AttrSizedOperandSegm
   }];
 }
 
-def LazyCase : TuringOp<"lazy_case", [Pure, ConstantThroughOperands, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "forwardsColumns", "getForwardedColumnsMutable"]>]> {
+def LazyCase : TuringOp<"lazy_case", [RecursiveMemoryEffects, RecursivelySpeculatable, ConstantThroughOperands, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "forwardsColumns", "getForwardedColumnsMutable"]>]> {
   let summary = "A Cypher CASE, whose conditions and values are computed only over the rows reaching them";
 
   let description = [{
@@ -493,9 +493,8 @@ def Coalesce : TuringOp<"coalesce", [RecursiveMemoryEffects, MayRaise, DeclareOp
     as a condition region of db.lazy_case does.
 
     The result is typed as db.case's is, over the values the regions yield. The op has the
-    effects of its regions, and raises where any op nested in them may, however deep: a
-    Pure db.lazy_case reports no raise of the ops it holds. So one nothing reads stays
-    where a row may raise on an argument it reaches.
+    effects of its regions, and raises where any op nested in them may, however deep. So
+    one nothing reads stays where a row may raise on an argument it reaches.
 
     The canonical form holds no region yielding the null literal, but for one holding an
     op that may raise, and, where the result names its element, none behind a region

@@ -10,7 +10,7 @@ include "DBTypes.td"
 /**
 * Output
 */
-def Output : TuringOp<"output"> {
+def Output : TuringOp<"output", [MemoryEffects<[MemWrite]>]> {
   let summary = "Project a set of columns as the query result";
   let description = [{
       Sends a number of columns to output.
@@ -211,7 +211,7 @@ def Sort : TuringOp<"sort", [Pure, DeclareOpInterfaceMethods<ColumnCarrierOpInte
 */
 // NOT Pure: it records each row it emits in a seen-set, so it must run where it sits and
 // must not be hoisted, CSE'd or eliminated (like nl.distinct_filter, which it lowers to).
-def RemoveDuplicates : TuringOp<"remove_duplicates", [AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>, DeclareOpInterfaceMethods<DistinctValuesOpInterface>]> {
+def RemoveDuplicates : TuringOp<"remove_duplicates", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>, DeclareOpInterfaceMethods<DistinctValuesOpInterface>]> {
   let summary = "Emit each distinct row of a column set once";
   let description = [{
     The declarative counterpart of a Cypher RETURN DISTINCT / WITH DISTINCT. Takes
@@ -259,7 +259,7 @@ def RemoveDuplicates : TuringOp<"remove_duplicates", [AttrSizedOperandSegments, 
 */
 // NOT Pure: it is where the rows wait, so it is never merged with another or dropped as
 // unread.
-def AllRows : TuringOp<"all_rows", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>]> {
+def AllRows : TuringOp<"all_rows", [MemoryEffects<[MemRead, MemWrite]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>]> {
   let summary = "Take in every row in flight, then hand them all on as one step";
   let description = [{
     The barrier between a write clause and the clauses around it. A pipeline breaker: it
@@ -291,7 +291,7 @@ def AllRows : TuringOp<"all_rows", [DeclareOpInterfaceMethods<ColumnCarrierOpInt
 * EachRow
 */
 // NOT Pure: it sets the step of everything behind it.
-def EachRow : TuringOp<"each_row", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>]> {
+def EachRow : TuringOp<"each_row", [MemoryEffects<[MemRead, MemWrite]>, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["getCarrySet", "getCarrySetMutable", "keepsRowsAtMostOnce"]>]> {
   let summary = "Hand the rows in flight on one at a time";
   let description = [{
     The ops behind it run once per row, each row after the one before, so a read made for
@@ -344,7 +344,7 @@ def DistinctSet : TuringOp<"distinct_set", []> {
     A db.remove_duplicates naming no set is unaffected: it keeps a set of its own.
   }];
 
-  let results = (outs DistinctSetType:$set);
+  let results = (outs Res<DistinctSetType, "the key set", [MemAlloc]>:$set);
   let assemblyFormat = "attr-dict `:` qualified(type($set))";
 }
 
@@ -407,7 +407,7 @@ def ScanMaterialized : TuringOp<"scan_materialized", [Pure, DeclareOpInterfaceMe
 /**
 * Union
 */
-def Union : TuringOp<"union", [NoTerminator, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns"]>]> {
+def Union : TuringOp<"union", [RecursiveMemoryEffects, NoTerminator, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns"]>]> {
   let summary = "Emit the results of several query bodies as one result table";
   let description = [{
     The declarative counterpart of Cypher's UNION and UNION ALL. Holds one region per
@@ -433,8 +433,9 @@ def Union : TuringOp<"union", [NoTerminator, DeclareOpInterfaceMethods<ColumnCar
     db.distinct_set above the op and a db.remove_duplicates against it in each branch it
     covers, so the dedup is in the dataflow it applies to rather than in a flag on the
     holder. It lowers to one loop nest per branch, run in order, in the same nl function -
-    the concatenation is the sink seeing each nest's rows in turn. Not Pure: its branches
-    emit the result, so it must survive dead-code elimination as db.output does.
+    the concatenation is the sink seeing each nest's rows in turn. It has the effects of
+    its branches, which emit the result, so it survives dead-code elimination as db.output
+    does.
 
     The body of a db.call_subquery is a UNION when the CALL's is, and so is a UNION
     segment of a NEXT chain. The rows the branches produce then feed what follows rather
@@ -474,7 +475,7 @@ def Union : TuringOp<"union", [NoTerminator, DeclareOpInterfaceMethods<ColumnCar
 /**
 * Conditional
 */
-def Conditional : TuringOp<"conditional", [DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getCardinalityColumn"]>]> {
+def Conditional : TuringOp<"conditional", [RecursiveMemoryEffects, DeclareOpInterfaceMethods<ColumnCarrierOpInterface, ["collectCarriedColumns", "getRegionCarrySet", "getCardinalityColumn"]>]> {
   let summary = "Run the first branch whose condition is true, or the default one";
   let description = [{
     The declarative counterpart of Cypher's WHEN ... THEN ... ELSE. The regions alternate
@@ -527,7 +528,7 @@ def Conditional : TuringOp<"conditional", [DeclareOpInterfaceMethods<ColumnCarri
         db.yield %tag2, %k : !db.column<ui64>, !db.column<!storage.node_id>
       }) : (!db.column<!storage.node_id>) -> !db.column<!storage.node_id>
 
-    Not Pure: its branches may write to the graph.
+    It has the effects of its branches, which may write to the graph.
   }];
 
   let arguments = (ins Variadic<Column>:$input_columns, UnitAttr:$carries_scope);

@@ -175,8 +175,9 @@ def Unwind : NLOp<"unwind", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterfa
 /**
 * UnwindRange
 */
-// Pure: counting out a row's integers is deterministic; the per-integer fan-out is in the nl.for.
-def UnwindRange : NLOp<"unwind_range", [Pure, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
+// Counting out a row's integers is deterministic, and raises on a zero step; the per-integer
+// fan-out is in the nl.for.
+def UnwindRange : NLOp<"unwind_range", [MayRaise, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator that counts out the integers each row's bounds span";
   let description = [{
     Imperative counterpart of db.unwind_range. Each step of an enclosing nl.for fills one
@@ -214,7 +215,7 @@ def UnwindRange : NLOp<"unwind_range", [Pure, AttrSizedOperandSegments, DeclareO
 /**
 * UnwindComputed
 */
-def UnwindComputed : NLOp<"unwind_computed", [Pure, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
+def UnwindComputed : NLOp<"unwind_computed", [RecursiveMemoryEffects, RecursivelySpeculatable, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator that computes its source over a few input rows at a time and unwinds it";
   let description = [{
     Imperative counterpart of db.unwind_computed. The region's arguments are the carried
@@ -263,7 +264,7 @@ def UnwindYield : NLOp<"unwind_yield", [Pure, Terminator, HasParent<"UnwindCompu
 // procedure's PREPARE step - so two must never be CSE'd into one (each CALL is its
 // own call), and an unread one must not be DCE'd: preparing it is a side effect
 // (like nl.limit / nl.sort_buffer).
-def Procedure : NLOp<"procedure", []> {
+def Procedure : NLOp<"procedure", [MemoryEffects<[MemAlloc]>]> {
   let summary = "Prepare one procedure call, once, ahead of the loops";
   let description = [{
     Sits at the top of the scope it governs - function scope for a top-level CALL -
@@ -294,7 +295,7 @@ def Procedure : NLOp<"procedure", []> {
 */
 // NOT Pure: driving the iterator runs the procedure's execute callback, so no CSE of two
 // iterators over one call and no DCE of an unread one.
-def ProcedureInit : NLOp<"procedure_init", [AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
+def ProcedureInit : NLOp<"procedure_init", [MemoryEffects<[MemRead, MemWrite]>, AttrSizedOperandSegments, DeclareOpInterfaceMethods<ViewSourceOpInterface, ["getChunkViewSource"]>]> {
   let summary = "Create a database iterator driving a procedure over its arguments";
   let description = [{
     The row-producing form of a CALL, the procedure counterpart of nl.scan_nodes and
