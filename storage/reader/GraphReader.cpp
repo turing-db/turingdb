@@ -287,15 +287,24 @@ size_t GraphReader::getEdgePropertyCount(PropertyTypeID ptID) const {
 }
 
 size_t GraphReader::getDistinctNodePropertyValues(const LabelSetHandle& labelset, PropertyTypeID ptID) const {
-    return estimateDistinctNodeValues(_view.dataparts(), labelset, ptID);
+    const size_t estimate = estimateDistinctNodeValues(_view.dataparts(), labelset, ptID);
+    const size_t liveValues = getNodePropertyCount(ptID);
+
+    return std::min(estimate, liveValues);
 }
 
 size_t GraphReader::getDistinctEdgePropertyValues(EdgeTypeID edgeType, PropertyTypeID ptID) const {
-    return estimateDistinctEdgeValues(_view.dataparts(), edgeType, ptID);
+    const size_t estimate = estimateDistinctEdgeValues(_view.dataparts(), edgeType, ptID);
+    const size_t liveValues = getEdgePropertyCount(ptID);
+
+    return std::min(estimate, liveValues);
 }
 
 size_t GraphReader::getDistinctEdgePropertyValues(PropertyTypeID ptID) const {
-    return estimateDistinctEdgeValues(_view.dataparts(), ptID);
+    const size_t estimate = estimateDistinctEdgeValues(_view.dataparts(), ptID);
+    const size_t liveValues = getEdgePropertyCount(ptID);
+
+    return std::min(estimate, liveValues);
 }
 
 const GraphMetadata& GraphReader::getMetadata() const {

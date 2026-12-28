@@ -1,5 +1,7 @@
 #include "DataPartLoader.h"
 
+#include <algorithm>
+
 #include "datapart/DataPart.h"
 #include "datapart/EdgeCounts.h"
 #include "datapart/DegreeProducts.h"
@@ -29,6 +31,44 @@
 #include "BioAssert.h"
 
 using namespace db;
+
+namespace {
+
+bool rangesFitTheirContainers(const PropertyManager& properties) {
+    for (const auto& [ptID, indexer] : properties.indexers()) {
+        const auto containerIt = properties.find(ptID);
+        const size_t valueCount = containerIt == properties.end() ? 0 : containerIt->second->size();
+
+        for (const auto& [labelset, ranges] : indexer) {
+            for (const PropertyRange& range : ranges) {
+                const bool fits = range._offset <= valueCount && range._count <= valueCount - range._offset;
+                if (!fits) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+bool entriesPrecede(const PropertyManager& properties, size_t endID) {
+    const auto precedes = [endID](EntityID entityID) {
+        return entityID.getValue() < endID;
+    };
+
+    for (const auto& [ptID, container] : properties) {
+        const bool valuesPrecede = std::ranges::all_of(container->ids(), precedes);
+        const bool nullsPrecede = std::ranges::all_of(container->nullIds(), precedes);
+        if (!valuesPrecede || !nullsPrecede) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+}
 
 DumpResult<WeakArc<DataPart>> DataPartLoader::load(DataPartID partID,
                                                    const fs::Path& dataPartDir,
@@ -463,6 +503,20 @@ DumpResult<WeakArc<DataPart>> DataPartLoader::load(DataPartID partID,
         part->_edgeStrPropIdx = std::move(res.value());
     }
 #endif
+
+    const bool nodeRangesFit = rangesFitTheirContainers(*part->_nodeProperties);
+    const bool edgeRangesFit = rangesFitTheirContainers(*part->_edgeProperties);
+    if (!nodeRangesFit || !edgeRangesFit) {
+        return DumpError::result(DumpErrorType::COULD_NOT_READ_PROP_INDEXER);
+    }
+
+    const size_t endNodeID = part->getFirstNodeID().getValue() + part->getNodeContainerSize();
+    const size_t endEdgeID = part->getFirstEdgeID().getValue() + part->getEdgeContainerSize();
+    const bool nodeEntriesPrecede = entriesPrecede(*part->_nodeProperties, endNodeID);
+    const bool edgeEntriesPrecede = entriesPrecede(*part->_edgeProperties, endEdgeID);
+    if (!nodeEntriesPrecede || !edgeEntriesPrecede) {
+        return DumpError::result(DumpErrorType::COULD_NOT_READ_PROPS);
+    }
 
     for (const auto& [ptID, container] : *part->_nodeProperties) {
         if (!isDistinctSketched(container->getValueType())) {
