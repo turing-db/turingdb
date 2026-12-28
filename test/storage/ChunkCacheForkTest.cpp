@@ -14,6 +14,14 @@
 
 using namespace db;
 
+// TSan refuses a thread started in the child of a fork of several threads, and the child's
+// first free starts its decay thread
+#if defined(__SANITIZE_THREAD__)
+extern "C" const char* __tsan_default_options() {
+    return "die_after_fork=0";
+}
+#endif
+
 namespace {
 
 constexpr size_t FORK_COUNT = 200;

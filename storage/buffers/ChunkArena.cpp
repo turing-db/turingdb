@@ -152,6 +152,12 @@ void ChunkArena::unlockAfterFork() {
     _mutex.unlock();
 }
 
+bool ChunkArena::holdsResidentRuns() {
+    const std::lock_guard<std::mutex> lock(_mutex);
+
+    return _residentRuns.getBytes() > 0;
+}
+
 bool ChunkArena::takeRun(size_t runBytes, char*& range) {
     ChunkFreeRun run;
     ChunkFreeRuns* runs = nullptr;

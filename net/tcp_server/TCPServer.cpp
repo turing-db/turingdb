@@ -214,8 +214,6 @@ void TCPServer::runThread(size_t threadID, ServerContext& ctxt) {
             return;
         }
 
-        threadContext->onWake();
-
         if (nfds <= 0) {
             continue;
         }

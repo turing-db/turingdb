@@ -35,9 +35,9 @@ struct ChunkPoolExtent {
 // C library's heaps. Each thread carves its blocks from the extents of its own arena. An extent
 // no block uses goes to the pool, which hands it to the next arena short of room, and past the
 // pool's cap gives its pages back. Free memory left unused for the decay time is the kernel's
-// to take, from the next tick of any thread. A block starts its own number of cache lines into
-// its run, as jemalloc's opt.cache_oblivious does: blocks that all start at multiples of a page
-// put the same row of every column in the same cache sets.
+// to take, from the next tick of the global cache's decay thread. A block starts its own number
+// of cache lines into its run, as jemalloc's opt.cache_oblivious does: blocks that all start at
+// multiples of a page put the same row of every column in the same cache sets.
 class ChunkCache {
 public:
     static constexpr size_t MIN_BLOCK_BYTES = 64 * 1024;
@@ -87,10 +87,6 @@ public:
     // which operator new never sees
     static size_t getThreadBlockCount();
 
-    // The calling thread's tick, at most one a second, and the cache's, at most one a second
-    // across threads: the global cache's time moves to @param nowMilliseconds, and the cache
-    // gives back the pages freed a decay time before it
-    static void decayIdleBlocks(uint64_t nowMilliseconds);
     static uint64_t readClockMilliseconds();
 
     // An arena for a thread: one a thread that exited left, or a new one
@@ -109,9 +105,14 @@ public:
     // kernel refuses
     void returnPages(char* begin, size_t bytes);
 
+    // Gives the kernel the pages freed a decay time before @param nowMilliseconds
     void decay(uint64_t nowMilliseconds);
 
-    // The time a free stamps its run with: the ticks move it, so a free reads no clock
+    // Whether an arena or the pool holds free memory the kernel has not taken
+    bool holdsResidentFreeMemory() const;
+
+    // The time a free stamps its run with: the decay thread moves it each tick, and a free that
+    // wakes the thread moves it first, so the other frees read no clock
     void advanceTime(uint64_t nowMilliseconds);
     uint64_t getNowMilliseconds() const { return _nowMilliseconds.load(std::memory_order_relaxed); }
 
@@ -139,7 +140,6 @@ private:
     std::atomic<size_t> _largeBytesOut {0};
     std::atomic<size_t> _largeBlocksPlaced {0};
     std::atomic<uint64_t> _nowMilliseconds {0};
-    std::atomic<uint64_t> _decayedMilliseconds {0};
 
     void purgePages(char* begin, size_t bytes);
 };

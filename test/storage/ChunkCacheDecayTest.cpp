@@ -135,23 +135,3 @@ TEST(ChunkCacheDecayTest, letsTheKernelTakeThePoolsExtentsPastTheDecayTime) {
     EXPECT_EQ(statistics._poolReturnedBytes, ChunkCache::getExtentRunBytes());
     EXPECT_EQ(statistics._lazyFreeCount, 1u);
 }
-
-TEST(ChunkCacheDecayTest, freesTheIdleRunsOfTheArenasLazilyOnATick) {
-    if (ChunkCache::bypasses()) {
-        GTEST_SKIP() << "the chunk cache is bypassed here, as under ASan, so no block is kept";
-    }
-
-    ChunkCache& cache = ChunkCache::getGlobal();
-    void* const block = ChunkCache::allocate(SMALLEST_BLOCK_BYTES);
-
-    ChunkCacheStatistics held;
-    cache.getStatistics(held);
-
-    ChunkCache::deallocate(block, SMALLEST_BLOCK_BYTES);
-    ChunkCache::decayIdleBlocks(cache.getNowMilliseconds() + ChunkCache::DECAY_MILLISECONDS);
-
-    ChunkCacheStatistics after;
-    cache.getStatistics(after);
-    EXPECT_GT(after._lazyFreeCount, held._lazyFreeCount);
-    EXPECT_EQ(after._arenaResidentBytes, 0u);
-}

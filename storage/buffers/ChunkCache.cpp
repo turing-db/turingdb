@@ -11,6 +11,7 @@
 
 #include "AddressSanitizer.h"
 #include "ChunkArena.h"
+#include "ChunkDecayThread.h"
 #include "ChunkPages.h"
 
 #include "BioAssert.h"
@@ -31,7 +32,10 @@ constexpr size_t CACHE_LINE_BYTES = 64;
 constexpr size_t OFFSET_STRIDE = 37;
 
 thread_local size_t threadBlockCount {0};
-thread_local uint64_t threadDecayedMilliseconds {0};
+
+// Never destroyed, as the global cache is. The child of a fork leaves its parent's alone, whose
+// thread it does not have, and takes one not started, which its first free starts.
+ChunkDecayThread* globalDecayThread {nullptr};
 
 // Trivially destructible, so it still names the thread's arena while the thread's other
 // thread_local objects are destroyed after the holder. The cache never destroys an arena.
@@ -47,6 +51,7 @@ public:
     ~ThreadArenaHolder() {
         exitedThreadArena = _arena;
         ChunkCache::getGlobal().retireArena(_arena);
+        globalDecayThread->wake();
     }
 
     ChunkArena* getArena() const { return _arena; }
@@ -69,8 +74,25 @@ void lockGlobalCacheForFork() {
     ChunkCache::getGlobal().lockForFork();
 }
 
-void unlockGlobalCacheAfterFork() {
+void unlockGlobalCacheInParent() {
     ChunkCache::getGlobal().unlockAfterFork();
+}
+
+void unlockGlobalCacheInChild() {
+    ChunkCache& cache = ChunkCache::getGlobal();
+    cache.unlockAfterFork();
+
+    globalDecayThread = new ChunkDecayThread(&cache);
+}
+
+void stopGlobalDecayThread() {
+    globalDecayThread->stop();
+}
+
+ChunkDecayThread& getGlobalDecayThread() {
+    ChunkCache::getGlobal();
+
+    return *globalDecayThread;
 }
 
 }
@@ -93,9 +115,13 @@ ChunkCache& ChunkCache::getGlobal() {
     // machine's memory only stops a runaway.
     static ChunkCache* const cache = []() {
         ChunkCache* const created = new ChunkCache(GLOBAL_THREAD_CAP_BYTES, ChunkPages::getPhysicalBytes() / 2);
+        globalDecayThread = new ChunkDecayThread(created);
 
-        const int registered = pthread_atfork(&lockGlobalCacheForFork, &unlockGlobalCacheAfterFork, &unlockGlobalCacheAfterFork);
+        const int registered = pthread_atfork(&lockGlobalCacheForFork, &unlockGlobalCacheInParent, &unlockGlobalCacheInChild);
         bioassert(registered == 0, "ChunkCache: pthread_atfork failed with error {}", registered);
+
+        const int stopsAtExit = atexit(&stopGlobalDecayThread);
+        bioassert(stopsAtExit == 0, "ChunkCache: atexit failed with error {}", stopsAtExit);
 
         return created;
     }();
@@ -149,25 +175,6 @@ size_t ChunkCache::getThreadBlockCount() {
     return threadBlockCount;
 }
 
-void ChunkCache::decayIdleBlocks(uint64_t nowMilliseconds) {
-    const bool threadTicks = !bypasses() && nowMilliseconds >= threadDecayedMilliseconds + TICK_MILLISECONDS;
-    if (!threadTicks) {
-        return;
-    }
-
-    threadDecayedMilliseconds = nowMilliseconds;
-
-    ChunkCache& cache = getGlobal();
-    cache.advanceTime(nowMilliseconds);
-
-    uint64_t decayed = cache._decayedMilliseconds.load(std::memory_order_relaxed);
-    const bool cacheTicks = nowMilliseconds >= decayed + TICK_MILLISECONDS
-                         && cache._decayedMilliseconds.compare_exchange_strong(decayed, nowMilliseconds, std::memory_order_relaxed);
-    if (cacheTicks) {
-        cache.decay(nowMilliseconds);
-    }
-}
-
 uint64_t ChunkCache::readClockMilliseconds() {
     const std::chrono::steady_clock::duration sinceEpoch = std::chrono::steady_clock::now().time_since_epoch();
 
@@ -202,7 +209,14 @@ void ChunkCache::deallocate(void* block, size_t bytes) {
         return;
     }
 
+    ChunkDecayThread& decayThread = getGlobalDecayThread();
+    if (decayThread.sleepsUntilAWake()) {
+        getGlobal().advanceTime(readClockMilliseconds());
+    }
+
     ChunkArena::getOwner(block)->deallocate(block, bytes);
+
+    decayThread.wake();
 }
 
 ChunkArena* ChunkCache::takeArena() {
@@ -323,6 +337,25 @@ void ChunkCache::returnPages(char* begin, size_t bytes) {
     } else {
         purgePages(begin, bytes);
     }
+}
+
+// Each arena is read under its own lock, which a free holds as it leaves a run resident: a free
+// that then sees the decay thread awake has its run seen by the thread's next check
+bool ChunkCache::holdsResidentFreeMemory() const {
+    std::vector<ChunkArena*> arenas;
+    {
+        const std::lock_guard<std::mutex> lock(_mutex);
+
+        if (!_residentExtents.empty()) {
+            return true;
+        }
+
+        for (const std::unique_ptr<ChunkArena>& arena : _arenas) {
+            arenas.push_back(arena.get());
+        }
+    }
+
+    return std::ranges::any_of(arenas, [](ChunkArena* arena) { return arena->holdsResidentRuns(); });
 }
 
 void ChunkCache::advanceTime(uint64_t nowMilliseconds) {
