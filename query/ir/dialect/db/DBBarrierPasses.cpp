@@ -2,12 +2,18 @@
 
 #include <stddef.h>
 #include <algorithm>
+#include <array>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
 
 #include "mlir/IR/Attributes.h"
 #include "mlir/IR/Operation.h"
 #include "mlir/IR/Value.h"
 #include "mlir/IR/Visitors.h"
 
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -55,11 +61,6 @@ struct GraphFootprint {
             && _nodeProperties.empty()
             && _edgeProperties.empty();
     }
-};
-
-struct FootprintOfOp {
-    Operation* _op {nullptr};
-    GraphFootprint _footprint;
 };
 
 // The property names a MERGE matches on, one list per node or edge of its pattern
@@ -175,80 +176,12 @@ void writeFootprintOf(Operation* op, GraphFootprint& writes) {
     }
 }
 
-bool sharesAProperty(bool firstAny,
-                     llvm::ArrayRef<llvm::StringRef> first,
-                     bool secondAny,
-                     llvm::ArrayRef<llvm::StringRef> second) {
-    const bool firstHasOne = firstAny || !first.empty();
-    const bool secondHasOne = secondAny || !second.empty();
-
-    if (firstAny || secondAny) {
-        return firstHasOne && secondHasOne;
-    }
-
-    return llvm::any_of(first, [second](llvm::StringRef key) {
-        return llvm::is_contained(second, key);
-    });
-}
-
 // A scan of the nodes holding every label of @param scanned finds a node created with the
 // labels @param created when those hold them all
 bool scanFindsCreatedNode(ArrayAttr scanned, ArrayAttr created) {
     return llvm::all_of(scanned, [created](Attribute label) {
         return llvm::is_contained(created, label);
     });
-}
-
-bool readsTheWrittenNodeSet(const GraphFootprint& reads, const GraphFootprint& writes) {
-    const bool readsNodeSet = reads._anyNodeSet || !reads._nodeLabelSets.empty();
-    const bool writesNodeSet = writes._anyNodeSet || !writes._nodeLabelSets.empty();
-
-    if (reads._anyNodeSet || writes._anyNodeSet) {
-        return readsNodeSet && writesNodeSet;
-    }
-
-    for (const ArrayAttr scanned : reads._nodeLabelSets) {
-        for (const ArrayAttr created : writes._nodeLabelSets) {
-            if (scanFindsCreatedNode(scanned, created)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
-bool canObserve(const GraphFootprint& reads, const GraphFootprint& writes) {
-    if (reads.isEmpty() || writes.isEmpty()) {
-        return false;
-    } else if (reads._everything || writes._everything) {
-        return true;
-    }
-
-    return readsTheWrittenNodeSet(reads, writes)
-        || (reads._edgeSet && writes._edgeSet)
-        || (reads._boundNodes && writes._boundNodes)
-        || (reads._boundEdges && writes._boundEdges)
-        || sharesAProperty(reads._anyNodeProperty, reads._nodeProperties, writes._anyNodeProperty, writes._nodeProperties)
-        || sharesAProperty(reads._anyEdgeProperty, reads._edgeProperties, writes._anyEdgeProperty, writes._edgeProperties);
-}
-
-// Whether two writes leave another graph when made in the other order. Creating nodes or
-// edges commutes with every write but a delete.
-bool canOverwrite(const GraphFootprint& first, const GraphFootprint& second) {
-    if (first.isEmpty() || second.isEmpty()) {
-        return false;
-    } else if (first._everything || second._everything) {
-        return true;
-    }
-
-    const bool firstDeletes = first._boundNodes || first._boundEdges;
-    const bool secondDeletes = second._boundNodes || second._boundEdges;
-
-    return firstDeletes
-        || secondDeletes
-        || sharesAProperty(first._anyNodeProperty, first._nodeProperties, second._anyNodeProperty, second._nodeProperties)
-        || sharesAProperty(first._anyEdgeProperty, first._edgeProperties, second._anyEdgeProperty, second._edgeProperties);
 }
 
 // The column @param column takes its entities from, each in one row at most across every
@@ -268,125 +201,490 @@ Value sourceHoldingEachEntityOnce(Value column) {
     return (created || standsInTheQueryBlock) ? source : Value();
 }
 
-// Whether two ops, made for two rows, can touch the same node or edge. They cannot when both
-// go by the entity of their row and every row takes it from one scan that holds each entity
-// once.
-bool canMeetForTwoRows(const FootprintOfOp& first, const FootprintOfOp& second) {
-    const Value firstScan = sourceHoldingEachEntityOnce(first._footprint._entity);
-
-    return !firstScan || firstScan != sourceHoldingEachEntityOnce(second._footprint._entity);
-}
-
-// Whether the read, made for one row, can observe the write made for another row. A MERGE
-// matches against what it wrote for earlier rows by itself.
-bool canObserveForAnotherRow(const FootprintOfOp& read, const FootprintOfOp& write) {
-    return read._op != write._op && canObserve(read._footprint, write._footprint) && canMeetForTwoRows(read, write);
-}
-
-// Whether two write ops, each made for its own row, leave another graph when the rows come in
-// another order. One op makes its writes in row order by itself.
-bool canOverwriteForAnotherRow(const FootprintOfOp& first, const FootprintOfOp& second) {
-    return first._op != second._op && canOverwrite(first._footprint, second._footprint) && canMeetForTwoRows(first, second);
-}
-
-bool anyReadObservesAWrite(llvm::ArrayRef<FootprintOfOp> reads, llvm::ArrayRef<FootprintOfOp> writes) {
-    for (const FootprintOfOp& write : writes) {
-        for (const FootprintOfOp& read : reads) {
-            if (canObserveForAnotherRow(read, write)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
-bool anyWriteOverwritesAnother(llvm::ArrayRef<FootprintOfOp> firstWrites, llvm::ArrayRef<FootprintOfOp> secondWrites) {
-    for (const FootprintOfOp& first : firstWrites) {
-        for (const FootprintOfOp& second : secondWrites) {
-            if (canOverwriteForAnotherRow(first, second)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
 // An op that takes in every row before it hands any on, whatever the query writes
 bool readsItsRowsToTheirEnd(Operation* op) {
     return isa<Sort, GroupAggregate, Collect, UnwindCollect, Count>(op);
 }
 
-void collectFootprints(Operation* root,
-                       llvm::SmallVectorImpl<FootprintOfOp>& reads,
-                       llvm::SmallVectorImpl<FootprintOfOp>& writes) {
-    root->walk([&reads, &writes](Operation* nested) {
-        FootprintOfOp read {._op = nested};
-        readFootprintOf(nested, read._footprint);
+// What one op reads of the graph and what it writes, each with the source its rows take their
+// entity from. Two ops made for two rows of one source never touch the same node or edge.
+struct OpFootprint {
+    GraphFootprint _reads;
+    GraphFootprint _writes;
+    Value _readSource;
+    Value _writeSource;
+};
 
-        if (!read._footprint.isEmpty()) {
-            reads.push_back(read);
+void collectFootprints(Operation* root, llvm::SmallVectorImpl<OpFootprint>& footprints) {
+    root->walk([&footprints](Operation* nested) {
+        OpFootprint footprint;
+        readFootprintOf(nested, footprint._reads);
+        writeFootprintOf(nested, footprint._writes);
+
+        if (footprint._reads.isEmpty() && footprint._writes.isEmpty()) {
+            return;
         }
 
-        FootprintOfOp write {._op = nested};
-        writeFootprintOf(nested, write._footprint);
-
-        if (!write._footprint.isEmpty()) {
-            writes.push_back(write);
-        }
+        footprint._readSource = sourceHoldingEachEntityOnce(footprint._reads._entity);
+        footprint._writeSource = sourceHoldingEachEntityOnce(footprint._writes._entity);
+        footprints.push_back(footprint);
     });
 }
 
-// Whether a read behind @param eachRow can observe a write behind it made for another row, or
-// two writes behind it can overwrite each other. What stands behind it is the clause or the
-// body it was emitted for: the ops up to the next op that sets the step of the rows.
-bool splitsConflictingRows(EachRow eachRow) {
-    llvm::SmallVector<FootprintOfOp, 8> reads;
-    llvm::SmallVector<FootprintOfOp, 4> writes;
+// The keys a FootprintIndex files an op under and looks ops up under: two ops conflict where
+// their keys meet. A read of any node looks up NodeSet, which every write of nodes is filed
+// under, and a read of nodes looks up AnyNodeSet, which a write of any node is filed under.
+// The property keys pair the same way, and every op is filed under Any.
+enum class Touch {
+    Any,
+    Everything,
+    Deletes,
+    NodeSet,
+    AnyNodeSet,
+    EdgeSet,
+    BoundNodes,
+    BoundEdges,
+    NodeProperty,
+    AnyNodeProperty,
+    EdgeProperty,
+    AnyEdgeProperty,
+    _SIZE,
+};
 
-    for (Operation* op = eachRow->getNextNode(); op; op = op->getNextNode()) {
+struct TouchKeys {
+    llvm::SmallVector<Touch, 12> _touches;
+    llvm::SmallVector<ArrayAttr, 2> _labelSets;
+    llvm::SmallVector<llvm::StringRef, 2> _nodeProperties;
+    llvm::SmallVector<llvm::StringRef, 2> _edgeProperties;
+};
+
+bool holdsNodes(const GraphFootprint& footprint) {
+    return footprint._anyNodeSet || !footprint._nodeLabelSets.empty();
+}
+
+bool holdsNodeProperties(const GraphFootprint& footprint) {
+    return footprint._anyNodeProperty || !footprint._nodeProperties.empty();
+}
+
+bool holdsEdgeProperties(const GraphFootprint& footprint) {
+    return footprint._anyEdgeProperty || !footprint._edgeProperties.empty();
+}
+
+bool deletes(const GraphFootprint& footprint) {
+    return footprint._boundNodes || footprint._boundEdges;
+}
+
+void appendTouches(llvm::ArrayRef<std::pair<bool, Touch>> touches, TouchKeys& keys) {
+    for (const auto& [makes, touch] : touches) {
+        if (makes) {
+            keys._touches.push_back(touch);
+        }
+    }
+}
+
+void appendPropertyKeys(const GraphFootprint& footprint, TouchKeys& keys) {
+    keys._nodeProperties.append(footprint._nodeProperties.begin(), footprint._nodeProperties.end());
+    keys._edgeProperties.append(footprint._edgeProperties.begin(), footprint._edgeProperties.end());
+}
+
+// The keys a write is filed under
+void collectWrittenKeys(const GraphFootprint& writes, TouchKeys& keys) {
+    const std::array<std::pair<bool, Touch>, 12> touches {{
+        {true, Touch::Any},
+        {writes._everything, Touch::Everything},
+        {deletes(writes), Touch::Deletes},
+        {holdsNodes(writes), Touch::NodeSet},
+        {writes._anyNodeSet, Touch::AnyNodeSet},
+        {writes._edgeSet, Touch::EdgeSet},
+        {writes._boundNodes, Touch::BoundNodes},
+        {writes._boundEdges, Touch::BoundEdges},
+        {holdsNodeProperties(writes), Touch::NodeProperty},
+        {writes._anyNodeProperty, Touch::AnyNodeProperty},
+        {holdsEdgeProperties(writes), Touch::EdgeProperty},
+        {writes._anyEdgeProperty, Touch::AnyEdgeProperty},
+    }};
+    appendTouches(touches, keys);
+
+    keys._labelSets.append(writes._nodeLabelSets.begin(), writes._nodeLabelSets.end());
+    appendPropertyKeys(writes, keys);
+}
+
+// The keys a read looks up the writes it can observe under
+void collectObservedKeys(const GraphFootprint& reads, TouchKeys& keys) {
+    const std::array<std::pair<bool, Touch>, 11> touches {{
+        {reads._everything, Touch::Any},
+        {true, Touch::Everything},
+        {reads._anyNodeSet, Touch::NodeSet},
+        {holdsNodes(reads), Touch::AnyNodeSet},
+        {reads._edgeSet, Touch::EdgeSet},
+        {reads._boundNodes, Touch::BoundNodes},
+        {reads._boundEdges, Touch::BoundEdges},
+        {reads._anyNodeProperty, Touch::NodeProperty},
+        {holdsNodeProperties(reads), Touch::AnyNodeProperty},
+        {reads._anyEdgeProperty, Touch::EdgeProperty},
+        {holdsEdgeProperties(reads), Touch::AnyEdgeProperty},
+    }};
+    appendTouches(touches, keys);
+
+    keys._labelSets.append(reads._nodeLabelSets.begin(), reads._nodeLabelSets.end());
+    appendPropertyKeys(reads, keys);
+}
+
+// The keys a write looks up the writes under that leave another graph when the two are made
+// in the other order. Creating nodes or edges commutes with every write but a delete.
+void collectOverwrittenKeys(const GraphFootprint& writes, TouchKeys& keys) {
+    const std::array<std::pair<bool, Touch>, 7> touches {{
+        {writes._everything || deletes(writes), Touch::Any},
+        {true, Touch::Everything},
+        {true, Touch::Deletes},
+        {writes._anyNodeProperty, Touch::NodeProperty},
+        {holdsNodeProperties(writes), Touch::AnyNodeProperty},
+        {writes._anyEdgeProperty, Touch::EdgeProperty},
+        {holdsEdgeProperties(writes), Touch::AnyEdgeProperty},
+    }};
+    appendTouches(touches, keys);
+
+    appendPropertyKeys(writes, keys);
+}
+
+struct Witness {
+    size_t _position {0};
+    Value _source;
+};
+
+// The first op filed under a key, and the first after it whose rows come from another source.
+// An op meets every op but those of its own source, so one of the two answers for all of them.
+struct Witnesses {
+    std::optional<Witness> _first;
+    std::optional<Witness> _otherSource;
+};
+
+void addWitness(Witnesses& witnesses, const Witness& witness) {
+    if (!witnesses._first) {
+        witnesses._first = witness;
+    } else if (!witnesses._otherSource) {
+        const Value firstSource = witnesses._first->_source;
+        const bool isOfAnotherSource = firstSource && witness._source != firstSource;
+        if (isOfAnotherSource) {
+            witnesses._otherSource = witness;
+        }
+    }
+}
+
+const Witness* meetableWitness(const Witnesses& witnesses, Value source) {
+    if (!witnesses._first) {
+        return nullptr;
+    } else if (!source || witnesses._first->_source != source) {
+        return &*witnesses._first;
+    } else if (witnesses._otherSource) {
+        return &*witnesses._otherSource;
+    }
+
+    return nullptr;
+}
+
+void reachWitness(const Witness* witness, std::optional<size_t>& furthest) {
+    const bool reachesFurther = witness && (!furthest || witness->_position > *furthest);
+    if (reachesFurther) {
+        furthest = witness->_position;
+    }
+}
+
+struct KeyWitnesses {
+    std::array<Witnesses, std::to_underlying(Touch::_SIZE)> _touches;
+    llvm::SmallDenseMap<ArrayAttr, Witnesses, 4> _labelSets;
+    llvm::DenseMap<llvm::StringRef, Witnesses> _nodeProperties;
+    llvm::DenseMap<llvm::StringRef, Witnesses> _edgeProperties;
+};
+
+void fileWitness(KeyWitnesses& witnesses, const TouchKeys& keys, const Witness& witness) {
+    for (const Touch touch : keys._touches) {
+        addWitness(witnesses._touches[std::to_underlying(touch)], witness);
+    }
+
+    for (const ArrayAttr labels : keys._labelSets) {
+        addWitness(witnesses._labelSets[labels], witness);
+    }
+
+    for (const llvm::StringRef name : keys._nodeProperties) {
+        addWitness(witnesses._nodeProperties[name], witness);
+    }
+
+    for (const llvm::StringRef name : keys._edgeProperties) {
+        addWitness(witnesses._edgeProperties[name], witness);
+    }
+}
+
+void clearWitnesses(KeyWitnesses& witnesses) {
+    std::ranges::fill(witnesses._touches, Witnesses());
+    witnesses._labelSets.clear();
+    witnesses._nodeProperties.clear();
+    witnesses._edgeProperties.clear();
+}
+
+void reachNamedWitnesses(const llvm::DenseMap<llvm::StringRef, Witnesses>& witnesses,
+                         llvm::ArrayRef<llvm::StringRef> names,
+                         Value source,
+                         std::optional<size_t>& furthest) {
+    for (const llvm::StringRef name : names) {
+        const auto filed = witnesses.find(name);
+        if (filed != witnesses.end()) {
+            reachWitness(meetableWitness(filed->second, source), furthest);
+        }
+    }
+}
+
+// Which label sets a lookup's own label sets meet: a read's scanned set meets every created
+// set holding it, and a write's created set every scanned set it holds
+enum class LabelSetLookup {
+    ScannedAmongCreated,
+    CreatedAmongScanned,
+};
+
+// Raises @param furthest to the position of each op filed under @param keys that an op whose
+// rows come from @param source can meet
+void reachWitnesses(const KeyWitnesses& witnesses,
+                    const TouchKeys& keys,
+                    Value source,
+                    LabelSetLookup lookup,
+                    std::optional<size_t>& furthest) {
+    for (const Touch touch : keys._touches) {
+        reachWitness(meetableWitness(witnesses._touches[std::to_underlying(touch)], source), furthest);
+    }
+
+    for (const ArrayAttr labels : keys._labelSets) {
+        for (const auto& [filedLabels, filed] : witnesses._labelSets) {
+            const bool meets = lookup == LabelSetLookup::ScannedAmongCreated ? scanFindsCreatedNode(labels, filedLabels)
+                                                                             : scanFindsCreatedNode(filedLabels, labels);
+            if (meets) {
+                reachWitness(meetableWitness(filed, source), furthest);
+            }
+        }
+    }
+
+    reachNamedWitnesses(witnesses._nodeProperties, keys._nodeProperties, source, furthest);
+    reachNamedWitnesses(witnesses._edgeProperties, keys._edgeProperties, source, furthest);
+}
+
+// The ops a sweep has taken in: the reads filed by what they observe, the writes by what they
+// touch. An op is looked up before it is filed, so it never conflicts with itself: a MERGE
+// matches against what it wrote for earlier rows, and one op makes its writes in row order.
+class FootprintIndex {
+public:
+    void insert(const OpFootprint& footprint, size_t position) {
+        if (!footprint._reads.isEmpty()) {
+            TouchKeys keys;
+            collectObservedKeys(footprint._reads, keys);
+            fileWitness(_reads, keys, Witness {._position = position, ._source = footprint._readSource});
+        }
+
+        if (!footprint._writes.isEmpty()) {
+            TouchKeys keys;
+            collectWrittenKeys(footprint._writes, keys);
+            fileWitness(_writes, keys, Witness {._position = position, ._source = footprint._writeSource});
+        }
+    }
+
+    // Raises @param furthest to the position of each op taken in that can conflict with
+    // @param footprint's op for another row
+    void reachConflicts(const OpFootprint& footprint, std::optional<size_t>& furthest) const {
+        if (!footprint._reads.isEmpty()) {
+            TouchKeys observedKeys;
+            collectObservedKeys(footprint._reads, observedKeys);
+            reachWitnesses(_writes, observedKeys, footprint._readSource, LabelSetLookup::ScannedAmongCreated, furthest);
+        }
+
+        if (!footprint._writes.isEmpty()) {
+            TouchKeys writtenKeys;
+            collectWrittenKeys(footprint._writes, writtenKeys);
+            reachWitnesses(_reads, writtenKeys, footprint._writeSource, LabelSetLookup::CreatedAmongScanned, furthest);
+
+            TouchKeys overwrittenKeys;
+            collectOverwrittenKeys(footprint._writes, overwrittenKeys);
+            reachWitnesses(_writes, overwrittenKeys, footprint._writeSource, LabelSetLookup::ScannedAmongCreated, furthest);
+        }
+    }
+
+    void clear() {
+        clearWitnesses(_reads);
+        clearWitnesses(_writes);
+    }
+
+private:
+    KeyWitnesses _reads;
+    KeyWitnesses _writes;
+};
+
+// The rows behind each db.each_row of one block, which run one at a time: the ops up to the
+// next barrier or op that reads its rows to their end. The db.each_row are decided last to
+// first, so the sweep takes the block in backwards.
+class EachRowSweep {
+public:
+    explicit EachRowSweep(Block* block)
+        : _next(&block->back())
+    {
+    }
+
+    // Whether a read behind @param eachRow can observe a write behind it made for another row,
+    // or two writes behind it can overwrite each other
+    bool splitsConflictingRows(EachRow eachRow) {
+        Operation* const eachRowOp = eachRow.getOperation();
+        for (Operation* op = _next; op != eachRowOp; op = op->getPrevNode()) {
+            takeIn(op);
+        }
+
+        _next = eachRowOp->getPrevNode();
+
+        return _conflicts;
+    }
+
+    void endRows() {
+        _index.clear();
+        _conflicts = false;
+    }
+
+private:
+    FootprintIndex _index;
+    bool _conflicts {false};
+    Operation* _next {nullptr};
+
+    void takeIn(Operation* op) {
         if (isa<AllRows, EachRow>(op) || readsItsRowsToTheirEnd(op)) {
-            break;
-        }
+            endRows();
+        } else if (!_conflicts) {
+            llvm::SmallVector<OpFootprint, 4> footprints;
+            collectFootprints(op, footprints);
 
-        collectFootprints(op, reads, writes);
-    }
-
-    return anyReadObservesAWrite(reads, writes) || anyWriteOverwritesAnother(writes, writes);
-}
-
-// Whether @param barrier stands between a read and a write the read can observe for another
-// row, or between two writes that can overwrite each other, with no barrier kept ahead of it
-// already between the two. The ops looked at are the ones of its block between the ops that
-// read their rows to their end, with all they hold.
-bool separatesConflictingOps(AllRows barrier) {
-    Operation* const barrierOp = barrier.getOperation();
-
-    llvm::SmallVector<FootprintOfOp, 16> readsAhead;
-    llvm::SmallVector<FootprintOfOp, 4> writesAhead;
-    for (Operation* op = barrierOp->getPrevNode(); op; op = op->getPrevNode()) {
-        if (isa<AllRows>(op) || readsItsRowsToTheirEnd(op)) {
-            break;
-        }
-
-        collectFootprints(op, readsAhead, writesAhead);
-    }
-
-    llvm::SmallVector<FootprintOfOp, 16> readsBehind;
-    llvm::SmallVector<FootprintOfOp, 4> writesBehind;
-    for (Operation* op = barrierOp->getNextNode(); op; op = op->getNextNode()) {
-        collectFootprints(op, readsBehind, writesBehind);
-
-        if (readsItsRowsToTheirEnd(op)) {
-            break;
+            for (const OpFootprint& footprint : footprints) {
+                std::optional<size_t> conflict;
+                _index.reachConflicts(footprint, conflict);
+                _conflicts = _conflicts || conflict.has_value();
+                _index.insert(footprint, 0);
+            }
         }
     }
+};
 
-    return anyReadObservesAWrite(readsAhead, writesBehind)
-        || anyReadObservesAWrite(readsBehind, writesAhead)
-        || anyWriteOverwritesAnother(writesAhead, writesBehind);
-}
+// The db.all_rows of one block, decided first to last. One stands between the ops since the
+// last one kept and the ops up to the next op that reads its rows to their end. The furthest
+// op behind each op that it can conflict with is found once, taking the block in backwards.
+class AllRowsSweep {
+public:
+    explicit AllRowsSweep(Block* block)
+    {
+        llvm::SmallVector<Operation*, 64> ops;
+        for (Operation& op : *block) {
+            ops.push_back(&op);
+        }
+
+        _ops.resize(ops.size());
+
+        FootprintIndex behind;
+        llvm::SmallVector<OpFootprint, 4> footprints;
+        for (size_t position = ops.size(); position-- > 0;) {
+            Operation* const op = ops[position];
+            if (isa<AllRows>(op)) {
+                _positions[op] = position;
+                continue;
+            }
+
+            SweptOp& swept = _ops[position];
+            swept._endsAStretch = readsItsRowsToTheirEnd(op);
+            if (swept._endsAStretch) {
+                behind.clear();
+            }
+
+            footprints.clear();
+            collectFootprints(op, footprints);
+
+            for (const OpFootprint& footprint : footprints) {
+                behind.reachConflicts(footprint, swept._furthestConflict);
+            }
+
+            for (const OpFootprint& footprint : footprints) {
+                behind.insert(footprint, position);
+            }
+        }
+    }
+
+    // Whether a read ahead of @param barrier can observe a write behind it made for another
+    // row, or the other way round, or a write ahead of it can overwrite one behind it
+    bool separatesConflictingOps(AllRows barrier) {
+        const size_t position = _positions.at(barrier.getOperation());
+
+        for (; _nextToTakeIn < position; _nextToTakeIn++) {
+            const SweptOp& swept = _ops[_nextToTakeIn];
+            const bool reachesFurther = swept._furthestConflict && (!_aheadConflict || *swept._furthestConflict > *_aheadConflict);
+
+            if (swept._endsAStretch) {
+                _aheadConflict.reset();
+            } else if (reachesFurther) {
+                _aheadConflict = swept._furthestConflict;
+            }
+        }
+
+        _nextToTakeIn = position + 1;
+
+        return _aheadConflict && *_aheadConflict > position;
+    }
+
+    void keep() {
+        _aheadConflict.reset();
+    }
+
+private:
+    struct SweptOp {
+        bool _endsAStretch {false};
+        std::optional<size_t> _furthestConflict;
+    };
+
+    std::vector<SweptOp> _ops;
+    llvm::DenseMap<Operation*, size_t> _positions;
+    size_t _nextToTakeIn {0};
+    std::optional<size_t> _aheadConflict;
+};
+
+// The sweep of each block holding a barrier, made when the first of its barriers is decided
+class BarrierSweeps {
+public:
+    bool splitsConflictingRows(EachRow eachRow) {
+        return eachRowSweepOf(eachRow->getBlock()).splitsConflictingRows(eachRow);
+    }
+
+    bool separatesConflictingOps(AllRows barrier) {
+        return allRowsSweepOf(barrier->getBlock()).separatesConflictingOps(barrier);
+    }
+
+    void keep(Operation* barrier) {
+        if (isa<EachRow>(barrier)) {
+            eachRowSweepOf(barrier->getBlock()).endRows();
+        } else {
+            allRowsSweepOf(barrier->getBlock()).keep();
+        }
+    }
+
+private:
+    llvm::DenseMap<Block*, std::unique_ptr<EachRowSweep>> _eachRowSweeps;
+    llvm::DenseMap<Block*, std::unique_ptr<AllRowsSweep>> _allRowsSweeps;
+
+    EachRowSweep& eachRowSweepOf(Block* block) {
+        std::unique_ptr<EachRowSweep>& sweep = _eachRowSweeps[block];
+        if (!sweep) {
+            sweep = std::make_unique<EachRowSweep>(block);
+        }
+
+        return *sweep;
+    }
+
+    AllRowsSweep& allRowsSweepOf(Block* block) {
+        std::unique_ptr<AllRowsSweep>& sweep = _allRowsSweeps[block];
+        if (!sweep) {
+            sweep = std::make_unique<AllRowsSweep>(block);
+        }
+
+        return *sweep;
+    }
+};
 
 // Whether the rows @param barrier takes in are a step some op above it already holds whole:
 // the one row of a body run per row, or the step a kept barrier hands on, through the
@@ -458,17 +756,21 @@ struct RemoveUnobservedBarriers : public impl::RemoveUnobservedBarriersBase<Remo
             worklist.push_back(eachRow.getOperation());
         });
 
+        BarrierSweeps sweeps;
         llvm::SmallPtrSet<Operation*, 16> erased;
+        llvm::SmallPtrSet<Operation*, 16> kept;
         while (!worklist.empty()) {
             Operation* const op = worklist.pop_back_val();
-            if (erased.contains(op)) {
+            if (erased.contains(op) || kept.contains(op)) {
                 continue;
             }
 
             EachRow eachRow = dyn_cast<EachRow>(op);
-            const bool isNeeded = eachRow ? splitsConflictingRows(eachRow)
-                                          : separatesConflictingOps(cast<AllRows>(op)) && !takesInAStepHeldWhole(cast<AllRows>(op));
+            const bool isNeeded = eachRow ? sweeps.splitsConflictingRows(eachRow)
+                                          : sweeps.separatesConflictingOps(cast<AllRows>(op)) && !takesInAStepHeldWhole(cast<AllRows>(op));
             if (isNeeded) {
+                sweeps.keep(op);
+                kept.insert(op);
                 continue;
             }
 
