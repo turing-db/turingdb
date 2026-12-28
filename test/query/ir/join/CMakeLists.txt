@@ -112,6 +112,7 @@ add_ir_tests(test_query_ir_dependent_probe_writer NLDependentProbeWriterTest.cpp
 # region of an nl.dependent_probe parsed from hand-written nl IR.
 add_ir_tests(test_query_ir_dependent_condition NLDependentConditionTest.cpp)
 add_ir_tests(test_query_ir_dependent_probe_condition_op DependentProbeConditionOpTest.cpp)
+add_ir_tests(test_query_ir_probe_condition_step_comparison ProbeConditionStepComparisonTest.cpp)
 
 # The dependent join cases run hand-written db IR against the shared SimpleGraph, each join
 # beside the chain of ops it stands for, at several chunk sizes.

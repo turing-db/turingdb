@@ -84,14 +84,16 @@ bool DBProbeCondition::matchComparison(mlir::Operation* comparison, StepKind kin
     }
 
     const auto readsANumber = [this](const Operand& operand) {
-        const mlir::Type type = typeOf(operand);
-        if (operand._kind == OperandKind::TableColumn) {
-            return nl::holdsIntegers(type);
-        } else if (operand._kind == OperandKind::RowColumn) {
-            return nl::holdsIntegers(type) || nl::holdsCells(type);
+        const bool isAColumn = operand._kind == OperandKind::TableColumn || operand._kind == OperandKind::RowColumn;
+        if (!isAColumn) {
+            return false;
+        } else if (operand._kind == OperandKind::TableColumn) {
+            return nl::holdsIntegers(typeOf(operand));
         }
 
-        return false;
+        const mlir::Type type = typeOf(operand);
+
+        return nl::holdsIntegers(type) || nl::holdsCells(type);
     };
 
     const bool readsTheTable = step._first._kind == OperandKind::TableColumn || step._second._kind == OperandKind::TableColumn;
