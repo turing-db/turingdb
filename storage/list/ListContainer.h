@@ -98,6 +98,9 @@ public:
 
     void clear();
 
+    // The bytes of every value the container holds, its views included
+    size_t getByteCount() const;
+
 private:
     std::unique_ptr<ListBuffer<>> _lists;
     std::unique_ptr<StringBuffer> _strings;

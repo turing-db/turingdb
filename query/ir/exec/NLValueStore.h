@@ -251,6 +251,9 @@ public:
     // The values copied in since the last clear
     size_t getValueCount() const { return _valueCount; }
 
+    // The bytes of the values copied in since the last clear
+    size_t getByteCount() const;
+
     void clear();
 
     // Empty the store as clear() does, then free what it holds
@@ -265,6 +268,7 @@ private:
     std::unique_ptr<ListContainer::PathBuffer> _paths;
     std::unique_ptr<ListContainer> _lists;
     ListTable* _runTable {nullptr};
+    size_t _runTableByteCount {0};
     ListSlotStorage _handles;
 
     StringBuffer& getStrings();

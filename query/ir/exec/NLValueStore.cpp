@@ -67,8 +67,10 @@ CellView NLValueStore::own(CellView element) {
 ListRef NLValueStore::own(ListRef handle) {
     if (_runTable) {
         const size_t slotsBefore = _runTable->getSlotCount();
+        const size_t bytesBefore = _runTable->getByteCount();
         const uint64_t owned = _runTable->own(handle.getValue());
         _valueCount += _runTable->getSlotCount() - slotsBefore;
+        _runTableByteCount += _runTable->getByteCount() - bytesBefore;
 
         return ListRef(owned);
     }
@@ -148,8 +150,28 @@ void NLValueStore::ownColumnRows(Column* column, size_t firstRow) {
     });
 }
 
+size_t NLValueStore::getByteCount() const {
+    size_t bytes = _handles.getByteCount() + _runTableByteCount;
+
+    if (_strings) {
+        bytes += _strings->getByteCount();
+    }
+    if (_embeddings) {
+        bytes += _embeddings->getByteCount();
+    }
+    if (_paths) {
+        bytes += _paths->getByteCount();
+    }
+    if (_lists) {
+        bytes += _lists->getByteCount();
+    }
+
+    return bytes;
+}
+
 void NLValueStore::clear() {
     _valueCount = 0;
+    _runTableByteCount = 0;
     _handles.clear();
 
     if (_strings) {

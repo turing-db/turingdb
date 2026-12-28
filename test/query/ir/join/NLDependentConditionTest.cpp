@@ -78,8 +78,8 @@ protected:
         _buffer.addKey(key);
         _buffer.chooseTable();
 
-        _buffer.addColumnBuffer(&_minutes);
-        _buffer.addColumnBuffer(&_fixed);
+        _buffer.addColumnBuffer(&_minutes, sizeof(int64_t));
+        _buffer.addColumnBuffer(&_fixed, sizeof(types::Bool::Primitive));
         _minute = _buffer.addConditionColumn(0, NLDependentBuffer::selectIntegerFill(true));
         _flag = _buffer.addConditionColumn(1, NLDependentBuffer::selectBooleanFill(true));
 

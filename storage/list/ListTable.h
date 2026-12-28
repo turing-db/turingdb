@@ -103,6 +103,7 @@ public:
 
     size_t getSlotCount() const { return _slotCount; }
     size_t getCopiedCellCount() const { return _copiedCellCount; }
+    size_t getByteCount() const;
 
     void clear();
 
@@ -151,6 +152,9 @@ public:
 
     size_t getSlotCount() const { return _slotCount; }
     size_t getCopiedCellCount() const { return _copiedCellCount; }
+
+    // The bytes of the slots and of the cells copied into the storage
+    size_t getByteCount() const;
 
     void clear();
 

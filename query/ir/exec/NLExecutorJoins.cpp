@@ -432,7 +432,7 @@ void NLExecutor::runDependentReset(NLExecutionContext* context, NLFunctionData* 
     NLDependentBuffer* buffer = reset->getBuffer();
 
     buffer->reset();
-    buffer->setMaxCellCount(context->getDependentJoinSettings()._maxTableCells);
+    buffer->setMaxByteCount(context->getDependentJoinSettings()._maxTableBytes);
 }
 
 void NLExecutor::runDependentEnter(NLExecutionContext* context, NLFunctionData* data) {
@@ -488,6 +488,11 @@ void NLExecutor::runDependentCollect(NLExecutionContext* context, NLFunctionData
 
     for (const NLSortCollectData::Append& append : collect->getAppends()) {
         appendCollectedChunk(append, buffer->values());
+    }
+
+    if (buffer->exceedsCap()) {
+        buffer->abandonBatch();
+        buffer->markFull();
     }
 }
 

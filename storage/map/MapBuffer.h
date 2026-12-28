@@ -78,6 +78,8 @@ public:
 
     void clear();
 
+    size_t getByteCount() const { return _entries.getByteCount() + _views.getByteCount(); }
+
 private:
     /// Container of raw bytes for each entry
     MapByteBuffer<N> _entries;

@@ -163,10 +163,10 @@ protected:
         return settings;
     }
 
-    static NLDependentJoinSettings keepingNoCell() {
+    static NLDependentJoinSettings keepingNoByte() {
         NLDependentJoinSettings settings;
         settings._minHitRate = 0.0;
-        settings._maxTableCells = 0;
+        settings._maxTableBytes = 0;
         return settings;
     }
 
@@ -176,13 +176,13 @@ protected:
             runProgram(chain, chunkSize, NLDependentJoinSettings(), chainSink);
             ASSERT_FALSE(chainSink.rows().empty());
 
-            for (const NLDependentJoinSettings& settings : {NLDependentJoinSettings(), keepingEveryRow(), keepingNoRow(), keepingNoCell()}) {
+            for (const NLDependentJoinSettings& settings : {NLDependentJoinSettings(), keepingEveryRow(), keepingNoRow(), keepingNoByte()}) {
                 RowSink joinSink;
                 runProgram(join, chunkSize, settings, joinSink);
 
                 EXPECT_EQ(joinSink.rows(), chainSink.rows()) << "at chunk size " << chunkSize
                                                              << ", minimum hit rate " << settings._minHitRate
-                                                             << ", cap " << settings._maxTableCells;
+                                                             << ", cap " << settings._maxTableBytes;
             }
         }
     }

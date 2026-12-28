@@ -130,6 +130,8 @@ public:
 
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
+
+    size_t getByteCount() const { return 0; }
 };
 
 template <size_t Words>
@@ -183,6 +185,8 @@ public:
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
 
+    size_t getByteCount() const { return _groups.size() * sizeof(size_t) + _groupKeys.size() * sizeof(Key); }
+
 private:
     NLPackedKeyBatch<Key, NullAside> _batch;
     std::vector<size_t> _groups;
@@ -207,6 +211,8 @@ public:
 
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
+
+    size_t getByteCount() const { return _cells.size() * sizeof(Cell); }
 
 private:
     struct Cell {
@@ -255,6 +261,8 @@ public:
 
     void clear();
 
+    size_t getByteCount() const { return _cells.size() * sizeof(Cell) + _keys.getByteCount(); }
+
 private:
     struct Cell {
         uint64_t _hash {0};
@@ -289,6 +297,8 @@ public:
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
 
+    size_t getByteCount() const { return _cells.getByteCount(); }
+
     // Append to @param buffer the table's copy of the key of each group the last assign created
     void appendCreatedKeyValues(Column* buffer) const;
 
@@ -318,6 +328,8 @@ public:
     uint64_t getNumber(size_t row) const { return _rowNumbers[row]; }
     void clear();
 
+    size_t getByteCount() const { return _numbers.getByteCount() + _rowNumbers.size() * sizeof(uint64_t); }
+
 private:
     NLKeyAppendFunction _keyAppend {nullptr};
     NLByteKeyCells _numbers;
@@ -344,6 +356,8 @@ public:
 
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
+
+    size_t getByteCount() const;
 
     // The numbers the last assign gave the rows' values of that key, or null for a key keyed
     // by its bytes
@@ -388,6 +402,9 @@ public:
     static void buildNarrowRowGroupKey(NLGroupHashKey& key);
 
     size_t getGroupCount() const { return _groupCount; }
+
+    // The bytes the table holds: its cells and its copies of the keys
+    size_t getByteCount() const;
 
     // The numbers the last assign gave the values of that key, or null when the table keys
     // them by their bytes

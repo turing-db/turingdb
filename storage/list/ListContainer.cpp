@@ -114,6 +114,28 @@ void ListContainer::clear() {
     _views.clear();
 }
 
+size_t ListContainer::getByteCount() const {
+    size_t bytes = _views.size() * sizeof(ListView);
+
+    if (_lists) {
+        bytes += _lists->getByteCount();
+    }
+    if (_strings) {
+        bytes += _strings->getByteCount();
+    }
+    if (_embeddings) {
+        bytes += _embeddings->getByteCount();
+    }
+    if (_paths) {
+        bytes += _paths->getByteCount();
+    }
+    if (_maps) {
+        bytes += _maps->getByteCount();
+    }
+
+    return bytes;
+}
+
 MapContainer& ListContainer::getMaps() {
     if (!_maps) {
         _maps = std::make_unique<MapContainer>();

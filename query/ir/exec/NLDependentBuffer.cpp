@@ -57,6 +57,11 @@ NLDependentBuffer::NLDependentBuffer() {
 NLDependentBuffer::~NLDependentBuffer() {
 }
 
+void NLDependentBuffer::addColumnBuffer(Column* buffer, size_t rowBytes) {
+    _columnBuffers.push_back(buffer);
+    _rowBytes += rowBytes;
+}
+
 void NLDependentBuffer::reset() {
     _keyTable.clear();
 
@@ -88,10 +93,6 @@ void NLDependentBuffer::reset() {
 void NLDependentBuffer::enter(std::span<const Column* const> keyColumns, size_t rowCount) {
     const size_t knownSlotCount = _runs.size();
 
-    if (getCellCount() + rowCount * keyColumns.size() > _maxCellCount) {
-        _full = true;
-    }
-
     if (_full) {
         _keyTable.find(keyColumns, rowCount);
     } else {
@@ -120,6 +121,10 @@ void NLDependentBuffer::enter(std::span<const Column* const> keyColumns, size_t 
     }
 
     _knownRowCount = rowCount - (slotCount - knownSlotCount) - _unnumberedRowCount;
+
+    if (exceedsCap()) {
+        _full = true;
+    }
 }
 
 void NLDependentBuffer::abandonBatch() {
@@ -197,6 +202,24 @@ NLDependentBuffer::ConditionColumnFill NLDependentBuffer::selectIntegerFill(bool
 
 NLDependentBuffer::ConditionColumnFill NLDependentBuffer::selectBooleanFill(bool nullable) {
     return nullable ? &fillFromNullableColumn<types::Bool::Primitive> : &fillFromColumn<types::Bool::Primitive>;
+}
+
+size_t NLDependentBuffer::getByteCount() const {
+    size_t conditionBytes = 0;
+    for (const ConditionColumn& column : _conditionColumns) {
+        conditionBytes += column._integers.size() * sizeof(int64_t) + column._flags.size() + column._valid.size();
+    }
+
+    const size_t rowBytes = getRowCount() * _rowBytes + (_rowOrder.size() + _pendingSlots.size()) * sizeof(size_t);
+    const size_t slotBytes = getSlotCount() * (sizeof(Run) + sizeof(size_t)) + _keyTable.getByteCount();
+
+    return rowBytes + conditionBytes + slotBytes + _values.getByteCount();
+}
+
+bool NLDependentBuffer::fits(size_t rowCount) const {
+    const size_t addedBytes = rowCount * (_rowBytes + 2 * sizeof(size_t));
+
+    return getByteCount() + addedBytes <= _maxByteCount;
 }
 
 size_t NLDependentBuffer::addConditionColumn(size_t column, ConditionColumnFill fill) {

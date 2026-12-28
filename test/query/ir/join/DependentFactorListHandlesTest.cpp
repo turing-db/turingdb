@@ -163,7 +163,7 @@ protected:
     static NLDependentJoinSettings cappedMidChunk() {
         NLDependentJoinSettings settings;
         settings._minHitRate = 0.0;
-        settings._maxTableCells = 5000;
+        settings._maxTableBytes = 40000;
         return settings;
     }
 
@@ -212,7 +212,7 @@ TEST_F(DependentFactorListHandlesTest, returnsTheRowsOfTheChainOnEveryPath) {
 
             EXPECT_EQ(joinRows, chainRows) << "at chunk size " << chunkSize
                                            << ", minimum hit rate " << settings._minHitRate
-                                           << ", cap " << settings._maxTableCells;
+                                           << ", cap " << settings._maxTableBytes;
         }
     }
 }

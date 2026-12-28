@@ -252,6 +252,10 @@ uint64_t ListTable::own(uint64_t handle) {
     return ownPartsInto(destination, handle, pendingPart, _pending);
 }
 
+size_t ListTable::getByteCount() const {
+    return _slots.getByteCount() + _lists.getByteCount() + _pending.size() * sizeof(uint64_t);
+}
+
 void ListTable::clear() {
     _lists.clear();
     _slots.clear();
@@ -320,6 +324,12 @@ uint64_t ListSlotStorage::own(uint64_t handle) {
     };
 
     return ownPartsInto(destination, handle, pendingPart, _pending);
+}
+
+size_t ListSlotStorage::getByteCount() const {
+    const size_t cellBytes = _cells ? _cells->getByteCount() : 0;
+
+    return _slots.getByteCount() + cellBytes + _pending.size() * sizeof(uint64_t);
 }
 
 void ListSlotStorage::clear() {

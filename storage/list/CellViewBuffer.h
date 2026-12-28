@@ -62,6 +62,8 @@ public:
 
     void clear();
 
+    size_t getByteCount() const { return _views.getByteCount(); }
+
 private:
     RawBuffer<CellView, N> _views;
 

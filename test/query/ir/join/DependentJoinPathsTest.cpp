@@ -425,12 +425,12 @@ protected:
         return settings;
     }
 
-    // A table of 50,000 values: a chunk of 7 stations brings 700 rows, and one of 65,536 brings
+    // A table of 400,000 bytes: a chunk of 7 stations brings 700 rows, and one of 65,536 brings
     // every station's 200,000, so the cap is crossed partway through the body of a chunk
     static NLDependentJoinSettings cappedMidChunk() {
         NLDependentJoinSettings settings;
         settings._minHitRate = 0.0;
-        settings._maxTableCells = 50000;
+        settings._maxTableBytes = 400000;
         return settings;
     }
 
@@ -446,7 +446,7 @@ protected:
 
                 EXPECT_EQ(joinSink.rows(), chainSink.rows()) << "at chunk size " << chunkSize
                                                              << ", minimum hit rate " << settings._minHitRate
-                                                             << ", cap " << settings._maxTableCells;
+                                                             << ", cap " << settings._maxTableBytes;
             }
         }
     }

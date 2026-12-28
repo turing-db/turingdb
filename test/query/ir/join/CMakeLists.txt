@@ -104,6 +104,7 @@ add_ir_tests(test_query_ir_dependent_join_nl_ops DependentJoinNLOpsTest.cpp)
 # The dependent join's table numbers keys and lays out their runs, with no graph or IR.
 add_ir_tests(test_query_ir_dependent_buffer NLDependentBufferTest.cpp)
 add_ir_tests(test_query_ir_dependent_buffer_full NLDependentBufferFullTest.cpp)
+add_ir_tests(test_query_ir_dependent_buffer_bytes NLDependentBufferBytesTest.cpp)
 
 # The probe's writer pairs the rows of a step with the runs of a table built by hand, with no
 # graph or IR.

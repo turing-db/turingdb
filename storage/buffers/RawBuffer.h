@@ -49,9 +49,13 @@ public:
     void commit(size_t numElements) {
         if (numElements != 0) {
             _last->_size += numElements;
+            _committedCount += numElements;
         }
     }
     void clear();
+
+    // The bytes of the elements committed since the last clear
+    size_t getByteCount() const { return _committedCount * sizeof(T); }
 
     // Free every chunk, kept or not
     void release();
@@ -65,6 +69,7 @@ private:
 
     BufferChunk<T>* _first {nullptr};
     BufferChunk<T>* _last {nullptr};
+    size_t _committedCount {0};
 
     void reserveChunk(size_t numTs);
 };

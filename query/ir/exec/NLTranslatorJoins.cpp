@@ -254,7 +254,7 @@ void NLTranslator::translateDependentCollect(nl::DependentCollect collect, NLStm
     if (allocatesTheTable) {
         for (const mlir::Value column : columns) {
             columnTypes.push_back(column.getType());
-            table->addColumnBuffer(allocColumnForChunkType(column.getType()));
+            table->addColumnBuffer(allocColumnForChunkType(column.getType()), getRowBytesForChunkType(column.getType()));
         }
     }
 

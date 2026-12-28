@@ -679,6 +679,18 @@ void NLSerializedGroupHashTable::clear() {
     }
 }
 
+size_t NLSerializedGroupHashTable::getByteCount() const {
+    size_t bytes = _cells.getByteCount();
+
+    for (const std::unique_ptr<NLNumberedKey>& numberedKey : _numberedKeys) {
+        if (numberedKey) {
+            bytes += numberedKey->getByteCount();
+        }
+    }
+
+    return bytes;
+}
+
 NLGroupHashTable::NLGroupHashTable() {
 }
 
@@ -759,6 +771,10 @@ void NLGroupHashTable::appendCreatedKeyValues(Column* buffer) const {
             bioassert(false, "The group hash table keeps no key value");
         }
     }, _table);
+}
+
+size_t NLGroupHashTable::getByteCount() const {
+    return std::visit([](const auto& table) { return table.getByteCount(); }, _table);
 }
 
 NLGroupHashTableKind NLGroupHashTable::getKind() const {

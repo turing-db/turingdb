@@ -62,48 +62,42 @@ TEST(NLDependentBufferFullTest, numbersNoNewKeyOnceFull) {
 }
 
 // The keys count against the table's cap as its rows do: a stream of keys that do not repeat,
-// whose chunks the join never keeps, stops being numbered at the cap, and the rows it brings
-// after count as unknown
-TEST(NLDependentBufferFullTest, stopsNumberingKeysAtTheCap) {
+// whose chunks the join never keeps, stops being numbered once it takes the table past its cap,
+// and the rows it brings after count as unknown
+TEST(NLDependentBufferFullTest, stopsNumberingKeysPastTheCap) {
     NLDependentBuffer buffer;
     addNodeKey(buffer);
     buffer.chooseTable();
-    buffer.setMaxCellCount(4);
 
     ColumnVector<NodeID> keys;
     enter(buffer, {1, 2, 3}, keys);
     buffer.abandonBatch();
 
-    EXPECT_EQ(buffer.getSlotCount(), 3u);
+    buffer.setMaxByteCount(buffer.getByteCount());
     EXPECT_FALSE(buffer.isFull());
 
     enter(buffer, {4, 5}, keys);
     buffer.abandonBatch();
 
     EXPECT_TRUE(buffer.isFull());
-    EXPECT_EQ(buffer.getSlotCount(), 3u);
-    EXPECT_EQ(buffer.getKnownRowCount(), 0u);
+    EXPECT_EQ(buffer.getSlotCount(), 5u);
 
     enter(buffer, {6, 1, 2}, keys);
 
-    EXPECT_EQ(buffer.getSlotCount(), 3u);
+    EXPECT_EQ(buffer.getSlotCount(), 5u);
     EXPECT_EQ(buffer.getKnownRowCount(), 2u);
 }
 
-// A table that would fit a chunk's rows but for its keys does not take them
-TEST(NLDependentBufferFullTest, countsItsKeysWithItsRows) {
-    ColumnVector<NodeID> column;
-
+TEST(NLDependentBufferFullTest, countsTheBytesOfTheKeysItNumbers) {
     NLDependentBuffer buffer;
     addNodeKey(buffer);
     buffer.chooseTable();
-    buffer.addColumnBuffer(&column);
-    buffer.setMaxCellCount(4);
 
     ColumnVector<NodeID> keys;
     enter(buffer, {1, 2}, keys);
+    const size_t twoKeys = buffer.getByteCount();
 
-    EXPECT_EQ(buffer.getCellCount(), 2u);
-    EXPECT_TRUE(buffer.fits(2));
-    EXPECT_FALSE(buffer.fits(3));
+    enter(buffer, {3, 4, 5, 6}, keys);
+
+    EXPECT_GE(buffer.getByteCount(), twoKeys + 4 * (sizeof(NLDependentBuffer::Run) + sizeof(size_t)));
 }

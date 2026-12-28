@@ -49,8 +49,8 @@ public:
     const std::vector<NLGroupHashKey>& getKeys() const { return _keyTable.getKeys(); }
 
     // One buffer per column the factor adds, row-aligned, appended by the caller beside each
-    // file
-    void addColumnBuffer(Column* buffer) { _columnBuffers.push_back(buffer); }
+    // file, each row of which takes @param rowBytes
+    void addColumnBuffer(Column* buffer, size_t rowBytes);
     const std::vector<Column*>& getColumnBuffers() const { return _columnBuffers; }
 
     // The values the column buffers hold, copied in as a hash join's build side copies them
@@ -68,14 +68,13 @@ public:
     // Forget every key and row, keeping the column buffers' capacity
     void reset();
 
-    // The values the table may hold: one per row and column it keeps, and one per key and key
-    // column it numbers
-    void setMaxCellCount(size_t count) { _maxCellCount = count; }
+    // The bytes the table may hold, as getByteCount counts them
+    void setMaxByteCount(size_t bytes) { _maxByteCount = bytes; }
 
     // Number the @param rowCount rows of @param keyColumns, one chunk per key column. A key
-    // not seen before takes the next slot, unless the table is full, or numbering the chunk's
-    // keys could take it past its cap, which fills it. A full table numbers no key, and a row
-    // whose key it has not numbered is in no slot. A numbered key whose rows the table does
+    // not seen before takes the next slot, unless the table is full. A table that numbering a
+    // chunk's keys takes past its cap is full from then on. A full table numbers no key, and a
+    // row whose key it has not numbered is in no slot. A numbered key whose rows the table does
     // not hold, new or not, joins the batch the body runs over next. The chunk is kept until
     // the batch is abandoned.
     void enter(std::span<const Column* const> keyColumns, size_t rowCount);
@@ -122,12 +121,16 @@ public:
     // abandoned partway
     size_t getRowCount() const { return _bufferRowCount + _pendingSlots.size(); }
 
-    // The values the table holds: one per row and column it keeps, and one per key and key
-    // column it numbers
-    size_t getCellCount() const { return getRowCount() * _columnBuffers.size() + getSlotCount() * getKeys().size(); }
+    // The bytes the table holds: its rows in the column buffers, in its row order and filed under
+    // the open batch, its condition columns, the run and the key of each slot, and the values its
+    // store owns
+    size_t getByteCount() const;
 
-    // Whether the table can take @param rowCount more rows within its cap
-    bool fits(size_t rowCount) const { return getCellCount() + rowCount * _columnBuffers.size() <= _maxCellCount; }
+    // Whether the table can take @param rowCount more rows within its cap, the values they
+    // own aside, which are counted once the store has copied them
+    bool fits(size_t rowCount) const;
+
+    bool exceedsCap() const { return getByteCount() > _maxByteCount; }
 
 private:
     NLGroupHashTable _keyTable;
@@ -142,7 +145,8 @@ private:
     size_t _knownRowCount {0};
     size_t _unnumberedRowCount {0};
     size_t _bufferRowCount {0};
-    size_t _maxCellCount {std::numeric_limits<size_t>::max()};
+    size_t _rowBytes {0};
+    size_t _maxByteCount {std::numeric_limits<size_t>::max()};
     bool _keepsChunk {false};
     bool _full {false};
 

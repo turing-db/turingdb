@@ -26,12 +26,12 @@ class PendingAdjacency;
 
 // When a dependent join keeps the rows its factor makes. A chunk fewer of whose rows than
 // _minHitRate bring a key an earlier row brought, in it or an earlier chunk, keeps none, and runs
-// the factor's body over its own rows. A chunk whose rows or keys would take the table past _maxTableCells values
-// keeps none either, and from then on only a chunk whose keys the table holds is kept. Tests set both to
-// force either path.
+// the factor's body over its own rows. A chunk whose rows, keys or values would take the table past
+// _maxTableBytes keeps none either, and from then on only a chunk whose keys the table holds is kept.
+// Tests set both to force either path.
 struct NLDependentJoinSettings {
     double _minHitRate {0.1};
-    size_t _maxTableCells {size_t {1} << 26};
+    size_t _maxTableBytes {size_t {1} << 30};
 };
 
 // What every handler of a running NLProgram reads the world through: the graph it runs

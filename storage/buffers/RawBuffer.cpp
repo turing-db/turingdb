@@ -38,6 +38,7 @@ void RawBuffer<T, N>::release() {
 
     _first = BufferChunk<T>::empty();
     _last = _first;
+    _committedCount = 0;
 }
 
 // The chunks behind _last are the empty ones clear() kept. The first of them the reservation
@@ -71,6 +72,8 @@ void RawBuffer<T, N>::reserveChunk(size_t numTs) {
 
 template <typename T, size_t N>
 void RawBuffer<T, N>::clear() {
+    _committedCount = 0;
+
     if (_first == BufferChunk<T>::empty()) {
         return;
     }

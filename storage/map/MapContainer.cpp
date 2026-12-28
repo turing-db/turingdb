@@ -99,6 +99,25 @@ void MapContainer::clear() {
     _views.clear();
 }
 
+size_t MapContainer::getByteCount() const {
+    size_t bytes = _views.size() * sizeof(MapView) + _lists.getByteCount();
+
+    if (_maps) {
+        bytes += _maps->getByteCount();
+    }
+    if (_strings) {
+        bytes += _strings->getByteCount();
+    }
+    if (_embeddings) {
+        bytes += _embeddings->getByteCount();
+    }
+    if (_paths) {
+        bytes += _paths->getByteCount();
+    }
+
+    return bytes;
+}
+
 MapView MapContainer::copy(MapView map) {
     bool sorted = true;
     size_t valueBytes = 0;

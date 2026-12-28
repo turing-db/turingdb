@@ -1077,6 +1077,9 @@ private:
     // for that element type. The compare selector throws for chunk types that have no
     // order (an embedding key).
     Column* allocColumnForChunkType(mlir::Type chunkType);
+
+    // The bytes a row of the column allocColumnForChunkType allocates takes
+    static size_t getRowBytesForChunkType(mlir::Type chunkType);
     static NLAppendFunction selectAppendForChunkType(mlir::Type chunkType);
 
     static NLGatherFunction selectGatherForChunkType(mlir::Type chunkType);

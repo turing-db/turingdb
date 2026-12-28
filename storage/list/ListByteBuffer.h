@@ -66,6 +66,8 @@ public:
 
     void clear();
 
+    size_t getByteCount() const { return _bytes.getByteCount(); }
+
 private:
     RawBuffer<std::byte, N> _bytes;
 

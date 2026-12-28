@@ -163,6 +163,26 @@ Column* NLTranslator::allocColumnForChunkType(mlir::Type chunkType) {
     return allocColumnForKind(chunkKindFromElementType(elementType));
 }
 
+size_t NLTranslator::getRowBytesForChunkType(mlir::Type chunkType) {
+    const mlir::Type elementType = mlir::cast<nl::ChunkType>(chunkType).getElementType();
+
+    size_t elementBytes = 0;
+    const auto measure = [&elementBytes]<typename ElementType>() { elementBytes = sizeof(ElementType); };
+
+    if (isNullableList(elementType)) {
+        return sizeof(ListView);
+    } else if (const auto nullableType = mlir::dyn_cast<storage::NullableType>(elementType)) {
+        dispatchOptChunkKind(chunkKindFromNullableValue(nullableType.getValueType()), measure);
+        return elementBytes;
+    } else if (mlir::isa<storage::AnyType>(elementType)) {
+        return sizeof(CellView);
+    }
+
+    dispatchChunkKind(chunkKindFromElementType(elementType), measure);
+
+    return elementBytes;
+}
+
 Column* NLTranslator::allocColumn(mlir::Value chunkValue) {
     Column* column = allocColumnForChunkType(chunkValue.getType());
     _valueSlots[chunkValue] = column;
