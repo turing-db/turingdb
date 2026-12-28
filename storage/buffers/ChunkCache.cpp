@@ -1,5 +1,6 @@
 #include "ChunkCache.h"
 
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,8 @@
 #include "AddressSanitizer.h"
 #include "ChunkArena.h"
 #include "ChunkPages.h"
+
+#include "BioAssert.h"
 
 using namespace db;
 
@@ -62,6 +65,14 @@ ChunkArena* getThreadArena() {
     return holder.getArena();
 }
 
+void lockGlobalCacheForFork() {
+    ChunkCache::getGlobal().lockForFork();
+}
+
+void unlockGlobalCacheAfterFork() {
+    ChunkCache::getGlobal().unlockAfterFork();
+}
+
 }
 
 ChunkCache::ChunkCache(size_t threadCapBytes, size_t poolCapBytes)
@@ -80,7 +91,14 @@ ChunkCache& ChunkCache::getGlobal() {
     // The pool keeps what is freed, as the C library does: running queries can hold more than
     // any constant cap, and purging on the free path makes them fault it back. Half of the
     // machine's memory only stops a runaway.
-    static ChunkCache* const cache = new ChunkCache(GLOBAL_THREAD_CAP_BYTES, ChunkPages::getPhysicalBytes() / 2);
+    static ChunkCache* const cache = []() {
+        ChunkCache* const created = new ChunkCache(GLOBAL_THREAD_CAP_BYTES, ChunkPages::getPhysicalBytes() / 2);
+
+        const int registered = pthread_atfork(&lockGlobalCacheForFork, &unlockGlobalCacheAfterFork, &unlockGlobalCacheAfterFork);
+        bioassert(registered == 0, "ChunkCache: pthread_atfork failed with error {}", registered);
+
+        return created;
+    }();
 
     return *cache;
 }
@@ -212,6 +230,42 @@ void ChunkCache::retireArena(ChunkArena* arena) {
     const std::lock_guard<std::mutex> lock(_mutex);
 
     _retiredArenas.push_back(arena);
+}
+
+// The cache's lock is taken after an arena's, so the arenas are locked first, those added while
+// they were locked included: the cache never destroys an arena, and adds one under its lock
+void ChunkCache::lockForFork() {
+    size_t lockedArenaCount = 0;
+
+    while (true) {
+        _mutex.lock();
+
+        const size_t arenaCount = _arenas.size();
+        if (arenaCount == lockedArenaCount) {
+            return;
+        }
+
+        std::vector<ChunkArena*> addedArenas;
+        for (size_t arenaIndex = lockedArenaCount; arenaIndex < arenaCount; arenaIndex++) {
+            addedArenas.push_back(_arenas[arenaIndex].get());
+        }
+
+        _mutex.unlock();
+
+        for (ChunkArena* const arena : addedArenas) {
+            arena->lockForFork();
+        }
+
+        lockedArenaCount = arenaCount;
+    }
+}
+
+void ChunkCache::unlockAfterFork() {
+    for (const std::unique_ptr<ChunkArena>& arena : _arenas) {
+        arena->unlockAfterFork();
+    }
+
+    _mutex.unlock();
 }
 
 char* ChunkCache::takeExtent(bool& resident, uint64_t& freedMilliseconds) {

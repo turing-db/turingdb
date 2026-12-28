@@ -144,6 +144,14 @@ void ChunkArena::adopt() {
     _retired = false;
 }
 
+void ChunkArena::lockForFork() {
+    _mutex.lock();
+}
+
+void ChunkArena::unlockAfterFork() {
+    _mutex.unlock();
+}
+
 bool ChunkArena::takeRun(size_t runBytes, char*& range) {
     ChunkFreeRun run;
     ChunkFreeRuns* runs = nullptr;

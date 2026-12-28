@@ -97,6 +97,11 @@ public:
     ChunkArena* takeArena();
     void retireArena(ChunkArena* arena);
 
+    // The global cache's pthread_atfork handlers, as jemalloc's: every lock of the cache is held
+    // across fork(), so that the child, whose one thread is the one that forked, finds none held
+    void lockForFork();
+    void unlockAfterFork();
+
     char* takeExtent(bool& resident, uint64_t& freedMilliseconds);
     void giveExtent(char* extent, bool resident, uint64_t freedMilliseconds);
 

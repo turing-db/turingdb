@@ -49,6 +49,9 @@ public:
     void retire();
     void adopt();
 
+    void lockForFork();
+    void unlockAfterFork();
+
     size_t getBlocksOut() const { return _blocksOut.load(std::memory_order_relaxed); }
     size_t getBytesOut() const { return _bytesOut.load(std::memory_order_relaxed); }
     size_t getResidentBytes() const { return _residentBytes.load(std::memory_order_relaxed); }
