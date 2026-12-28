@@ -119,6 +119,7 @@ add_ir_tests(test_query_ir_probe_condition_step_comparison ProbeConditionStepCom
 # The dependent join cases run hand-written db IR against the shared SimpleGraph, each join
 # beside the chain of ops it stands for, at several chunk sizes.
 add_ir_tests(test_query_ir_dependent_join DependentJoinTest.cpp)
+add_ir_tests(test_query_ir_dependent_join_key_nullability DependentJoinKeyNullabilityTest.cpp)
 
 # The chunked dependent join cases bring keys all new, all seen and mixed, and keys whose
 # rows span chunks.

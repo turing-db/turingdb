@@ -55,6 +55,12 @@ void DBLowering::lowerDependentJoin(mlir::db::DependentJoin join) {
     }
     rowAlignBufferedChunks(probeChunks);
 
+    // The factor's table, body and chain take the key types of whichever join is lowered
+    // first, so every join hands its keys in the shape that holds a null
+    for (mlir::Value& keyChunk : llvm::MutableArrayRef<mlir::Value>(probeChunks).take_front(keyCount)) {
+        keyChunk = paddedColumnChunk(keyChunk);
+    }
+
     if (stream._runsTheChainAlone) {
         lowerChain(join, probeChunks);
         lowerJoinCondition(join);
