@@ -314,6 +314,42 @@ size_t GraphReader::getDistinctEdgePropertyValues(PropertyTypeID ptID) const {
                                                  ptID);
 }
 
+void GraphReader::getMostCommonNodePropertyValues(const LabelSetHandle& labelset,
+                                                  PropertyTypeID ptID,
+                                                  MostCommonValues& values) const {
+    CommitStatistics& statistics = _view.statistics();
+
+    statistics.getMostCommonNodeValues(_view.dataparts(),
+                                       _view.staleNodeProperties(),
+                                       _view.staleEdgeProperties(),
+                                       labelset,
+                                       ptID,
+                                       values);
+}
+
+void GraphReader::getMostCommonEdgePropertyValues(EdgeTypeID edgeType,
+                                                  PropertyTypeID ptID,
+                                                  MostCommonValues& values) const {
+    CommitStatistics& statistics = _view.statistics();
+
+    statistics.getMostCommonEdgeValues(_view.dataparts(),
+                                       _view.staleNodeProperties(),
+                                       _view.staleEdgeProperties(),
+                                       edgeType,
+                                       ptID,
+                                       values);
+}
+
+void GraphReader::getMostCommonEdgePropertyValues(PropertyTypeID ptID, MostCommonValues& values) const {
+    CommitStatistics& statistics = _view.statistics();
+
+    statistics.getMostCommonEdgeValues(_view.dataparts(),
+                                       _view.staleNodeProperties(),
+                                       _view.staleEdgeProperties(),
+                                       ptID,
+                                       values);
+}
+
 const GraphMetadata& GraphReader::getMetadata() const {
     return _view.metadata();
 }

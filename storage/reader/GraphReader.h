@@ -25,6 +25,8 @@
 
 namespace db {
 
+class MostCommonValues;
+
 class GraphReader {
 public:
     explicit GraphReader(const GraphView& view)
@@ -109,6 +111,9 @@ public:
     [[nodiscard]] size_t getDistinctNodePropertyValues(const LabelSetHandle& labelset, PropertyTypeID ptID) const;
     [[nodiscard]] size_t getDistinctEdgePropertyValues(EdgeTypeID edgeType, PropertyTypeID ptID) const;
     [[nodiscard]] size_t getDistinctEdgePropertyValues(PropertyTypeID ptID) const;
+    void getMostCommonNodePropertyValues(const LabelSetHandle& labelset, PropertyTypeID ptID, MostCommonValues& values) const;
+    void getMostCommonEdgePropertyValues(EdgeTypeID edgeType, PropertyTypeID ptID, MostCommonValues& values) const;
+    void getMostCommonEdgePropertyValues(PropertyTypeID ptID, MostCommonValues& values) const;
     [[nodiscard]] NodeView getNodeView(NodeID id) const;
     [[nodiscard]] EdgeView getEdgeView(EdgeID id) const;
     [[nodiscard]] EdgeTypeID getEdgeTypeID(EdgeID edgeID) const;

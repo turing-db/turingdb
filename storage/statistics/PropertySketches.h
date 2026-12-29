@@ -5,14 +5,20 @@
 #include "ID.h"
 #include "HyperLogLog.h"
 #include "indexers/LabelSetIndexer.h"
+#include "statistics/MostCommonValues.h"
 
 namespace db {
 
-using LabelSetSketches = LabelSetIndexer<HyperLogLog>;
+struct PropertySketch {
+    HyperLogLog _distinctValues;
+    MostCommonValues _mostCommonValues;
+};
+
+using LabelSetSketches = LabelSetIndexer<PropertySketch>;
 
 using NodePropertySketches = std::unordered_map<PropertyTypeID, LabelSetSketches>;
 
-using EdgeTypeSketches = std::unordered_map<EdgeTypeID, HyperLogLog>;
+using EdgeTypeSketches = std::unordered_map<EdgeTypeID, PropertySketch>;
 
 using EdgePropertySketches = std::unordered_map<PropertyTypeID, EdgeTypeSketches>;
 

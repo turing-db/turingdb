@@ -35,11 +35,11 @@ void PropertySketchBuilder::sketchNodeProperty(const PropertyContainer& containe
                                                const LabelSetPropertyIndexer& indexer,
                                                LabelSetSketches& sketches) {
     for (const auto& [labelset, ranges] : indexer) {
-        HyperLogLog& sketch = sketches[labelset];
+        PropertySketch& sketch = sketches[labelset];
 
         for (const PropertyRange& range : ranges) {
             for (size_t offset = range._offset; offset < range._offset + range._count; offset++) {
-                sketch.insertHash(hashDistinctValueAt(container, offset));
+                sketch._distinctValues.insertHash(hashDistinctValueAt(container, offset));
             }
         }
     }
@@ -58,6 +58,6 @@ void PropertySketchBuilder::sketchEdgeProperty(const PropertyContainer& containe
                                ? edges.get(edgeID)
                                : findEarlierEdge(earlierParts, edgeID);
 
-        sketches[edge._edgeTypeID].insertHash(hashDistinctValueAt(container, offset));
+        sketches[edge._edgeTypeID]._distinctValues.insertHash(hashDistinctValueAt(container, offset));
     }
 }

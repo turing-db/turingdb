@@ -70,7 +70,7 @@ const HyperLogLog* findSketch(const DataPart& part,
         return nullptr;
     }
 
-    return &sketchIt->second;
+    return &sketchIt->second._distinctValues;
 }
 
 size_t countDistinct(const DataPart& part,
