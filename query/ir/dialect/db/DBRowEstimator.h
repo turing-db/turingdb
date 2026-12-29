@@ -103,10 +103,12 @@ struct WalkKnowledge {
     void handOn(Value rowSource, Value column);
 };
 
-// What a hop makes and reads per row it reads
+// What a hop makes and reads per row it reads, and the edges of its types whose other end it
+// tests the labels of
 struct HopEstimate {
     double _rows {0};
     double _edgesRead {0};
+    double _labelTestedEdges {0};
 };
 
 // The edge types a list of names stands for, a name the schema lacks standing for no edge

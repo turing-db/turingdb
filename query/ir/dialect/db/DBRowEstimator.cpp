@@ -418,6 +418,7 @@ HopEstimate RowEstimator::walkHop(Operation* hop,
     edges._walksBoth = isa<GetEdges>(hop);
 
     bool reachesLabelledNodes = true;
+    std::optional<HopEdges> labelTested;
     if (isEdgeHop(hop)) {
         const ArrayAttr hopTypes = hop->getAttrOfType<ArrayAttr>("edge_types");
         const ArrayAttr types = hopTypes ? hopTypes : keptTypes;
@@ -427,6 +428,7 @@ HopEstimate RowEstimator::walkHop(Operation* hop,
 
         const ArrayAttr reachedLabels = hop->getAttrOfType<ArrayAttr>("labels");
         if (reachedLabels && !walksBackward) {
+            labelTested = edges;
             reachesLabelledNodes = collectScanLabels(reachedLabels, _metadata, edges._far);
         }
     }
@@ -471,6 +473,10 @@ HopEstimate RowEstimator::walkHop(Operation* hop,
     estimate._edgesRead = readLift * countHopEdges(read) / nodes;
     if (reachesLabelledNodes) {
         estimate._rows = rowsLift * countHopEdges(edges) / nodes;
+    }
+
+    if (labelTested) {
+        estimate._labelTestedEdges = rowsLift * countHopEdges(*labelTested) / nodes;
     }
 
     if (relatesToEarlierHops) {

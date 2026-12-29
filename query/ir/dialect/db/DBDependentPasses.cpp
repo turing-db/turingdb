@@ -951,7 +951,11 @@ private:
     }
 
     double getSkippedEdgesWork(const HopEstimate& expansion) const {
-        return std::max(0.0, expansion._edgesRead - expansion._rows) * _costModel._skippedEdgeCost;
+        const double typeHits = std::max(expansion._labelTestedEdges, expansion._rows);
+        const double typeMisses = std::max(0.0, expansion._edgesRead - typeHits);
+        const double labelMisses = typeHits - expansion._rows;
+
+        return typeMisses * _costModel._skippedEdgeCost + labelMisses * _costModel._labelTestedEdgeCost;
     }
 
     double getSelectivity(FilterOp filter, WalkKnowledge& knowledge) {

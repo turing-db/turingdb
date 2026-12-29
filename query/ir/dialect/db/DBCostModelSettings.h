@@ -46,6 +46,10 @@ struct CostModelSettings {
     // An edge a hop reads and makes no row of, on that scale: 1.9 ns measured on reactome.
     double _skippedEdgeCost {1.2};
 
+    // An edge of the hop's types whose other end the hop reads to test its labels, on that scale:
+    // 4.0 times a skipped edge, measured on reactome.
+    double _labelTestedEdgeCost {4.8};
+
     // A filter on RowCostOpInterface's scale. It reads its mask on every row it tests and copies
     // each column it carries on every row it keeps. Its fixed cost per chunk, spread over the rows
     // of a full one, keeps a stage from paying for itself on rows the stages before it all but emptied.
