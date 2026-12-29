@@ -49,11 +49,11 @@ void collectNewOptIDRows(const Column* ids, NLDistinctState* state, ChunkVector<
     };
 
     size_t nullFirst = 0;
-    column->forEachPresentRun(0, column->size(), [&](size_t first, size_t last) {
+    for (const auto [first, last] : column->getPresentRuns(0, column->size())) {
         keepFirstNull(nullFirst, first);
         seen.insertRows(values.subspan(first, last - first), first, newRows);
         nullFirst = last;
-    });
+    }
 
     keepFirstNull(nullFirst, column->size());
 }

@@ -112,12 +112,12 @@ void collectFold(Column* values,
     const std::span<const size_t> rowGroups {groups};
     NLValueStore::OwnedRun<Primitive> ownedRun;
 
-    typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
+    for (const auto [first, last] : typedInput->getPresentRuns(0, inputValues.size())) {
         const size_t rowCount = last - first;
 
         appendRun<Primitive, OWNS>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), ownedRun, store);
         valueGroups.addRows<ROW_TAGS>(rowGroups, first, rowCount);
-    });
+    }
 }
 
 // Append this step's values a group has not collected yet - collect(DISTINCT x). A value
@@ -135,7 +135,7 @@ void collectFoldDistinct(Column* values,
     const ChunkVector<Primitive>& inputValues = typedInput->getValues();
     NLValueStore::OwnedRun<Primitive> ownedRun;
 
-    typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
+    for (const auto [first, last] : typedInput->getPresentRuns(0, inputValues.size())) {
         for (size_t row = first; row < last; row++) {
             if (!distinct->isNew(row)) {
                 continue;
@@ -143,7 +143,7 @@ void collectFoldDistinct(Column* values,
             valuesRaw.push_back(collectedValue<OWNS>(ownedRun, store, inputValues[row]));
             valueGroups.addValue(groups[row]);
         }
-    });
+    }
 }
 
 // The cell sibling of collectFold, for a chunk holding a value in every row: every row of
@@ -384,12 +384,12 @@ void collectOptContainerFold(Column* values,
     const std::span<const size_t> rowGroups {groups};
     NLValueStore::OwnedRun<Container> ownedRun;
 
-    typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
+    for (const auto [first, last] : typedInput->getPresentRuns(0, inputValues.size())) {
         const size_t rowCount = last - first;
 
         appendRun<Container, OWNS>(valuesRaw, std::span {inputValues}.subspan(first, rowCount), ownedRun, store);
         valueGroups.addRows<ROW_TAGS>(rowGroups, first, rowCount);
-    });
+    }
 }
 
 template <typename Container, bool OWNS>
@@ -404,7 +404,7 @@ void collectOptContainerFoldDistinct(Column* values,
     const ChunkVector<Container>& inputValues = typedInput->getValues();
     NLValueStore::OwnedRun<Container> ownedRun;
 
-    typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
+    for (const auto [first, last] : typedInput->getPresentRuns(0, inputValues.size())) {
         for (size_t row = first; row < last; row++) {
             if (!distinct->isNew(row)) {
                 continue;
@@ -412,7 +412,7 @@ void collectOptContainerFoldDistinct(Column* values,
             valuesRaw.push_back(collectedValue<OWNS>(ownedRun, store, inputValues[row]));
             valueGroups.addValue(groups[row]);
         }
-    });
+    }
 }
 
 // Emit a chunk of unwound values (nl.unwind_collect): for each flat-buffer position this chunk
