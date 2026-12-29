@@ -333,7 +333,7 @@ private:
         item._hops = ++run._hopCount;
         item._selectivity = estimate._rows;
         item._cost = _costModel._storageReadRowCost
-                   + estimate._edgesRead * _costModel._filterRowCost
+                   + estimate._edgesRead * _costModel._skippedEdgeCost
                    + estimate._rows * handedOn * _costModel._filterCopyCost;
 
         run._items.push_back(item);
