@@ -8,10 +8,16 @@
 #include "NLFunctionData.h"
 #include "NLProgramAggregates.h"
 #include "NLProgramLists.h"
+#include "NLProgramProperties.h"
 #include "NLProgramRows.h"
 #include "NLProgramScans.h"
 #include "NLProgramSubqueries.h"
 #include "NLValueStore.h"
+#include "QueryStatus.h"
+
+#include "ID.h"
+#include "metadata/PropertyType.h"
+#include "versioning/ChangeID.h"
 
 #include "IRTestRows.h"
 #include "KeptViewsTest.h"
@@ -37,6 +43,10 @@ constexpr std::string_view GROUP_AGGREGATE = "MATCH (n:Person) CALL (n) { MATCH 
 
 constexpr std::string_view COLLECT_AGGREGATE = "MATCH (n:Person) CALL (n) { MATCH (n)-->(m) RETURN collect(m.name) AS names, max(toUpper(m.name)) AS most } "
                                                "RETURN n.name, names, most";
+
+// The second statement of a change reads the names the first one wrote out of the write buffer
+constexpr std::string_view WRITES_THE_NAMES = "MATCH (n:Person) SET n.name = n.name + '!'";
+constexpr std::string_view READS_THE_WRITTEN_NAMES = "MATCH (n:Person) RETURN n.name";
 
 // The slot is emptied at each step of the loop over the people, and the fill keeps the first
 // upper-cased name of a hop, which a loop inside it built
@@ -119,6 +129,11 @@ size_t collectAggregateValues(const NLFunctionData* scan) {
     return reset ? reset->getState()->aggregates().getValues().getValueCount() : 0;
 }
 
+size_t fetchedValues(const NLFunctionData* scan) {
+    NLPropertyFetchData* fetch = findStmt<NLPropertyFetchData>(scanBody(scan), &NLExecutor::runPropertyFetch<NodeID, types::String>);
+    return fetch ? fetch->fetchedValues().getValueCount() : 0;
+}
+
 size_t lazyValues(const NLFunctionData* scan) {
     const NLLazySlotData* slot = findStmt<NLLazySlotData>(scanBody(scan), &NLExecutor::runLazySlot);
     return slot ? slot->getState()->values().getValueCount() : 0;
@@ -174,5 +189,17 @@ TEST_F(ReleasedValueStoresTest, freesWhatALazyConstantKept) {
     runProgram(LAZY_CONSTANT, 2, &NLExecutor::runScanNodesByLabelLoop, &lazyValues, rows, held);
 
     EXPECT_FALSE(rows.empty());
+    EXPECT_EQ(held, 0u);
+}
+
+TEST_F(ReleasedValueStoresTest, freesTheValuesAPropertyReadFetchedFromItsChange) {
+    ChangeID changeID;
+    openChange(changeID);
+
+    const QueryStatus status = runWrite(WRITES_THE_NAMES, changeID);
+    ASSERT_TRUE(status.isOk()) << status.getError();
+
+    size_t held = 0;
+    storedValueCount(READS_THE_WRITTEN_NAMES, changeID, &NLExecutor::runScanNodesByLabelLoop, &fetchedValues, held);
     EXPECT_EQ(held, 0u);
 }

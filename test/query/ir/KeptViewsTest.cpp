@@ -29,6 +29,8 @@
 #include "SystemAccessor.h"
 #include "SystemManager.h"
 #include "iterators/ChunkConfig.h"
+#include "versioning/CommitBuilder.h"
+#include "versioning/CommitHash.h"
 #include "versioning/Transaction.h"
 #include "views/GraphView.h"
 
@@ -56,12 +58,42 @@ void KeptViewsTest::storedValueCount(std::string_view query,
                                      ValueCountFunction valueCount,
                                      size_t& count) {
     SystemAccessor system = _env->getSystemManager().accessUnique();
-    const ProcedureManager* procedures = system.getProcedures();
     Graph* graph = system.getGraph(_graphName);
 
     const FrozenCommitTx transaction = graph->openTransaction();
     const GraphView view = transaction.viewGraph();
 
+    runQueryProgram(query, view, system.getProcedures(), nullptr, nullptr, reset, valueCount, count);
+}
+
+void KeptViewsTest::storedValueCount(std::string_view query,
+                                     const ChangeID& changeID,
+                                     NLHandlerFunction reset,
+                                     ValueCountFunction valueCount,
+                                     size_t& count) {
+    SystemAccessor system = _env->getSystemManager().accessUnique();
+
+    ChangeResult<Transaction> transaction = system.openTransaction(_graphName, CommitHash::head(), changeID);
+    ASSERT_TRUE(transaction.has_value());
+    ASSERT_TRUE(transaction->writingPendingCommit());
+
+    CommitBuilder* commitBuilder = transaction->get<PendingCommitWriteTx>().commitBuilder();
+    CommitWriteBuffer* writeBuffer = &commitBuilder->writeBuffer();
+
+    GraphView view = transaction->viewGraph();
+    view.setChangeDeletions(&writeBuffer->deletedNodes(), &writeBuffer->deletedEdges());
+
+    runQueryProgram(query, view, system.getProcedures(), writeBuffer, &commitBuilder->metadata(), reset, valueCount, count);
+}
+
+void KeptViewsTest::runQueryProgram(std::string_view query,
+                                    const GraphView& view,
+                                    const ProcedureManager* procedures,
+                                    CommitWriteBuffer* writeBuffer,
+                                    MetadataBuilder* metadataBuilder,
+                                    NLHandlerFunction reset,
+                                    ValueCountFunction valueCount,
+                                    size_t& count) {
     CypherAST ast(procedures, query);
 
     CypherParser parser(&ast);
@@ -80,7 +112,8 @@ void KeptViewsTest::storedValueCount(std::string_view query,
     mlir::OwningOpRef<mlir::ModuleOp> dbModule = mlir::ModuleOp::create(builder.getUnknownLoc());
     mlir::ModuleOp module = dbModule.get();
 
-    DBProgramGenerator generator(&module);
+    const mlir::db::DBPassContext passContext {._hasPendingWrites = writeBuffer != nullptr};
+    DBProgramGenerator generator(&module, nullptr, passContext);
     generator.generate(&ast);
 
     const mlir::func::FuncOp dbFunction = module.lookupSymbol<mlir::func::FuncOp>("main");
@@ -90,7 +123,7 @@ void KeptViewsTest::storedValueCount(std::string_view query,
     const mlir::func::FuncOp nlFunction = lowering.lower(dbFunction, *nlModule);
 
     Rows rows;
-    executeFunction(nlFunction, view, 2, reset, valueCount, rows, count);
+    executeFunction(nlFunction, view, writeBuffer, metadataBuilder, 2, reset, valueCount, rows, count);
 }
 
 void KeptViewsTest::runProgram(std::string_view programText,
@@ -136,7 +169,7 @@ void KeptViewsTest::runText(std::string_view programText,
 
     const mlir::func::FuncOp function = module->lookupSymbol<mlir::func::FuncOp>("main");
     if (!lowers) {
-        executeFunction(function, view, chunkSize, reset, valueCount, rows, count);
+        executeFunction(function, view, nullptr, nullptr, chunkSize, reset, valueCount, rows, count);
         return;
     }
 
@@ -144,11 +177,13 @@ void KeptViewsTest::runText(std::string_view programText,
     DBLowering lowering(&context, &view);
     const mlir::func::FuncOp nlFunction = lowering.lower(function, *nlModule);
 
-    executeFunction(nlFunction, view, chunkSize, reset, valueCount, rows, count);
+    executeFunction(nlFunction, view, nullptr, nullptr, chunkSize, reset, valueCount, rows, count);
 }
 
 void KeptViewsTest::executeFunction(mlir::func::FuncOp function,
                                     const GraphView& view,
+                                    CommitWriteBuffer* writeBuffer,
+                                    MetadataBuilder* metadataBuilder,
                                     size_t chunkSize,
                                     NLHandlerFunction reset,
                                     ValueCountFunction valueCount,
@@ -156,16 +191,17 @@ void KeptViewsTest::executeFunction(mlir::func::FuncOp function,
                                     size_t& count) {
     NLProgram program;
     program.setChunkSize(chunkSize);
+    program.setTranslatedWithWriteBuffer(writeBuffer != nullptr);
 
     LocalMemory memory;
-    NLTranslator translator(&program, &memory, &view);
+    NLTranslator translator(&program, &memory, &view, metadataBuilder);
     translator.translate(function);
 
     NLDependentJoinSettings keepingEveryChunk;
     keepingEveryChunk._minHitRate = 0.0;
 
     RowSink sink;
-    NLExecutor executor(&view, &program, &sink);
+    NLExecutor executor(&view, &program, &sink, writeBuffer, nullptr, metadataBuilder);
     executor.getContext().setDependentJoinSettings(keepingEveryChunk);
     runExecutor(executor);
 

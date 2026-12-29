@@ -347,6 +347,8 @@ void ListSlotStorage::release() {
     clear();
     _slots.release();
     _cells.reset();
+    _pending.clear();
+    _pending.shrink_to_fit();
 }
 
 ListTransientSlot* ListSlotStorage::nextSlot() {

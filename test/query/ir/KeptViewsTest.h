@@ -8,11 +8,16 @@
 
 #include "NLFunctionData.h"
 
+#include "versioning/ChangeID.h"
+
 #include "IRTestRows.h"
 #include "WriteQueryTest.h"
 
 namespace db {
+class CommitWriteBuffer;
+class MetadataBuilder;
 class NLExecutor;
+class ProcedureManager;
 }
 
 namespace turing::test {
@@ -32,6 +37,14 @@ protected:
     // The values the buffer whose reset @param reset runs at function scope copied in a run of
     // @param query at chunk size 2
     void storedValueCount(std::string_view query,
+                          db::NLHandlerFunction reset,
+                          ValueCountFunction valueCount,
+                          size_t& count);
+
+    // The same for a run of @param query in the change @param changeID, over what the change
+    // has written
+    void storedValueCount(std::string_view query,
+                          const db::ChangeID& changeID,
                           db::NLHandlerFunction reset,
                           ValueCountFunction valueCount,
                           size_t& count);
@@ -56,6 +69,15 @@ protected:
 private:
     void sortedRowsAt(std::string_view query, size_t chunkSize, Rows& rows);
 
+    void runQueryProgram(std::string_view query,
+                         const db::GraphView& view,
+                         const db::ProcedureManager* procedures,
+                         db::CommitWriteBuffer* writeBuffer,
+                         db::MetadataBuilder* metadataBuilder,
+                         db::NLHandlerFunction reset,
+                         ValueCountFunction valueCount,
+                         size_t& count);
+
     void runText(std::string_view programText,
                  bool lowers,
                  size_t chunkSize,
@@ -66,6 +88,8 @@ private:
 
     void executeFunction(mlir::func::FuncOp function,
                          const db::GraphView& view,
+                         db::CommitWriteBuffer* writeBuffer,
+                         db::MetadataBuilder* metadataBuilder,
                          size_t chunkSize,
                          db::NLHandlerFunction reset,
                          ValueCountFunction valueCount,
