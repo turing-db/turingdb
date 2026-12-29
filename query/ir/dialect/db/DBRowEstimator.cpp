@@ -6,6 +6,7 @@
 #include "mlir/IR/ValueRange.h"
 
 #include "IRConstantColumn.h"
+#include "DBCarriedColumns.h"
 #include "DBPatternWalk.h"
 #include "DBRowCone.h"
 
@@ -81,6 +82,32 @@ void collectHopTypeChecks(const SeedPattern& pattern, llvm::DenseMap<Operation*,
             hopTypes[hop] = check.getEdgeTypes();
         }
     }
+}
+
+void handOnCarriedColumns(Region& body, WalkKnowledge& knowledge) {
+    if (body.empty()) {
+        return;
+    }
+
+    for (const BlockArgument argument : body.front().getArguments()) {
+        if (const Value carried = carriedColumnOf(argument)) {
+            knowledge.handOn(carried, argument);
+        }
+    }
+}
+
+// The rows @param op leaves per row it reads in a body
+double estimateBodyRows(Operation* op, const RowEstimator* estimator, WalkKnowledge& knowledge, const CostModelSettings& costModel) {
+    FilterOp filter = dyn_cast<FilterOp>(op);
+    if (expandsRows(op)) {
+        return estimateExpansion(op, estimator, knowledge, costModel)._rows;
+    } else if (!estimator) {
+        return 1;
+    } else if (filter) {
+        return estimator->getSelectivity(filter.getMask(), [](Value column) { return column; }, knowledge);
+    }
+
+    return estimateRowMultiplier(op, *estimator, knowledge).value_or(1.0);
 }
 
 RegionRows countFactorRows(Region& factor, const RowEstimator& estimator, llvm::DenseMap<Operation*, double>& rowsPerKey) {
@@ -229,33 +256,6 @@ double mlir::db::estimateListLength(Value list, const CostModelSettings& costMod
     }
 
     return count;
-}
-
-double mlir::db::estimateRowCost(Operation* op, const CostModelSettings& costModel, llvm::DenseMap<Value, bool>& constantColumns) {
-    double cost = 0;
-    llvm::SmallVector<std::pair<Operation*, double>> pending {{op, 1.0}};
-    while (!pending.empty()) {
-        const auto [current, runsPerRow] = pending.pop_back_val();
-        const bool computesAColumn = current->getNumResults() != 0;
-        if (computesAColumn && ::db::yieldsConstantColumn(current->getResult(0), constantColumns)) {
-            continue;
-        }
-
-        if (computesAColumn) {
-            RowCostOpInterface costed = dyn_cast<RowCostOpInterface>(current);
-            cost += runsPerRow * (costed ? costed.getRowCost(costModel) : 1.0);
-        }
-
-        ElementBodyOpInterface elementBody = dyn_cast<ElementBodyOpInterface>(current);
-        const double bodyRunsPerRow = elementBody ? runsPerRow * estimateListLength(elementBody.getElementList(), costModel) : runsPerRow;
-        for (Region& region : current->getRegions()) {
-            for (Operation& nested : region.getOps()) {
-                pending.emplace_back(&nested, bodyRunsPerRow);
-            }
-        }
-    }
-
-    return cost;
 }
 
 void mlir::db::collectEdgeTypes(ArrayAttr names, const ::db::GraphMetadata& metadata, llvm::SmallVectorImpl<::db::EdgeTypeID>& edgeTypes) {
@@ -963,6 +963,73 @@ std::optional<double> mlir::db::estimateRowMultiplier(Operation* op, const RowEs
 
 HopEstimate mlir::db::estimateHop(Operation* hop, const RowEstimator& estimator, WalkKnowledge& knowledge) {
     return estimator.walkHop(hop, false, hop->getOperand(0), hop->getResult(hopReachedResult(hop)), ArrayAttr(), knowledge);
+}
+
+bool mlir::db::expandsRows(Operation* op) {
+    return isEdgeHop(op) || isa<ExplorePaths>(op);
+}
+
+HopEstimate mlir::db::estimateExpansion(Operation* op, const RowEstimator* estimator, WalkKnowledge& knowledge, const CostModelSettings& costModel) {
+    if (estimator && isEdgeHop(op)) {
+        return estimateHop(op, *estimator, knowledge);
+    }
+
+    const std::optional<double> multiplier = estimator ? estimateRowMultiplier(op, *estimator, knowledge) : std::nullopt;
+    const double rows = multiplier ? *multiplier : costModel._uncountableRows;
+    return HopEstimate {._rows = rows, ._edgesRead = rows};
+}
+
+double mlir::db::estimateRowCost(Operation* op,
+                                 const RowEstimator* estimator,
+                                 const WalkKnowledge& knowledge,
+                                 const CostModelSettings& costModel,
+                                 llvm::DenseMap<Value, bool>& constantColumns) {
+    double cost = 0;
+    llvm::SmallVector<std::pair<Region*, double>> bodies;
+
+    const auto costOp = [&](Operation* current, double runsPerRow) {
+        const bool computesAColumn = current->getNumResults() != 0;
+        if (computesAColumn && ::db::yieldsConstantColumn(current->getResult(0), constantColumns)) {
+            return;
+        }
+
+        if (computesAColumn) {
+            RowCostOpInterface costed = dyn_cast<RowCostOpInterface>(current);
+            cost += runsPerRow * (costed ? costed.getRowCost(costModel) : 1.0);
+        }
+
+        ElementBodyOpInterface elementBody = dyn_cast<ElementBodyOpInterface>(current);
+        const double bodyRunsPerRow = elementBody ? runsPerRow * estimateListLength(elementBody.getElementList(), costModel) : runsPerRow;
+        for (Region& region : current->getRegions()) {
+            bodies.emplace_back(&region, bodyRunsPerRow);
+        }
+    };
+
+    costOp(op, 1.0);
+    if (bodies.empty()) {
+        return cost;
+    }
+
+    // A label a body's filter checks holds of the body's rows alone, not of the rows outside it
+    WalkKnowledge bodyKnowledge = knowledge;
+    while (!bodies.empty()) {
+        const auto [body, runsPerRow] = bodies.pop_back_val();
+        handOnCarriedColumns(*body, bodyKnowledge);
+
+        double rows = runsPerRow;
+        for (Operation& nested : body->getOps()) {
+            costOp(&nested, rows);
+            rows *= estimateBodyRows(&nested, estimator, bodyKnowledge, costModel);
+            bodyKnowledge.handOn(&nested);
+        }
+    }
+
+    return cost;
+}
+
+double mlir::db::estimateRowCost(Operation* op, const CostModelSettings& costModel, llvm::DenseMap<Value, bool>& constantColumns) {
+    const WalkKnowledge knowledge;
+    return estimateRowCost(op, nullptr, knowledge, costModel, constantColumns);
 }
 
 double mlir::db::estimateFactorRows(Region& factor, const RowEstimator& estimator) {

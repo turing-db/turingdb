@@ -53,12 +53,6 @@ bool countListElements(Value list, double& count);
 // spell them out: their count is a property of the rows, which no statistic of the graph measures
 double estimateListLength(Value list, const CostModelSettings& costModel);
 
-// What computing @param op costs per row, on RowCostOpInterface's scale: its own cost and that of
-// every op of its bodies, a body run per element of a list as many times as the list has
-// elements. A column holding one value for every row costs nothing. @param constantColumns holds
-// the columns already found constant or not.
-double estimateRowCost(Operation* op, const CostModelSettings& costModel, llvm::DenseMap<Value, bool>& constantColumns);
-
 using KnownLabels = llvm::DenseMap<Value, ::db::LabelSet>;
 
 // The edges a hop walks as far as the estimate tells them apart: the labels known on the
@@ -293,6 +287,29 @@ std::optional<double> estimateRowMultiplier(Operation* op, const RowEstimator& e
 // What @param hop makes and reads per row it reads, walked as written: from the column it reads
 // to the node it reaches
 HopEstimate estimateHop(Operation* hop, const RowEstimator& estimator, WalkKnowledge& knowledge);
+
+// A hop or a walk: an op making a row per edge or path it finds from each row it reads
+bool expandsRows(Operation* op);
+
+// What an op that expands rows makes and reads per row it reads: a hop as @param estimator walks
+// it, any other op what estimateRowMultiplier says, and else as many rows as an uncountable
+// source, each an edge read. With no estimator, the rows of an uncountable source.
+HopEstimate estimateExpansion(Operation* op, const RowEstimator* estimator, WalkKnowledge& knowledge, const CostModelSettings& costModel);
+
+// What computing @param op costs per row, on RowCostOpInterface's scale: its own cost and that of
+// every op of its bodies, a body run per element of a list as many times as the list has
+// elements. An op of a body runs once per row the ops before it leave: an expansion makes the rows
+// estimateExpansion says, from what @param knowledge knows of the columns the body reads, and a
+// filter keeps the share @param estimator gives it. A column holding one value for every row costs
+// nothing. @param constantColumns holds the columns already found constant or not.
+double estimateRowCost(Operation* op,
+                       const RowEstimator* estimator,
+                       const WalkKnowledge& knowledge,
+                       const CostModelSettings& costModel,
+                       llvm::DenseMap<Value, bool>& constantColumns);
+
+// The same with no statistic of the graph
+double estimateRowCost(Operation* op, const CostModelSettings& costModel, llvm::DenseMap<Value, bool>& constantColumns);
 
 // The rows a factor makes: the product of what its sources seed it with, a factor crossing
 // two of them holding a row per pair, grown or shrunk by every hop and unwind reading from
