@@ -66,6 +66,18 @@ const std::string NL_SLICE_TYPES = R"mlir(
 !slices = !nl.chunk<!storage.nullable<!storage.list<i64>>>
 )mlir";
 
+const std::string DB_RANGE_TYPES = R"mlir(
+!integers = !db.column<i64>
+!nodes = !db.column<!storage.node_id>
+!elements = !db.column<!storage.nullable<i64>>
+)mlir";
+
+const std::string NL_RANGE_TYPES = R"mlir(
+!integers = !nl.chunk<!storage.nullable<i64>>
+!nodes = !nl.chunk<!storage.node_id>
+!elements = !nl.iter<!nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.node_id>>
+)mlir";
+
 // l[a..]
 TEST_F(OptionalOperandFormatTest, roundTripsADBListSliceWithOnlyALowerBound) {
     expectRoundTrips(DB_SLICE_TYPES + R"mlir(
@@ -118,6 +130,82 @@ TEST_F(OptionalOperandFormatTest, roundTripsAnNLListSliceWithBothBounds) {
     expectRoundTrips(NL_SLICE_TYPES + R"mlir(
 func.func @main(%list: !lists, %from: !integers, %to: !integers) {
   %slice = "nl.list_slice"(%list, %from, %to) <{operandSegmentSizes = array<i32: 1, 1, 1>}> : (!lists, !integers, !integers) -> !slices
+  return
+}
+)mlir");
+}
+
+// UNWIND range(s, e, by) AS x
+TEST_F(OptionalOperandFormatTest, roundTripsADBUnwindRangeWithNoBound) {
+    expectRoundTrips(DB_RANGE_TYPES + R"mlir(
+func.func @main(%start: !integers, %end: !integers, %step: !integers, %node: !nodes) {
+  %x, %carried = "db.unwind_range"(%start, %end, %step, %node) <{operandSegmentSizes = array<i32: 1, 1, 1, 0, 0, 1>}> : (!integers, !integers, !integers, !nodes) -> (!elements, !nodes)
+  return
+}
+)mlir");
+}
+
+// UNWIND range(s, e, by)[a..] AS x
+TEST_F(OptionalOperandFormatTest, roundTripsADBUnwindRangeWithOnlyALowerBound) {
+    expectRoundTrips(DB_RANGE_TYPES + R"mlir(
+func.func @main(%start: !integers, %end: !integers, %step: !integers, %from: !integers) {
+  %x = "db.unwind_range"(%start, %end, %step, %from) <{operandSegmentSizes = array<i32: 1, 1, 1, 1, 0, 0>}> : (!integers, !integers, !integers, !integers) -> !elements
+  return
+}
+)mlir");
+}
+
+// UNWIND reverse(range(s, e, by)[..b]) AS x
+TEST_F(OptionalOperandFormatTest, roundTripsADBUnwindRangeWithOnlyAnUpperBound) {
+    expectRoundTrips(DB_RANGE_TYPES + R"mlir(
+func.func @main(%start: !integers, %end: !integers, %step: !integers, %to: !integers, %node: !nodes) {
+  %x, %carried = "db.unwind_range"(%start, %end, %step, %to, %node) <{operandSegmentSizes = array<i32: 1, 1, 1, 0, 1, 1>, reversed}> : (!integers, !integers, !integers, !integers, !nodes) -> (!elements, !nodes)
+  return
+}
+)mlir");
+}
+
+// UNWIND range(s, e, by)[a..b] AS x
+TEST_F(OptionalOperandFormatTest, roundTripsADBUnwindRangeWithBothBounds) {
+    expectRoundTrips(DB_RANGE_TYPES + R"mlir(
+func.func @main(%start: !integers, %end: !integers, %step: !integers, %from: !integers, %to: !integers) {
+  %x = "db.unwind_range"(%start, %end, %step, %from, %to) <{operandSegmentSizes = array<i32: 1, 1, 1, 1, 1, 0>}> : (!integers, !integers, !integers, !integers, !integers) -> !elements
+  return
+}
+)mlir");
+}
+
+TEST_F(OptionalOperandFormatTest, roundTripsAnNLUnwindRangeWithNoBound) {
+    expectRoundTrips(NL_RANGE_TYPES + R"mlir(
+func.func @main(%start: !integers, %end: !integers, %step: !integers, %node: !nodes) {
+  %rows = "nl.unwind_range"(%start, %end, %step, %node) <{operandSegmentSizes = array<i32: 1, 1, 1, 0, 0, 1>}> : (!integers, !integers, !integers, !nodes) -> !elements
+  return
+}
+)mlir");
+}
+
+TEST_F(OptionalOperandFormatTest, roundTripsAnNLUnwindRangeWithOnlyALowerBound) {
+    expectRoundTrips(NL_RANGE_TYPES + R"mlir(
+func.func @main(%start: !integers, %end: !integers, %step: !integers, %from: !integers, %node: !nodes) {
+  %rows = "nl.unwind_range"(%start, %end, %step, %from, %node) <{operandSegmentSizes = array<i32: 1, 1, 1, 1, 0, 1>}> : (!integers, !integers, !integers, !integers, !nodes) -> !elements
+  return
+}
+)mlir");
+}
+
+TEST_F(OptionalOperandFormatTest, roundTripsAnNLUnwindRangeWithOnlyAnUpperBound) {
+    expectRoundTrips(NL_RANGE_TYPES + R"mlir(
+func.func @main(%start: !integers, %end: !integers, %step: !integers, %to: !integers, %node: !nodes) {
+  %rows = "nl.unwind_range"(%start, %end, %step, %to, %node) <{operandSegmentSizes = array<i32: 1, 1, 1, 0, 1, 1>, reversed}> : (!integers, !integers, !integers, !integers, !nodes) -> !elements
+  return
+}
+)mlir");
+}
+
+TEST_F(OptionalOperandFormatTest, roundTripsAnNLUnwindRangeWithBothBounds) {
+    expectRoundTrips(NL_RANGE_TYPES + R"mlir(
+func.func @main(%start: !integers, %end: !integers, %step: !integers, %from: !integers, %to: !integers, %node: !nodes) {
+  %rows = "nl.unwind_range"(%start, %end, %step, %from, %to, %node) <{operandSegmentSizes = array<i32: 1, 1, 1, 1, 1, 1>}> : (!integers, !integers, !integers, !integers, !integers, !nodes) -> !elements
   return
 }
 )mlir");
