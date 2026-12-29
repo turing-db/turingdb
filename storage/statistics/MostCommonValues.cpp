@@ -27,27 +27,35 @@ void MostCommonValues::merge(const MostCommonValues& other) {
     _threshold += other._threshold;
 }
 
-void MostCommonValues::keepMostCommon(size_t keptCount) {
-    if (_counts.size() <= keptCount) {
-        return;
+void MostCommonValues::keepMostCommon(size_t keptCount, size_t minimumCount) {
+    std::vector<std::pair<uint64_t, size_t>> entries;
+    size_t largestDropped = 0;
+    for (const auto& [hash, count] : _counts) {
+        if (count < minimumCount) {
+            largestDropped = std::max(largestDropped, count);
+        } else {
+            entries.emplace_back(hash, count);
+        }
     }
 
-    std::vector<std::pair<uint64_t, size_t>> entries(_counts.begin(), _counts.end());
+    if (entries.size() > keptCount) {
+        const auto isMoreCommon = [](const std::pair<uint64_t, size_t>& a, const std::pair<uint64_t, size_t>& b) {
+            if (a.second != b.second) {
+                return a.second > b.second;
+            }
 
-    const auto isMoreCommon = [](const std::pair<uint64_t, size_t>& a, const std::pair<uint64_t, size_t>& b) {
-        if (a.second != b.second) {
-            return a.second > b.second;
-        }
+            return a.first < b.first;
+        };
 
-        return a.first < b.first;
-    };
+        std::ranges::nth_element(entries, entries.begin() + keptCount, isMoreCommon);
+        largestDropped = std::max(largestDropped, entries[keptCount].second);
+        entries.resize(keptCount);
+    }
 
-    std::ranges::nth_element(entries, entries.begin() + keptCount, isMoreCommon);
+    _threshold += largestDropped;
 
-    _threshold += entries[keptCount].second;
-
-    _counts.clear();
-    _counts.insert(entries.begin(), entries.begin() + keptCount);
+    std::unordered_map<uint64_t, size_t> kept(entries.begin(), entries.end());
+    _counts.swap(kept);
 }
 
 void MostCommonValues::clear() {
