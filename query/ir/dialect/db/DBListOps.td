@@ -205,9 +205,9 @@ def ListSlice : TuringOp<"list_slice", [MayRaise, ConstantThroughOperands, AttrS
     one list cell per row - the elements from the lower bound up to but not including the
     upper one - so the rows in flight are the ones it started with:
 
-      %run = db.list_slice(%xs, from %a, to %b) : (!db.column<!storage.list<i64>>,
-                                                   !db.column<i64>,
-                                                   !db.column<i64>) -> !db.column<!storage.nullable<!storage.list<none>>>
+      %run = db.list_slice(%xs) from %a to %b : (!db.column<!storage.list<i64>>,
+                                                 !db.column<i64>,
+                                                 !db.column<i64>) -> !db.column<!storage.nullable<!storage.list<none>>>
 
     A bound is absent where the query left it out, which runs from the start or to the
     end. A negative bound counts from the end, and one running past the list is clamped to
@@ -225,8 +225,7 @@ def ListSlice : TuringOp<"list_slice", [MayRaise, ConstantThroughOperands, AttrS
   let hasVerifier = 1;
 
   let assemblyFormat = [{
-    `(` $list (`,` `from` $from^)? (`,` `to` $to^)? `)` attr-dict `:`
-    functional-type(operands, results)
+    `(` $list `)` (`from` $from^)? (`to` $to^)? attr-dict `:` functional-type(operands, results)
   }];
 }
 

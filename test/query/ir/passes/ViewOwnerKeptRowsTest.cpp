@@ -85,7 +85,7 @@ void keptOps(std::vector<KeptOp>& ops) {
 
     const std::string slicedStrings(SLICED_STRINGS);
     ops.push_back(KeptOp {"nl.list_slice",
-                          one + "      %kept = nl.list_slice %list, from %start : (" + strings + ", " + integer + ") -> " + slicedStrings + "\n",
+                          one + "      %kept = nl.list_slice %list from %start : (" + strings + ", " + integer + ") -> " + slicedStrings + "\n",
                           slicedStrings});
 }
 

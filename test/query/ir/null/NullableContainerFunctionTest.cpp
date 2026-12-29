@@ -48,8 +48,8 @@ func.func @main() {
   %two = nl.constant(2 : i64)
   %from = nl.broadcast_constant %zero : (!nl.chunk<i64>) -> !nl.chunk<!storage.nullable<i64>>
   %to = nl.broadcast_constant %two : (!nl.chunk<i64>) -> !nl.chunk<!storage.nullable<i64>>
-  %presentSlice = nl.list_slice %present, from %from, to %to : (!nl.chunk<!storage.nullable<!storage.list<i64>>>, !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.nullable<i64>>) -> !nl.chunk<!storage.nullable<!storage.list<i64>>>
-  %absentSlice = nl.list_slice %absent, from %from, to %to : (!nl.chunk<!storage.nullable<!storage.list<i64>>>, !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.nullable<i64>>) -> !nl.chunk<!storage.nullable<!storage.list<i64>>>
+  %presentSlice = nl.list_slice %present from %from to %to : (!nl.chunk<!storage.nullable<!storage.list<i64>>>, !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.nullable<i64>>) -> !nl.chunk<!storage.nullable<!storage.list<i64>>>
+  %absentSlice = nl.list_slice %absent from %from to %to : (!nl.chunk<!storage.nullable<!storage.list<i64>>>, !nl.chunk<!storage.nullable<i64>>, !nl.chunk<!storage.nullable<i64>>) -> !nl.chunk<!storage.nullable<!storage.list<i64>>>
   %half = nl.constant(5.000000e-01 : f64)
   %fraction = nl.broadcast_constant %half : (!nl.chunk<f64>) -> !nl.chunk<!storage.nullable<f64>>
   %presentMedian = nl.percentile_cont %present, %fraction : (!nl.chunk<!storage.nullable<!storage.list<i64>>>, !nl.chunk<!storage.nullable<f64>>) -> !nl.chunk<!storage.nullable<f64>>

@@ -1,0 +1,126 @@
+#include <gtest/gtest.h>
+
+#include <string>
+
+#include "llvm/Support/raw_ostream.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/MLIRContext.h"
+#include "mlir/Parser/Parser.h"
+
+#include "DBDialect.h"
+#include "IRContext.h"
+#include "NLDialect.h"
+#include "StorageDialect.h"
+
+namespace {
+
+// The op under test is written in generic form, so a program parses whatever the op's
+// custom format is, and the custom printer writes the first text the test reads back.
+class OptionalOperandFormatTest : public ::testing::Test {
+protected:
+    OptionalOperandFormatTest() {
+        _context.getOrLoadDialect<mlir::func::FuncDialect>();
+        _context.getOrLoadDialect<mlir::storage::Storage>();
+        _context.getOrLoadDialect<mlir::db::DB>();
+        _context.getOrLoadDialect<mlir::nl::NL>();
+    }
+
+    mlir::OwningOpRef<mlir::ModuleOp> parse(const std::string& programText) {
+        return mlir::parseSourceString<mlir::ModuleOp>(programText, mlir::ParserConfig(&_context));
+    }
+
+    static void print(mlir::ModuleOp module, std::string& text) {
+        llvm::raw_string_ostream stream(text);
+        module.print(stream);
+    }
+
+    void expectRoundTrips(const std::string& programText) {
+        const mlir::OwningOpRef<mlir::ModuleOp> module = parse(programText);
+        ASSERT_TRUE(module);
+
+        std::string printed;
+        print(module.get(), printed);
+
+        const mlir::OwningOpRef<mlir::ModuleOp> reparsed = parse(printed);
+        ASSERT_TRUE(reparsed) << printed;
+
+        std::string reprinted;
+        print(reparsed.get(), reprinted);
+
+        EXPECT_EQ(printed, reprinted);
+    }
+
+    db::IRContext _context;
+};
+
+const std::string DB_SLICE_TYPES = R"mlir(
+!lists = !db.column<!storage.list<i64>>
+!integers = !db.column<i64>
+!slices = !db.column<!storage.nullable<!storage.list<none>>>
+)mlir";
+
+const std::string NL_SLICE_TYPES = R"mlir(
+!lists = !nl.chunk<!storage.nullable<!storage.list<i64>>>
+!integers = !nl.chunk<!storage.nullable<i64>>
+!slices = !nl.chunk<!storage.nullable<!storage.list<i64>>>
+)mlir";
+
+// l[a..]
+TEST_F(OptionalOperandFormatTest, roundTripsADBListSliceWithOnlyALowerBound) {
+    expectRoundTrips(DB_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %from: !integers) {
+  %slice = "db.list_slice"(%list, %from) <{operandSegmentSizes = array<i32: 1, 1, 0>}> : (!lists, !integers) -> !slices
+  return
+}
+)mlir");
+}
+
+// l[..b]
+TEST_F(OptionalOperandFormatTest, roundTripsADBListSliceWithOnlyAnUpperBound) {
+    expectRoundTrips(DB_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %to: !integers) {
+  %slice = "db.list_slice"(%list, %to) <{operandSegmentSizes = array<i32: 1, 0, 1>}> : (!lists, !integers) -> !slices
+  return
+}
+)mlir");
+}
+
+// l[a..b]
+TEST_F(OptionalOperandFormatTest, roundTripsADBListSliceWithBothBounds) {
+    expectRoundTrips(DB_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %from: !integers, %to: !integers) {
+  %slice = "db.list_slice"(%list, %from, %to) <{operandSegmentSizes = array<i32: 1, 1, 1>}> : (!lists, !integers, !integers) -> !slices
+  return
+}
+)mlir");
+}
+
+TEST_F(OptionalOperandFormatTest, roundTripsAnNLListSliceWithOnlyALowerBound) {
+    expectRoundTrips(NL_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %from: !integers) {
+  %slice = "nl.list_slice"(%list, %from) <{operandSegmentSizes = array<i32: 1, 1, 0>}> : (!lists, !integers) -> !slices
+  return
+}
+)mlir");
+}
+
+TEST_F(OptionalOperandFormatTest, roundTripsAnNLListSliceWithOnlyAnUpperBound) {
+    expectRoundTrips(NL_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %to: !integers) {
+  %slice = "nl.list_slice"(%list, %to) <{operandSegmentSizes = array<i32: 1, 0, 1>}> : (!lists, !integers) -> !slices
+  return
+}
+)mlir");
+}
+
+TEST_F(OptionalOperandFormatTest, roundTripsAnNLListSliceWithBothBounds) {
+    expectRoundTrips(NL_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %from: !integers, %to: !integers) {
+  %slice = "nl.list_slice"(%list, %from, %to) <{operandSegmentSizes = array<i32: 1, 1, 1>}> : (!lists, !integers, !integers) -> !slices
+  return
+}
+)mlir");
+}
+
+}

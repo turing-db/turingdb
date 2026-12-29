@@ -111,11 +111,11 @@ TEST_F(RaiseEffectTest, keepsAFunctionThatMayRaise) {
 }
 
 TEST_F(RaiseEffectTest, keepsAListOpThatMayRaise) {
-    EXPECT_FALSE(isDead("%r = db.list_slice(%list, from %cell) : (!lists, !cells) -> !slices"));
+    EXPECT_FALSE(isDead("%r = db.list_slice(%list) from %cell : (!lists, !cells) -> !slices"));
     EXPECT_FALSE(isDead("%r = db.range(%integer, %integer) : (!integers, !integers) -> !lists"));
     EXPECT_FALSE(isDead("%r = db.percentile_cont(%list, %real) : (!lists, !reals) -> !any"));
 
-    EXPECT_TRUE(isDead("%r = db.list_slice(%list, from %integer) : (!lists, !integers) -> !slices"));
+    EXPECT_TRUE(isDead("%r = db.list_slice(%list) from %integer : (!lists, !integers) -> !slices"));
     EXPECT_TRUE(isDead("%r = db.range(%zero, %three) : (!i64s, !i64s) -> !lists"));
 }
 

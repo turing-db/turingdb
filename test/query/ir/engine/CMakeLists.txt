@@ -11,6 +11,8 @@ add_ir_tests(test_query_ir_dbdialect DBDialectTest.cpp)
 
 add_ir_tests(test_query_ir_nldialect NLDialectTest.cpp)
 
+add_ir_tests(test_query_ir_optional_operand_format OptionalOperandFormatTest.cpp)
+
 add_ir_tests(test_query_ir_kernel_result_nullability KernelResultNullabilityTest.cpp)
 
 add_ir_tests(test_query_ir_kernel_result_bool KernelResultBoolTest.cpp)
