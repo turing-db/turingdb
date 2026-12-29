@@ -410,7 +410,7 @@ size_t NLByteKeyCells::find(std::string_view key) const {
     return _cells[findSlot(key, hash)]._value;
 }
 
-size_t NLByteKeyCells::findSlot(std::string_view key, uint64_t hash) const {
+[[gnu::always_inline]] inline size_t NLByteKeyCells::findSlot(std::string_view key, uint64_t hash) const {
     const size_t mask = _cells.size() - 1;
     size_t slot = hash & mask;
 
@@ -482,7 +482,7 @@ void NLStringGroupHashTable<Element>::assign(std::span<const Column* const> keyC
         const ChunkVector<std::string_view>& values = input->getValues();
         size_t nullFirst = 0;
 
-        input->forEachPresentRun(0, rowCount, [&](size_t first, size_t last) {
+        for (const auto [first, last] : input->getPresentRuns(0, rowCount)) {
             for (size_t row = nullFirst; row < first; row++) {
                 assignNullGroup(row, assignment);
             }
@@ -496,7 +496,7 @@ void NLStringGroupHashTable<Element>::assign(std::span<const Column* const> keyC
             }
 
             nullFirst = last;
-        });
+        }
 
         for (size_t row = nullFirst; row < rowCount; row++) {
             assignNullGroup(row, assignment);

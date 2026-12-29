@@ -198,7 +198,7 @@ void packOptKeyColumn(const Column* column, size_t beginRow, size_t endRow, cons
     };
 
     size_t nullFirst = beginRow;
-    typedColumn->forEachPresentRun(beginRow, endRow, [&](size_t first, size_t last) {
+    for (const auto [first, last] : typedColumn->getPresentRuns(beginRow, endRow)) {
         markNulls(nullFirst, first);
 
         std::byte* value = target._values + (first - beginRow) * target._valueStride;
@@ -210,7 +210,7 @@ void packOptKeyColumn(const Column* column, size_t beginRow, size_t endRow, cons
         }
 
         nullFirst = last;
-    });
+    }
 
     markNulls(nullFirst, endRow);
 }

@@ -117,12 +117,12 @@ void aggregateFoldAvg(std::byte* place, const Column* input, NLCompactingValueSt
     uint64_t count = average._count;
 
     if constexpr (std::is_same_v<Primitive, types::Point::Primitive>) {
-        typedInput->forEachPresentRun(0, inputValues.size(), [&](size_t first, size_t last) {
+        for (const auto [first, last] : typedInput->getPresentRuns(0, inputValues.size())) {
             for (size_t row = first; row < last; row++) {
                 total = addToAverageTotal(total, inputValues[row], count);
                 count++;
             }
-        });
+        }
     } else {
         for (const Primitive value : inputValues) {
             total = addToAverageTotal(total, value, count);
@@ -199,7 +199,7 @@ void aggregateFoldMinMax(std::byte* place, const Column* input, NLCompactingValu
     if constexpr (std::is_same_v<InputColumn, ColumnOptVector<Primitive>>) {
         const Primitive* inputValues = typedInput->getValues().data();
 
-        typedInput->forEachPresentRun(0, rowCount, [&](size_t first, size_t last) {
+        for (auto [first, last] : typedInput->getPresentRuns(0, rowCount)) {
             if (!extreme.has_value()) {
                 extreme = inputValues[first];
                 replaced = true;
@@ -207,7 +207,7 @@ void aggregateFoldMinMax(std::byte* place, const Column* input, NLCompactingValu
             }
 
             foldExtremum<Primitive, IsMax>(inputValues, first, last, *extreme, replaced);
-        });
+        }
     } else {
         for (size_t row = 0; row < rowCount; row++) {
             const std::optional<Primitive> value = presentRow(typedInput, row);

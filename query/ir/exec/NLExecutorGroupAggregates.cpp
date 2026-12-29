@@ -228,11 +228,11 @@ void groupFoldMinMax(NLGroupStatePlaces places,
     if constexpr (std::is_same_v<InputColumn, ColumnOptVector<Primitive>>) {
         const ChunkVector<Primitive>& inputValues = typedInput->getValues();
 
-        typedInput->forEachPresentRun(beginRow, endRow, [&](size_t first, size_t last) {
+        for (const auto [first, last] : typedInput->getPresentRuns(beginRow, endRow)) {
             for (size_t row = first; row < last; row++) {
                 keepExtreme(row, inputValues[row]);
             }
-        });
+        }
     } else {
         for (size_t row = beginRow; row < endRow; row++) {
             const std::optional<Primitive> value = presentRow(typedInput, row);
@@ -348,13 +348,13 @@ void groupFoldAvg(NLGroupStatePlaces places,
     const ColumnOptVector<Primitive>* typedInput = static_cast<const ColumnOptVector<Primitive>*>(input);
     const ChunkVector<Primitive>& inputValues = typedInput->getValues();
 
-    typedInput->forEachPresentRun(beginRow, endRow, [&](size_t first, size_t last) {
+    for (const auto [first, last] : typedInput->getPresentRuns(beginRow, endRow)) {
         for (size_t row = first; row < last; row++) {
             State& average = places.getState<State>(groups[row]);
             average._total = addToAverageTotal(average._total, inputValues[row], average._count);
             average._count++;
         }
-    });
+    }
 }
 
 // Fold a chunk's distinct present values into per-group averages (avg(DISTINCT x)): a value

@@ -249,11 +249,11 @@ void hashOptKeyColumn(const Column* column, std::vector<uint64_t>& hashes) {
     const size_t rowCount = values.size();
     hashes.resize(rowCount);
 
-    typedColumn->forEachPresentRun(0, rowCount, [&](size_t first, size_t last) {
+    for (const auto [first, last] : typedColumn->getPresentRuns(0, rowCount)) {
         std::transform(values.begin() + first, values.begin() + last, hashes.begin() + first, [](const Primitive& value) {
             return hashKeyValue(value);
         });
-    });
+    }
 }
 
 template <typename ElementType>
