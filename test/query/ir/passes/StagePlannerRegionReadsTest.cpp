@@ -74,7 +74,7 @@ func.func @main() {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
     %tAge = db.get_node_properties(%t, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
     %below = db.lt %y, %tAge : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %below : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
   %mask = db.and %older, %ok : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>
   %sf = db.filter(%mask, {%s}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
@@ -112,7 +112,7 @@ func.func @main() {
   %ok = db.list_predicate(%ys, {}) kind any {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
     %below = db.lt %y, %tAge : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %below : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
   %mask = db.and %older, %ok : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>
   %sf = db.filter(%mask, {%s}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>

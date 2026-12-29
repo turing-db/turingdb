@@ -54,7 +54,7 @@ func.func @main() {
   ^bb0(%x: !db.column<none>, %tag: !db.column<ui64>, %nIn: !db.column<!storage.node_id>, %nameIn: !db.column<!storage.nullable<!storage.string>>, %ageIn: !db.column<!storage.nullable<i64>>):
     %keep = db.gt %x, %ageIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
     %kept:2 = db.filter(%keep, {%x, %tag}) : (!db.column<!storage.bool>, !db.column<none>, !db.column<ui64>) -> (!db.column<none>, !db.column<ui64>)
-    db.comprehension_yield %kept#1, %kept#0 : !db.column<none>
+    db.comprehension_yield tag %kept#1, %kept#0 : !db.column<none>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<none>>>
   db.output(%name, %r) : !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.list<none>>>
   return
@@ -85,7 +85,7 @@ func.func @main() {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>, %sIn: !db.column<!storage.node_id>, %eIn: !db.column<!storage.edge_id>, %tIn: !db.column<!storage.node_id>):
     %age = db.get_node_properties(%tIn, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
     %p = db.eq %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %p : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %p : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
   %sk = db.filter(%ok, {%s}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
   db.output(%sk) : !db.column<!storage.node_id>
@@ -194,7 +194,7 @@ func.func @main() {
   %xs = db.make_list(%name, %x) : (!db.column<!storage.nullable<!storage.string>>, !db.column<!storage.string>) -> !db.column<!storage.list<none>>
   %r = db.list_comprehension(%xs, {%n}) {
   ^bb0(%element: !db.column<none>, %tag: !db.column<ui64>, %nIn: !db.column<!storage.node_id>):
-    db.comprehension_yield %tag, %element : !db.column<none>
+    db.comprehension_yield tag %tag, %element : !db.column<none>
   } : (!db.column<!storage.list<none>>, !db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.list<none>>>
   db.output(%name, %r) : !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.list<none>>>
   return
@@ -226,7 +226,7 @@ func.func @main() {
   ^bb0(%x: !db.column<none>, %tag: !db.column<ui64>, %nameIn: !db.column<!storage.nullable<!storage.string>>, %nIn: !db.column<!storage.node_id>):
     %ten = db.constant(10 : i64)
     %times = db.mul %x, %ten : (!db.column<none>, !db.column<i64>) -> !db.column<none>
-    db.comprehension_yield %tag, %times : !db.column<none>
+    db.comprehension_yield tag %tag, %times : !db.column<none>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.list<none>>>
   db.output(%name, %r) : !db.column<!storage.nullable<!storage.string>>, !db.column<!storage.nullable<!storage.list<none>>>
   return
@@ -266,9 +266,9 @@ func.func @main() {
       %16 = db.gt %arg6, %arg12 : (!db.column<none>, !db.column<none>) -> !db.column<!storage.bool>
       %17:2 = db.filter(%16, {%arg7, %arg10}) : (!db.column<!storage.bool>, !db.column<ui64>, !db.column<!storage.node_id>) -> (!db.column<ui64>, !db.column<!storage.node_id>)
       %18 = db.get_node_properties(%17#1, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
-      db.comprehension_yield %17#0, %18 : !db.column<!storage.nullable<!storage.string>>
+      db.comprehension_yield tag %17#0, %18 : !db.column<!storage.nullable<!storage.string>>
     } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.edge_type_id>, !db.column<none>) -> !db.column<!storage.nullable<!storage.list<none>>>
-    db.comprehension_yield %13#1, %15 : !db.column<!storage.nullable<!storage.list<none>>>
+    db.comprehension_yield tag %13#1, %15 : !db.column<!storage.nullable<!storage.list<none>>>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.node_id>, !db.column<!storage.edge_type_id>) -> !db.column<!storage.nullable<!storage.list<none>>>
   db.output(%10) : !db.column<!storage.nullable<!storage.list<none>>>
   return

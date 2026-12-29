@@ -177,12 +177,12 @@ TEST_F(RaisingOpEffectTest, keepsAComprehensionWhoseBodyMayRaise) {
     expectKeptUnread(R"mlir(%l = db.list_comprehension(%numbers, {%rank}) {
   ^bb0(%element: !db.column<none>, %tag: !db.column<ui64>, %rankIn: !db.column<!storage.nullable<i64>>):
     %value = db.div %element, %rankIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<none>
-    db.comprehension_yield %tag, %value : !db.column<none>
+    db.comprehension_yield tag %tag, %value : !db.column<none>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<none>>>)mlir");
 
     expectDroppedUnread(R"mlir(%l = db.list_comprehension(%numbers, {%rank}) {
   ^bb0(%element: !db.column<none>, %tag: !db.column<ui64>, %rankIn: !db.column<!storage.nullable<i64>>):
     %equal = db.eq %element, %rankIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %equal : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %equal : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<!storage.bool>>>)mlir");
 }

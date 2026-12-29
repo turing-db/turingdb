@@ -211,4 +211,36 @@ func.func @main(%start: !integers, %end: !integers, %step: !integers, %from: !in
 )mlir");
 }
 
+// RETURN [(a:Person)-->(b) | b.name]: no input column, so the yield carries no row tag
+TEST_F(OptionalOperandFormatTest, roundTripsAnUntaggedComprehensionYield) {
+    expectRoundTrips(R"mlir(
+func.func @main() {
+  %names = db.pattern_comprehension() {
+    %src, %edge, %type, %tgt = db.scan_out_edges_by_label_src(["Person"]) : !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>
+    %name = db.get_node_properties(%tgt, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
+    "db.comprehension_yield"(%name) : (!db.column<!storage.nullable<!storage.string>>) -> ()
+  } : () -> !db.column<!storage.list<none>>
+  db.output(%names) : !db.column<!storage.list<none>>
+  return
+}
+)mlir");
+}
+
+// MATCH (p:Person) RETURN [(p)-->(b) | b.name]
+TEST_F(OptionalOperandFormatTest, roundTripsATaggedComprehensionYield) {
+    expectRoundTrips(R"mlir(
+func.func @main() {
+  %people = db.scan_nodes_by_label(["Person"]) : !db.column<!storage.node_id>
+  %names = db.pattern_comprehension(%people) {
+  ^bb0(%person: !db.column<!storage.node_id>, %tag: !db.column<ui64>):
+    %src, %edge, %type, %tgt, %tgtTag = db.get_out_edges(%person, {%tag}) : (!db.column<!storage.node_id>, !db.column<ui64>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>, !db.column<ui64>)
+    %name = db.get_node_properties(%tgt, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
+    "db.comprehension_yield"(%tgtTag, %name) : (!db.column<ui64>, !db.column<!storage.nullable<!storage.string>>) -> ()
+  } : (!db.column<!storage.node_id>) -> !db.column<!storage.list<none>>
+  db.output(%names) : !db.column<!storage.list<none>>
+  return
+}
+)mlir");
+}
+
 }

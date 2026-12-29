@@ -32,7 +32,7 @@ func.func @main() {
   %5 = db.list_comprehension(%3, {%4}) {
   ^bb0(%arg0: !db.column<none>, %arg1: !db.column<ui64>, %arg2: !db.column<!storage.nullable<i64>>):
     %6 = db.mul %arg0, %arg2 : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<none>
-    db.comprehension_yield %arg1, %6 : !db.column<none>
+    db.comprehension_yield tag %arg1, %6 : !db.column<none>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<none>>>
   db.output(%5) names ["l"] : !db.column<!storage.nullable<!storage.list<none>>>
   return
@@ -64,9 +64,9 @@ func.func @main() {
     ^bb0(%y: !db.column<none>, %innerTag: !db.column<ui64>, %xIn: !db.column<none>, %ageIn: !db.column<!storage.nullable<i64>>):
       %xy = db.mul %xIn, %y : (!db.column<none>, !db.column<none>) -> !db.column<none>
       %xyAge = db.mul %xy, %ageIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<none>
-      db.comprehension_yield %innerTag, %xyAge : !db.column<none>
+      db.comprehension_yield tag %innerTag, %xyAge : !db.column<none>
     } : (!db.column<!storage.list<i64>>, !db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<none>>>
-    db.comprehension_yield %tag, %inner : !db.column<!storage.nullable<!storage.list<none>>>
+    db.comprehension_yield tag %tag, %inner : !db.column<!storage.nullable<!storage.list<none>>>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<!storage.nullable<!storage.list<none>>>>>
   db.output(%5) names ["l"] : !db.column<!storage.nullable<!storage.list<!storage.nullable<!storage.list<none>>>>>
   return
