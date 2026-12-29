@@ -15,7 +15,6 @@
 #include "indexers/LabelSetIndexer.h"
 #include "views/EdgeView.h"
 #include "properties/PropertyManager.h"
-#include "statistics/DistinctPropertyValues.h"
 
 #include "BioAssert.h"
 
@@ -287,24 +286,32 @@ size_t GraphReader::getEdgePropertyCount(PropertyTypeID ptID) const {
 }
 
 size_t GraphReader::getDistinctNodePropertyValues(const LabelSetHandle& labelset, PropertyTypeID ptID) const {
-    const size_t estimate = estimateDistinctNodeValues(_view.dataparts(), labelset, ptID);
-    const size_t liveValues = getNodePropertyCount(ptID);
+    CommitStatistics& statistics = _view.statistics();
 
-    return std::min(estimate, liveValues);
+    return statistics.estimateDistinctNodeValues(_view.dataparts(),
+                                                 _view.staleNodeProperties(),
+                                                 _view.staleEdgeProperties(),
+                                                 labelset,
+                                                 ptID);
 }
 
 size_t GraphReader::getDistinctEdgePropertyValues(EdgeTypeID edgeType, PropertyTypeID ptID) const {
-    const size_t estimate = estimateDistinctEdgeValues(_view.dataparts(), edgeType, ptID);
-    const size_t liveValues = getEdgePropertyCount(ptID);
+    CommitStatistics& statistics = _view.statistics();
 
-    return std::min(estimate, liveValues);
+    return statistics.estimateDistinctEdgeValues(_view.dataparts(),
+                                                 _view.staleNodeProperties(),
+                                                 _view.staleEdgeProperties(),
+                                                 edgeType,
+                                                 ptID);
 }
 
 size_t GraphReader::getDistinctEdgePropertyValues(PropertyTypeID ptID) const {
-    const size_t estimate = estimateDistinctEdgeValues(_view.dataparts(), ptID);
-    const size_t liveValues = getEdgePropertyCount(ptID);
+    CommitStatistics& statistics = _view.statistics();
 
-    return std::min(estimate, liveValues);
+    return statistics.estimateDistinctEdgeValues(_view.dataparts(),
+                                                 _view.staleNodeProperties(),
+                                                 _view.staleEdgeProperties(),
+                                                 ptID);
 }
 
 const GraphMetadata& GraphReader::getMetadata() const {

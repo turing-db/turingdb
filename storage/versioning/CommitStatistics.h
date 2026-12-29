@@ -72,6 +72,23 @@ public:
                                const PropertyCounts& staleEdgeProperties,
                                PropertyTypeID ptID);
 
+    size_t estimateDistinctNodeValues(DataPartSpan parts,
+                                      const PropertyCounts& staleNodeProperties,
+                                      const PropertyCounts& staleEdgeProperties,
+                                      const LabelSetHandle& labels,
+                                      PropertyTypeID ptID);
+
+    size_t estimateDistinctEdgeValues(DataPartSpan parts,
+                                      const PropertyCounts& staleNodeProperties,
+                                      const PropertyCounts& staleEdgeProperties,
+                                      EdgeTypeID edgeType,
+                                      PropertyTypeID ptID);
+
+    size_t estimateDistinctEdgeValues(DataPartSpan parts,
+                                      const PropertyCounts& staleNodeProperties,
+                                      const PropertyCounts& staleEdgeProperties,
+                                      PropertyTypeID ptID);
+
     void getCounts(DataPartSpan parts, const Tombstones& tombstones, CommitStatisticsCounts& counts);
 
     // Takes @param counts as the sums of no part and no tombstone, for statistics read off

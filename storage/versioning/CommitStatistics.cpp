@@ -137,6 +137,38 @@ size_t CommitStatistics::countEdgeProperties(DataPartSpan parts,
     return _propertyStatistics.countEdgeValues(ptID);
 }
 
+size_t CommitStatistics::estimateDistinctNodeValues(DataPartSpan parts,
+                                                    const PropertyCounts& staleNodeProperties,
+                                                    const PropertyCounts& staleEdgeProperties,
+                                                    const LabelSetHandle& labels,
+                                                    PropertyTypeID ptID) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    return _propertyStatistics.estimateDistinctNodeValues(labels, ptID);
+}
+
+size_t CommitStatistics::estimateDistinctEdgeValues(DataPartSpan parts,
+                                                    const PropertyCounts& staleNodeProperties,
+                                                    const PropertyCounts& staleEdgeProperties,
+                                                    EdgeTypeID edgeType,
+                                                    PropertyTypeID ptID) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    return _propertyStatistics.estimateDistinctEdgeValues(edgeType, ptID);
+}
+
+size_t CommitStatistics::estimateDistinctEdgeValues(DataPartSpan parts,
+                                                    const PropertyCounts& staleNodeProperties,
+                                                    const PropertyCounts& staleEdgeProperties,
+                                                    PropertyTypeID ptID) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    return _propertyStatistics.estimateDistinctEdgeValues(ptID);
+}
+
 void CommitStatistics::getCounts(DataPartSpan parts, const Tombstones& tombstones, CommitStatisticsCounts& counts) {
     std::scoped_lock lock(_mutex);
     sumNodeCountsIfStale(parts, tombstones);
