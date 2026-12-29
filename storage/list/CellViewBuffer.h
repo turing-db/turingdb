@@ -61,8 +61,11 @@ public:
     const CellView* nextPtr() const { return _views.nextPtr(); }
 
     void clear();
+    void release();
 
     size_t getByteCount() const { return _views.getByteCount(); }
+
+    bool holdsChunks() const { return _views.holdsChunks(); }
 
 private:
     RawBuffer<CellView, N> _views;

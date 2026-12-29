@@ -74,3 +74,7 @@ target_sources(test_query_ir_path_arrays_cache PRIVATE ${CMAKE_SOURCE_DIR}/test/
 # A loop the function body runs once frees what its steps own when it exits.
 add_allocation_counting_test(test_query_ir_release_at_loop_exit ReleaseAtLoopExitTest.cpp)
 target_sources(test_query_ir_release_at_loop_exit PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
+
+# A loop the function body runs once frees the chunks of every buffer its steps own when it exits.
+add_turing_test(test_query_ir_step_buffers_release StepBuffersReleaseTest.cpp)
+target_sources(test_query_ir_step_buffers_release PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)

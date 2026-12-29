@@ -61,6 +61,11 @@ void MapByteBuffer<N>::clear() {
     _bytes.clear();
 }
 
+template <size_t N>
+void MapByteBuffer<N>::release() {
+    _bytes.release();
+}
+
 namespace db {
 template class MapByteBuffer<>;
 template MapEntryView MapByteBuffer<>::write(std::string_view, CellTag, const types::Int64::Primitive&);

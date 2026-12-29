@@ -18,8 +18,11 @@ public:
     V insertBytes(std::span<const std::byte> bytes);
 
     void clear();
+    void release();
 
     size_t getByteCount() const { return _buf.getByteCount(); }
+
+    bool holdsChunks() const { return _buf.holdsChunks(); }
 
 private:
     friend class StringBuffer;

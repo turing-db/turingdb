@@ -65,8 +65,11 @@ public:
     CellView write(CellTag tag, const T& val);
 
     void clear();
+    void release();
 
     size_t getByteCount() const { return _bytes.getByteCount(); }
+
+    bool holdsChunks() const { return _bytes.holdsChunks(); }
 
 private:
     RawBuffer<std::byte, N> _bytes;
