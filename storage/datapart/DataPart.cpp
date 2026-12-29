@@ -243,7 +243,9 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
                                               : patchNodeLabelSets.at(edge._nodeID);
 
                 if (sketches) {
-                    (*sketches)[edge._edgeTypeID].insertHash(hashDistinctValueAt(*props, offset));
+                    PropertySketch& sketch = (*sketches)[edge._edgeTypeID];
+                    const uint64_t valueHash = hashDistinctValueAt(*props, offset);
+                    sketch._distinctValues.insertHash(valueHash);
                 }
 
                 auto& info = indexer[labelset];

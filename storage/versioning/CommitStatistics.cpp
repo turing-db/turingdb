@@ -169,6 +169,41 @@ size_t CommitStatistics::estimateDistinctEdgeValues(DataPartSpan parts,
     return _propertyStatistics.estimateDistinctEdgeValues(ptID);
 }
 
+void CommitStatistics::getMostCommonNodeValues(DataPartSpan parts,
+                                               const PropertyCounts& staleNodeProperties,
+                                               const PropertyCounts& staleEdgeProperties,
+                                               const LabelSetHandle& labels,
+                                               PropertyTypeID ptID,
+                                               MostCommonValues& values) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    _propertyStatistics.getMostCommonNodeValues(labels, ptID, values);
+}
+
+void CommitStatistics::getMostCommonEdgeValues(DataPartSpan parts,
+                                               const PropertyCounts& staleNodeProperties,
+                                               const PropertyCounts& staleEdgeProperties,
+                                               EdgeTypeID edgeType,
+                                               PropertyTypeID ptID,
+                                               MostCommonValues& values) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    _propertyStatistics.getMostCommonEdgeValues(edgeType, ptID, values);
+}
+
+void CommitStatistics::getMostCommonEdgeValues(DataPartSpan parts,
+                                               const PropertyCounts& staleNodeProperties,
+                                               const PropertyCounts& staleEdgeProperties,
+                                               PropertyTypeID ptID,
+                                               MostCommonValues& values) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    _propertyStatistics.getMostCommonEdgeValues(ptID, values);
+}
+
 void CommitStatistics::getCounts(DataPartSpan parts, const Tombstones& tombstones, CommitStatisticsCounts& counts) {
     std::scoped_lock lock(_mutex);
     sumNodeCountsIfStale(parts, tombstones);

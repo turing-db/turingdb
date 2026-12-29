@@ -23,6 +23,10 @@ public:
     size_t estimateDistinctEdgeValues(EdgeTypeID edgeType, PropertyTypeID ptID) const;
     size_t estimateDistinctEdgeValues(PropertyTypeID ptID) const;
 
+    void getMostCommonNodeValues(const LabelSetHandle& labels, PropertyTypeID ptID, MostCommonValues& values) const;
+    void getMostCommonEdgeValues(EdgeTypeID edgeType, PropertyTypeID ptID, MostCommonValues& values) const;
+    void getMostCommonEdgeValues(PropertyTypeID ptID, MostCommonValues& values) const;
+
 private:
     PropertyCounts _nodeValues;
     PropertyCounts _edgeValues;

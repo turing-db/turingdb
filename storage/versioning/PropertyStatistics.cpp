@@ -17,11 +17,16 @@ void addContainerSizes(const PropertyManager& properties, PropertyCounts& counts
     }
 }
 
+void mergeSketch(const PropertySketch& sketch, PropertySketch& merged) {
+    merged._distinctValues.merge(sketch._distinctValues);
+    merged._mostCommonValues.merge(sketch._mostCommonValues);
+}
+
 void mergeNodeSketches(const NodePropertySketches& partSketches, NodePropertySketches& sketches) {
     for (const auto& [ptID, labelSetSketches] : partSketches) {
         LabelSetSketches& merged = sketches[ptID];
         for (const auto& [labelSet, sketch] : labelSetSketches) {
-            merged[labelSet].merge(sketch);
+            mergeSketch(sketch, merged[labelSet]);
         }
     }
 }
@@ -30,7 +35,23 @@ void mergeEdgeSketches(const EdgePropertySketches& partSketches, EdgePropertySke
     for (const auto& [ptID, edgeTypeSketches] : partSketches) {
         EdgeTypeSketches& merged = sketches[ptID];
         for (const auto& [edgeType, sketch] : edgeTypeSketches) {
-            merged[edgeType].merge(sketch);
+            mergeSketch(sketch, merged[edgeType]);
+        }
+    }
+}
+
+void keepMostCommonNodeValues(NodePropertySketches& sketches) {
+    for (auto& [ptID, labelSetSketches] : sketches) {
+        for (auto& [labelSet, sketch] : labelSetSketches) {
+            sketch._mostCommonValues.keepMostCommon(MostCommonValues::KEPT_COUNT);
+        }
+    }
+}
+
+void keepMostCommonEdgeValues(EdgePropertySketches& sketches) {
+    for (auto& [ptID, edgeTypeSketches] : sketches) {
+        for (auto& [edgeType, sketch] : edgeTypeSketches) {
+            sketch._mostCommonValues.keepMostCommon(MostCommonValues::KEPT_COUNT);
         }
     }
 }
@@ -59,6 +80,9 @@ void PropertyStatistics::sum(DataPartSpan parts,
         mergeEdgeSketches(part->edgePropertySketches(), _edgeSketches);
     }
 
+    keepMostCommonNodeValues(_nodeSketches);
+    keepMostCommonEdgeValues(_edgeSketches);
+
     _nodeValues.subtract(staleNodeProperties);
     _edgeValues.subtract(staleEdgeProperties);
 }
@@ -72,7 +96,7 @@ size_t PropertyStatistics::estimateDistinctNodeValues(const LabelSetHandle& labe
     HyperLogLog values;
     const LabelSetSketches& labelSetSketches = propertyIt->second;
     for (auto labelSetIt = labelSetSketches.matchIterate(labels); labelSetIt.isValid(); labelSetIt.next()) {
-        values.merge(labelSetIt.getValue());
+        values.merge(labelSetIt.getValue()._distinctValues);
     }
 
     return std::min(values.getDistinct(), _nodeValues.getCount(ptID));
@@ -90,7 +114,7 @@ size_t PropertyStatistics::estimateDistinctEdgeValues(EdgeTypeID edgeType, Prope
         return 0;
     }
 
-    return std::min(edgeTypeIt->second.getDistinct(), _edgeValues.getCount(ptID));
+    return std::min(edgeTypeIt->second._distinctValues.getDistinct(), _edgeValues.getCount(ptID));
 }
 
 size_t PropertyStatistics::estimateDistinctEdgeValues(PropertyTypeID ptID) const {
@@ -101,8 +125,58 @@ size_t PropertyStatistics::estimateDistinctEdgeValues(PropertyTypeID ptID) const
 
     HyperLogLog values;
     for (const auto& [edgeType, sketch] : propertyIt->second) {
-        values.merge(sketch);
+        values.merge(sketch._distinctValues);
     }
 
     return std::min(values.getDistinct(), _edgeValues.getCount(ptID));
+}
+
+void PropertyStatistics::getMostCommonNodeValues(const LabelSetHandle& labels,
+                                                 PropertyTypeID ptID,
+                                                 MostCommonValues& values) const {
+    values.clear();
+
+    const auto propertyIt = _nodeSketches.find(ptID);
+    if (propertyIt == _nodeSketches.end()) {
+        return;
+    }
+
+    const LabelSetSketches& labelSetSketches = propertyIt->second;
+    for (auto labelSetIt = labelSetSketches.matchIterate(labels); labelSetIt.isValid(); labelSetIt.next()) {
+        values.merge(labelSetIt.getValue()._mostCommonValues);
+    }
+
+    values.keepMostCommon(MostCommonValues::KEPT_COUNT);
+}
+
+void PropertyStatistics::getMostCommonEdgeValues(EdgeTypeID edgeType,
+                                                 PropertyTypeID ptID,
+                                                 MostCommonValues& values) const {
+    values.clear();
+
+    const auto propertyIt = _edgeSketches.find(ptID);
+    if (propertyIt == _edgeSketches.end()) {
+        return;
+    }
+
+    const EdgeTypeSketches& edgeTypeSketches = propertyIt->second;
+    const auto edgeTypeIt = edgeTypeSketches.find(edgeType);
+    if (edgeTypeIt != edgeTypeSketches.end()) {
+        values.merge(edgeTypeIt->second._mostCommonValues);
+    }
+}
+
+void PropertyStatistics::getMostCommonEdgeValues(PropertyTypeID ptID, MostCommonValues& values) const {
+    values.clear();
+
+    const auto propertyIt = _edgeSketches.find(ptID);
+    if (propertyIt == _edgeSketches.end()) {
+        return;
+    }
+
+    for (const auto& [edgeType, sketch] : propertyIt->second) {
+        values.merge(sketch._mostCommonValues);
+    }
+
+    values.keepMostCommon(MostCommonValues::KEPT_COUNT);
 }
