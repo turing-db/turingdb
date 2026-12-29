@@ -158,6 +158,8 @@ public:
     // list views the cells the staging copied in, which stay until the next reset.
     void buildLists(ListBuffer<>& listBuffer, ChunkVector<ListView>& lists);
 
+    NLValueStore& stagedValues() { return _stagedValues; }
+
 private:
     size_t _rowCount {0};
 

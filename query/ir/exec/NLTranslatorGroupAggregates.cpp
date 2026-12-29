@@ -126,6 +126,7 @@ void NLTranslator::translateGroupAggregateBuffer(nl::GroupAggregateBuffer buffer
     NLGroupAggregateState* state = _program->allocGroupAggregateState();
     _groupAggregateStates[buffer.getState()] = state;
     releaseAtLoopExit(state->groupTable().keyValues(), buffer->getBlock());
+    releaseAtLoopExit(state->aggregates().getValueStores(), buffer->getBlock());
 
     // The reset empties the group table and per-group state each time the block
     // holding this nl.group_aggregate_buffer runs: once at function scope for a

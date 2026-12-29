@@ -322,6 +322,7 @@ public:
 
     // The values min, max and first keep
     NLValueStore& getValues() { return _values.getActive(); }
+    NLCompactingValueStore& getValueStores() { return _values; }
     void compactValues();
 
     // Drop every group's block and every tally, so the aggregation starts fresh

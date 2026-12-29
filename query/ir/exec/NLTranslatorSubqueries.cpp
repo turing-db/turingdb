@@ -233,6 +233,7 @@ NLCountSubqueryState* NLTranslator::countSubqueryStateFor(mlir::Value handle) co
 void NLTranslator::translateRowListsBuffer(nl::RowListsBuffer buffer, NLStmtContainer* body) {
     NLRowListsState* state = _program->allocRowListsState();
     _rowListsStates[buffer.getState()] = state;
+    releaseAtLoopExit(state->stagedValues(), buffer->getBlock());
 
     const mlir::Value cardinality = buffer.getCardinality();
     const Column* const rows = cardinality ? getColumn(cardinality) : nullptr;

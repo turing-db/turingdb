@@ -125,6 +125,7 @@ mlir::Value NLTranslator::translateElementBody(Op op, NLElementBodyData* data) {
 
 void NLTranslator::translateListComprehension(nl::ListComprehension comprehension, NLStmtContainer* body) {
     NLListComprehensionData* data = allocElementData<NLListComprehensionData>(comprehension, allocStepBuffers(comprehension));
+    releaseAtLoopExit(data->stagedValues(), comprehension->getBlock());
 
     const mlir::Value valueValue = translateElementBody(comprehension, data);
     data->setValueRead(selectListItemRead(valueValue.getType()));
@@ -154,15 +155,18 @@ Data* NLTranslator::allocFoldData(Op op, Column* accumulator, Extra... extra) {
 
     Column* const elementOutput = elementEmit ? allocColumn(elementValue) : nullptr;
 
-    return _program->allocFunctionData<Data>(getColumn(sourceValue),
-                                             elementCount,
-                                             elementEmit,
-                                             selectCellAbsent(sourceElement),
-                                             elementOutput,
-                                             getColumn(op.getInitialValue()),
-                                             accumulator,
-                                             allocStepBuffers(op),
-                                             extra...);
+    Data* const data = _program->allocFunctionData<Data>(getColumn(sourceValue),
+                                                         elementCount,
+                                                         elementEmit,
+                                                         selectCellAbsent(sourceElement),
+                                                         elementOutput,
+                                                         getColumn(op.getInitialValue()),
+                                                         accumulator,
+                                                         allocStepBuffers(op),
+                                                         extra...);
+    releaseAtLoopExit(data->accumulatorValues(), op->getBlock());
+
+    return data;
 }
 
 template <typename Op>

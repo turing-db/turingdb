@@ -78,3 +78,7 @@ target_sources(test_query_ir_release_at_loop_exit PRIVATE ${IR_TEST_DIR}/KeptVie
 # A loop the function body runs once frees the chunks of every buffer its steps own when it exits.
 add_turing_test(test_query_ir_step_buffers_release StepBuffersReleaseTest.cpp)
 target_sources(test_query_ir_step_buffers_release PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)
+
+# A loop the function body runs once frees the values its aggregates, comprehensions, folds and lazy constants copied when it exits.
+add_turing_test(test_query_ir_released_value_stores ReleasedValueStoresTest.cpp)
+target_sources(test_query_ir_released_value_stores PRIVATE ${IR_TEST_DIR}/KeptViewsTest.cpp)

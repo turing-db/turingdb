@@ -6,6 +6,7 @@
 #include <concepts>
 #include <memory>
 #include <optional>
+#include <span>
 #include <type_traits>
 
 #include "buffers/StringBuffer.h"
@@ -315,6 +316,8 @@ public:
     void flip();
 
     void clear();
+
+    std::span<NLValueStore, 2> getStores() { return _stores; }
 
 private:
     NLValueStore _stores[2];

@@ -335,6 +335,7 @@ void NLTranslator::translateRowConstant(nl::RowConstant rowConstant, NLStmtConta
 void NLTranslator::translateLazySlot(nl::LazySlot slot, NLStmtContainer* body) {
     NLLazyState* state = _program->allocLazyState();
     _lazyStates[slot.getState()] = state;
+    releaseAtLoopExit(state->values(), slot->getBlock());
 
     NLLazySlotData* data = _program->allocFunctionData<NLLazySlotData>(state);
     body->emplaceStmt(&NLExecutor::runLazySlot, data);

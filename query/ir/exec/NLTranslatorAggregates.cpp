@@ -189,6 +189,7 @@ void NLTranslator::translateAggregateState(nl::Aggregate aggregate, NLStmtContai
     // name the handle share the same state.
     NLAggregateState* state = _program->allocAggregateState();
     _aggregateStates[aggregate.getState()] = state;
+    releaseAtLoopExit(state->getValues(), aggregate->getBlock());
 
     // The state handle's element type is the accumulator's value type (f64 for an avg of
     // numbers, the input type otherwise), baked during lowering. The aggregate keeps the state

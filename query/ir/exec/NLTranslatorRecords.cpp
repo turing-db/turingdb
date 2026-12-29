@@ -75,6 +75,12 @@ void NLTranslator::releaseAtLoopExit(NLValueStore& store, mlir::Block* block) {
     _releasedStores.emplace_back(IRViewOwners::stepBlockOf(block), &store);
 }
 
+void NLTranslator::releaseAtLoopExit(NLCompactingValueStore& stores, mlir::Block* block) {
+    for (NLValueStore& store : stores.getStores()) {
+        releaseAtLoopExit(store, block);
+    }
+}
+
 NLStepBuffers* NLTranslator::allocStepBuffers(mlir::Operation* op) {
     NLStepBuffers* const stepBuffers = _program->allocStepBuffers();
     _releasedStepBuffers.emplace_back(IRViewOwners::stepBlockOf(op->getBlock()), stepBuffers);

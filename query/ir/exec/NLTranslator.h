@@ -33,6 +33,7 @@ class NLSystemTranslator;
 class IRViewOwners;
 class ListSlotLifetime;
 class NLValueStore;
+class NLCompactingValueStore;
 class Procedure;
 class ParameterMap;
 class ParameterValue;
@@ -1274,6 +1275,7 @@ private:
     // Where a store emptied at each step of @param block owns the list handles it keeps
     void setHandleDestination(NLValueStore& store, mlir::Block* block);
     void releaseAtLoopExit(NLValueStore& store, mlir::Block* block);
+    void releaseAtLoopExit(NLCompactingValueStore& stores, mlir::Block* block);
     NLStepBuffers* allocStepBuffers(mlir::Operation* op);
     void translateLoopRelease(mlir::nl::For forLoop, NLStmtContainer* body);
     void ownHandlesInRunTable(NLValueStore& store);
