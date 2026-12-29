@@ -155,6 +155,7 @@ set(storage_sources
         statistics/DistinctValueHash.cpp
         statistics/PropertySketchBuilder.cpp
         statistics/MostCommonValues.cpp
+        statistics/PropertySketches.cpp
         versioning/Commit.cpp
         versioning/CommitView.cpp
         versioning/CommitBuilder.cpp

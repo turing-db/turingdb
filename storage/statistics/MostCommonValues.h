@@ -9,13 +9,14 @@ namespace db {
 class MostCommonValues {
 public:
     static constexpr size_t KEPT_COUNT = 32;
+    static constexpr size_t PART_MINIMUM_COUNT = 2;
 
     MostCommonValues();
     ~MostCommonValues();
 
     void insertHash(uint64_t hash);
     void merge(const MostCommonValues& other);
-    void keepMostCommon(size_t keptCount);
+    void keepMostCommon(size_t keptCount, size_t minimumCount);
     void clear();
 
     bool operator==(const MostCommonValues& other) const;

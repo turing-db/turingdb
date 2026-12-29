@@ -39,9 +39,11 @@ void PropertySketchBuilder::sketchNodeProperty(const PropertyContainer& containe
 
         for (const PropertyRange& range : ranges) {
             for (size_t offset = range._offset; offset < range._offset + range._count; offset++) {
-                sketch._distinctValues.insertHash(hashDistinctValueAt(container, offset));
+                sketch.insertHash(hashDistinctValueAt(container, offset));
             }
         }
+
+        sketch.keepMostCommonValues();
     }
 }
 
@@ -58,6 +60,10 @@ void PropertySketchBuilder::sketchEdgeProperty(const PropertyContainer& containe
                                ? edges.get(edgeID)
                                : findEarlierEdge(earlierParts, edgeID);
 
-        sketches[edge._edgeTypeID]._distinctValues.insertHash(hashDistinctValueAt(container, offset));
+        sketches[edge._edgeTypeID].insertHash(hashDistinctValueAt(container, offset));
+    }
+
+    for (auto& [edgeType, sketch] : sketches) {
+        sketch.keepMostCommonValues();
     }
 }

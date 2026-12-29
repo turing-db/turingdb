@@ -245,7 +245,7 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
                 if (sketches) {
                     PropertySketch& sketch = (*sketches)[edge._edgeTypeID];
                     const uint64_t valueHash = hashDistinctValueAt(*props, offset);
-                    sketch._distinctValues.insertHash(valueHash);
+                    sketch.insertHash(valueHash);
                 }
 
                 auto& info = indexer[labelset];
@@ -260,6 +260,12 @@ CommitResult<void> DataPart::load(const GraphView& view, JobSystem& jobSystem, D
 
                 auto& range = info.back();
                 range._count++;
+            }
+
+            if (sketches) {
+                for (auto& [edgeType, sketch] : *sketches) {
+                    sketch.keepMostCommonValues();
+                }
             }
         });
     }

@@ -39,6 +39,7 @@ void expectSameSketches(const NodePropertySketches& original, const NodeProperty
             const auto sketchIt = loadedSketches.find(labelset);
             ASSERT_NE(sketchIt, loadedSketches.end()) << "part " << partIndex << ", property " << ptID.getValue();
             EXPECT_EQ(sketch._distinctValues.getDistinct(), sketchIt->second._distinctValues.getDistinct()) << "part " << partIndex << ", property " << ptID.getValue();
+            EXPECT_TRUE(sketch._mostCommonValues == sketchIt->second._mostCommonValues) << "part " << partIndex << ", property " << ptID.getValue();
         }
     }
 }
@@ -57,6 +58,7 @@ void expectSameSketches(const EdgePropertySketches& original, const EdgeProperty
             const auto sketchIt = loadedSketches.find(edgeTypeID);
             ASSERT_NE(sketchIt, loadedSketches.end()) << "part " << partIndex << ", edge type " << edgeTypeID.getValue();
             EXPECT_EQ(sketch._distinctValues.getDistinct(), sketchIt->second._distinctValues.getDistinct()) << "part " << partIndex << ", edge type " << edgeTypeID.getValue();
+            EXPECT_TRUE(sketch._mostCommonValues == sketchIt->second._mostCommonValues) << "part " << partIndex << ", edge type " << edgeTypeID.getValue();
         }
     }
 }

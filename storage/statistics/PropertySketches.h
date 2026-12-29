@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdint.h>
 #include <unordered_map>
 
 #include "ID.h"
@@ -12,6 +13,9 @@ namespace db {
 struct PropertySketch {
     HyperLogLog _distinctValues;
     MostCommonValues _mostCommonValues;
+
+    void insertHash(uint64_t hash);
+    void keepMostCommonValues();
 };
 
 using LabelSetSketches = LabelSetIndexer<PropertySketch>;
