@@ -225,8 +225,7 @@ def ListSlice : TuringOp<"list_slice", [MayRaise, ConstantThroughOperands, AttrS
   let hasVerifier = 1;
 
   let assemblyFormat = [{
-    `(` $list (`,` `from` $from^)? (`,` `to` $to^)? `)` attr-dict `:`
-    functional-type(operands, results)
+    `(` $list `` custom<SliceBounds>($from, $to) `)` attr-dict `:` functional-type(operands, results)
   }];
 }
 
@@ -309,7 +308,7 @@ def ListComprehension : TuringOp<"list_comprehension", [RecursiveMemoryEffects, 
           %keep = db.neq %x, %c : (!db.column<none>, !db.column<none>) -> !db.column<!storage.bool>
           %xk, %tagk, %nk = db.filter(%keep, {%x, %tag, %nIn}) : ...
           %up = db.concat %xk, %suffix : (!db.column<none>, !db.column<none>) -> !db.column<none>
-          db.comprehension_yield %tagk, %up : !db.column<none>
+          db.comprehension_yield tag %tagk, %up : !db.column<none>
       }) : (!db.column<none>, !db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.list<none>>>
 
     The region's entry block takes the element the variable is bound to, the row tag - the
@@ -363,7 +362,7 @@ def ListPredicate : TuringOp<"list_predicate", [RecursiveMemoryEffects, Recursiv
       %ok = db.list_predicate(%tags, {%n}) kind all ({
         ^bb0(%x: !db.column<none>, %tag: !db.column<ui64>, %nIn: !db.column<!storage.node_id>):
           %p = db.neq %x, %c : (!db.column<none>, !db.column<none>) -> !db.column<!storage.bool>
-          db.comprehension_yield %tag, %p : !db.column<!storage.bool>
+          db.comprehension_yield tag %tag, %p : !db.column<!storage.bool>
       }) : (!db.column<none>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
 
     The region is db.list_comprehension's: the entry block takes the element, the row
@@ -523,7 +522,7 @@ def ComprehensionYield : TuringOp<"comprehension_yield",
   // The tag's type is buildable and so left out, as db.optional_yield leaves it out; only
   // the value's is spelled.
   let assemblyFormat = [{
-    ($row_tags^ `,`)? $value attr-dict `:` qualified(type($value))
+    (`tag` $row_tags^ `,`)? $value attr-dict `:` qualified(type($value))
   }];
 }
 

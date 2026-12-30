@@ -41,6 +41,7 @@ add_mlir_library(turing_db_ir_storagedialect_s
   BoundEntityIDs.cpp
   BoundValueFormat.cpp
   KeysAndCarrySetFormat.cpp
+  SliceBoundsFormat.cpp
 
   DEPENDS
   StorageDialectIncGen

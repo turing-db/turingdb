@@ -207,7 +207,7 @@ def UnwindRange : NLOp<"unwind_range", [MayRaise, AttrSizedOperandSegments, Decl
   let results   = (outs NLIterator:$result);
 
   let assemblyFormat = [{
-    `(` $start `,` $end `,` $step (`,` `from` $from^)? (`,` `to` $to^)? `,` `{` $columns_to_filter `}` `)`
+    `(` $start `,` $end `,` $step `,` (`from` $from^ `,`)? (`to` $to^ `,`)? `{` $columns_to_filter `}` `)`
     (`reversed` $reversed^)? attr-dict `:` functional-type(operands, results)
   }];
 }

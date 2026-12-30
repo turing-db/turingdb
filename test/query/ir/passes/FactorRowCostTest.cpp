@@ -67,7 +67,7 @@ func.func @main() {
   %compared = db.list_comprehension(%list, {%rank}) {
   ^bb0(%element: !db.column<none>, %tag: !db.column<ui64>, %rankIn: !db.column<!storage.nullable<i64>>):
     %equal = db.eq %element, %rankIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %equal : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %equal : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.nullable<!storage.list<!storage.bool>>>
   db.output(%compared) names ["compared"] : !db.column<!storage.nullable<!storage.list<!storage.bool>>>
   return
@@ -87,7 +87,7 @@ func.func @main() {
   %any = db.list_predicate(%list, {%rank}) kind any {
   ^bb0(%element: !db.column<none>, %tag: !db.column<ui64>, %rankIn: !db.column<!storage.nullable<i64>>):
     %above = db.gt %element, %rankIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %above : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %above : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
   db.output(%any) names ["any"] : !db.column<!storage.bool>
   return

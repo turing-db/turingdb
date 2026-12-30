@@ -36,7 +36,7 @@ module {
     %xs = db.constant([1, 2])
     %ys = db.list_comprehension(%xs, {}) {
     ^bb0(%x: !db.column<none>, %tag: !db.column<ui64>):
-      db.comprehension_yield %tag, %x : !db.column<none>
+      db.comprehension_yield tag %tag, %x : !db.column<none>
     } : (!db.column<!storage.list<i64>>) -> )mlir" + std::string(resultType) + R"mlir(
     db.output(%ys) : )mlir" + std::string(resultType) + R"mlir(
     return

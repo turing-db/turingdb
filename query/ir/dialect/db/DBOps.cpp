@@ -13,6 +13,7 @@
 #include "GroupAggregateKindsFormat.h"
 #include "PropertyScanLiteral.h"
 #include "BoundValueFormat.h"
+#include "SliceBoundsFormat.h"
 #include "KeysAndCarrySetFormat.h"
 
 using namespace mlir;

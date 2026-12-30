@@ -103,7 +103,7 @@ func.func @main() {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>, %nIn: !db.column<!storage.node_id>):
     %age = db.get_node_properties(%nIn, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
     %below = db.lt %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %below : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
   %kept = db.filter(%ok, {%phds}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
   db.output(%kept) : !db.column<!storage.node_id>
@@ -186,7 +186,7 @@ func.func @main() {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
     %age = db.get_node_properties(%p#0, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
     %eq = db.eq %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %eq : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %eq : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
   %af, %bf = db.filter(%ok, {%p#0, %p#1}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>)
   db.output(%af, %bf) : !db.column<!storage.node_id>, !db.column<!storage.node_id>
@@ -385,7 +385,7 @@ func.func @main() {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
     %age = db.get_node_properties(%t, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
     %eq = db.eq %y, %age : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %eq : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %eq : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
   %mask = db.and %knows, %ok : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>
   %sf, %ef, %etf, %tf = db.filter(%mask, {%s, %e, %et, %t}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>) -> (!db.column<!storage.node_id>, !db.column<!storage.edge_id>, !db.column<!storage.edge_type_id>, !db.column<!storage.node_id>)
@@ -515,7 +515,7 @@ func.func @main() {
   %ages = db.list_comprehension(%ys, {}) {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
     %age = db.get_node_properties(%p#0, "age") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
-    db.comprehension_yield %tag, %age : !db.column<!storage.nullable<i64>>
+    db.comprehension_yield tag %tag, %age : !db.column<!storage.nullable<i64>>
   } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.list<!storage.any>>
   %x, %au, %bu = db.unwind(%ages, {%p#0, %p#1}) : (!db.column<!storage.list<!storage.any>>, !db.column<!storage.node_id>, !db.column<!storage.node_id>) -> (!db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>)
   db.output(%x, %au, %bu) : !db.column<none>, !db.column<!storage.node_id>, !db.column<!storage.node_id>

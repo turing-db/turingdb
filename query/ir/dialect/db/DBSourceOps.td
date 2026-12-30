@@ -288,7 +288,7 @@ def UnwindRange : TuringOp<"unwind_range", [MayRaise, AttrSizedOperandSegments, 
   let hasVerifier = 1;
 
   let assemblyFormat = [{
-    `(` $start `,` $end `,` $step (`,` `from` $from^)? (`,` `to` $to^)? `,` `{` $columns_to_filter `}` `)`
+    `(` $start `,` $end `,` $step `,` (`from` $from^ `,`)? (`to` $to^ `,`)? `{` $columns_to_filter `}` `)`
     (`reversed` $reversed^)? attr-dict `:` functional-type(operands, results)
   }];
 }

@@ -23,7 +23,7 @@ def PatternComprehension : TuringOp<"pattern_comprehension", [RecursiveMemoryEff
         ^bb0(%aIn: !db.column<!storage.node_id>, %cIn: !db.column<none>, %tag: !db.column<ui64>):
           %s, %e, %et, %b, %tag2 = db.get_out_edges(%aIn, {%tag}) : ...
           %name = db.get_node_properties(%b) {property = "name"} : ...
-          db.comprehension_yield %tag2, %name : !db.column<none>
+          db.comprehension_yield tag %tag2, %name : !db.column<none>
       }) : (!db.column<!storage.node_id>, !db.column<none>) -> !db.column<!storage.list<none>>
 
     `input_columns` are every column in flight where the comprehension is read, and the

@@ -54,7 +54,7 @@ func.func @main() {
     %duration = db.get_edge_properties(%x, "duration") : (!db.column<none>) -> !db.column<!storage.nullable<i64>>
     %c = db.constant(200 : i64)
     %eq = db.eq %duration, %c : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %eq : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %eq : !db.column<!storage.bool>
   } : (!db.column<!storage.nullable<!storage.list<!storage.edge_id>>>) -> !db.column<!storage.bool>
   %m = db.filter(%ok, {%tgt}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
   db.output(%m) : !db.column<!storage.node_id>
@@ -74,7 +74,7 @@ func.func @main() {
     %age = db.get_node_properties(%x, "age") : (!db.column<none>) -> !db.column<!storage.nullable<i64>>
     %c = db.constant(20 : i64)
     %gt = db.gt %age, %c : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %gt : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %gt : !db.column<!storage.bool>
   } : (!db.column<!storage.nullable<!storage.list<!storage.node_id>>>) -> !db.column<!storage.bool>
   %m = db.filter(%ok, {%tgt}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
   db.output(%m) : !db.column<!storage.node_id>
@@ -94,7 +94,7 @@ func.func @main() {
     %duration = db.get_edge_properties(%x, "duration") : (!db.column<none>) -> !db.column<!storage.nullable<i64>>
     %c = db.constant(200 : i64)
     %eq = db.eq %duration, %c : (!db.column<!storage.nullable<i64>>, !db.column<i64>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %eq : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %eq : !db.column<!storage.bool>
   } : (!db.column<!storage.nullable<!storage.list<!storage.edge_id>>>) -> !db.column<!storage.bool>
   %m:2 = db.filter(%ok, {%tgt, %edges}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>, !db.column<!storage.list<!storage.edge_id>>) -> (!db.column<!storage.node_id>, !db.column<!storage.list<!storage.edge_id>>)
   db.output(%m#0, %m#1) : !db.column<!storage.node_id>, !db.column<!storage.list<!storage.edge_id>>

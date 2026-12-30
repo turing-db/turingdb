@@ -786,7 +786,7 @@ func.func @main() {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>):
     %rank = db.get_node_properties(%f, "rank") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
     %below = db.lt %y, %rank : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %below : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>) -> !db.column<!storage.bool>
   %wf, %l, %path, %wok = db.explore_paths(%f, {%ok}) forward hops 0 to 1 : (!db.column<!storage.node_id>, !db.column<!storage.bool>) -> (!db.column<!storage.node_id>, !db.column<!storage.node_id>, !db.column<!storage.path_ref>, !db.column<!storage.bool>)
   %three = db.constant(3 : i64)
@@ -838,7 +838,7 @@ func.func @main() {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>, %fIn: !db.column<!storage.node_id>):
     %rank = db.get_node_properties(%fIn, "rank") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<i64>>
     %below = db.lt %y, %rank : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %below : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %below : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.node_id>) -> !db.column<!storage.bool>
   %lf = db.filter(%ok, {%l}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
   db.output(%lf) : !db.column<!storage.node_id>

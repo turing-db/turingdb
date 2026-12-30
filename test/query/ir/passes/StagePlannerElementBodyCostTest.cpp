@@ -65,7 +65,7 @@ func.func @main() {
   %any = db.list_predicate(%ys, {%id}) kind any {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>, %idIn: !db.column<!storage.nullable<i64>>):
     %above = db.gt %y, %idIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %above : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %above : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
   %g = db.constant("G" : !storage.string)
   %name = db.get_node_properties(%a, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
@@ -99,7 +99,7 @@ func.func @main() {
   %any = db.list_predicate(%ys, {%id}) kind any {
   ^bb0(%y: !db.column<none>, %tag: !db.column<ui64>, %idIn: !db.column<!storage.nullable<i64>>):
     %above = db.gt %y, %idIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %above : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %above : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
   %g = db.constant("G" : !storage.string)
   %name = db.get_node_properties(%a, "name") : (!db.column<!storage.node_id>) -> !db.column<!storage.nullable<!storage.string>>
@@ -137,9 +137,9 @@ func.func @main() {
     %inner = db.list_predicate(%ys, {%idIn}) kind any {
     ^bb0(%y: !db.column<none>, %innerTag: !db.column<ui64>, %innerID: !db.column<!storage.nullable<i64>>):
       %above = db.gt %y, %innerID : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-      db.comprehension_yield %innerTag, %above : !db.column<!storage.bool>
+      db.comprehension_yield tag %innerTag, %above : !db.column<!storage.bool>
     } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %inner : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %inner : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
   %zs = db.constant([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
   %flat = db.list_predicate(%zs, {%id}) kind any {
@@ -147,7 +147,7 @@ func.func @main() {
     %above = db.gt %z, %idIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
     %below = db.lt %z, %idIn : (!db.column<none>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
     %either = db.or %above, %below : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>
-    db.comprehension_yield %tag, %either : !db.column<!storage.bool>
+    db.comprehension_yield tag %tag, %either : !db.column<!storage.bool>
   } : (!db.column<!storage.list<i64>>, !db.column<!storage.nullable<i64>>) -> !db.column<!storage.bool>
   %mask = db.and %nested, %flat : (!db.column<!storage.bool>, !db.column<!storage.bool>) -> !db.column<!storage.bool>
   %af = db.filter(%mask, {%a}) : (!db.column<!storage.bool>, !db.column<!storage.node_id>) -> !db.column<!storage.node_id>
