@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include <unordered_map>
 
@@ -16,6 +17,8 @@ struct PropertySketch {
 
     void insertHash(uint64_t hash);
     void keepMostCommonValues();
+
+    size_t estimateCount(uint64_t hash) const;
 };
 
 using LabelSetSketches = LabelSetIndexer<PropertySketch>;

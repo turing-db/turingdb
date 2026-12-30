@@ -58,6 +58,29 @@ void MostCommonValues::keepMostCommon(size_t keptCount, size_t minimumCount) {
     _counts.swap(kept);
 }
 
+size_t MostCommonValues::estimateCount(uint64_t hash, size_t distinctCount) const {
+    const size_t commonCount = getCount(hash);
+    if (commonCount != 0) {
+        return commonCount;
+    }
+
+    size_t commonTotal = 0;
+    for (const auto& [commonHash, count] : _counts) {
+        commonTotal += count;
+    }
+
+    const size_t restTotal = _total - commonTotal;
+    if (restTotal == 0) {
+        return 0;
+    }
+
+    const size_t commonDistinct = _counts.size();
+    const size_t restDistinct = distinctCount > commonDistinct ? distinctCount - commonDistinct : 1;
+    const size_t restAverage = (restTotal + restDistinct - 1) / restDistinct;
+
+    return std::min(restAverage, _threshold);
+}
+
 void MostCommonValues::clear() {
     _counts.clear();
     _total = 0;

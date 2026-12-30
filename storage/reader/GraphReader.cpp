@@ -350,6 +350,42 @@ void GraphReader::getMostCommonEdgePropertyValues(PropertyTypeID ptID, MostCommo
                                        values);
 }
 
+size_t GraphReader::estimateNodesWithPropertyValue(const LabelSetHandle& labelset,
+                                                   PropertyTypeID ptID,
+                                                   uint64_t valueHash) const {
+    CommitStatistics& statistics = _view.statistics();
+
+    return statistics.estimateNodesWithValue(_view.dataparts(),
+                                             _view.staleNodeProperties(),
+                                             _view.staleEdgeProperties(),
+                                             labelset,
+                                             ptID,
+                                             valueHash);
+}
+
+size_t GraphReader::estimateEdgesWithPropertyValue(EdgeTypeID edgeType,
+                                                   PropertyTypeID ptID,
+                                                   uint64_t valueHash) const {
+    CommitStatistics& statistics = _view.statistics();
+
+    return statistics.estimateEdgesWithValue(_view.dataparts(),
+                                             _view.staleNodeProperties(),
+                                             _view.staleEdgeProperties(),
+                                             edgeType,
+                                             ptID,
+                                             valueHash);
+}
+
+size_t GraphReader::estimateEdgesWithPropertyValue(PropertyTypeID ptID, uint64_t valueHash) const {
+    CommitStatistics& statistics = _view.statistics();
+
+    return statistics.estimateEdgesWithValue(_view.dataparts(),
+                                             _view.staleNodeProperties(),
+                                             _view.staleEdgeProperties(),
+                                             ptID,
+                                             valueHash);
+}
+
 const GraphMetadata& GraphReader::getMetadata() const {
     return _view.metadata();
 }

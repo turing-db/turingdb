@@ -114,6 +114,9 @@ public:
     void getMostCommonNodePropertyValues(const LabelSetHandle& labelset, PropertyTypeID ptID, MostCommonValues& values) const;
     void getMostCommonEdgePropertyValues(EdgeTypeID edgeType, PropertyTypeID ptID, MostCommonValues& values) const;
     void getMostCommonEdgePropertyValues(PropertyTypeID ptID, MostCommonValues& values) const;
+    [[nodiscard]] size_t estimateNodesWithPropertyValue(const LabelSetHandle& labelset, PropertyTypeID ptID, uint64_t valueHash) const;
+    [[nodiscard]] size_t estimateEdgesWithPropertyValue(EdgeTypeID edgeType, PropertyTypeID ptID, uint64_t valueHash) const;
+    [[nodiscard]] size_t estimateEdgesWithPropertyValue(PropertyTypeID ptID, uint64_t valueHash) const;
     [[nodiscard]] NodeView getNodeView(NodeID id) const;
     [[nodiscard]] EdgeView getEdgeView(EdgeID id) const;
     [[nodiscard]] EdgeTypeID getEdgeTypeID(EdgeID edgeID) const;
