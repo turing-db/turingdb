@@ -18,10 +18,10 @@ namespace mlir::db {
 
 using ColumnEquality = std::pair<Value, Value>;
 
-// Every equality of two node columns the filter requires: it keeps only the rows where they
-// agree, so below it anything reading one of them reads the other just as well. A filter
-// whose mask is a conjunction requires each of its conjuncts, equalities among them.
-void collectColumnEqualities(FilterOp filter, llvm::SmallVectorImpl<ColumnEquality>& equalities);
+// Every equality of two node columns a filter on @param mask requires: it keeps only the rows
+// where they agree, so below it anything reading one of them reads the other just as well. A
+// mask that is a conjunction requires each of its conjuncts, equalities among them.
+void collectColumnEqualities(Value mask, llvm::SmallVectorImpl<ColumnEquality>& equalities);
 
 // One step of the climb from a column to the column its variable was bound at. It crosses a
 // row op where the op is not a filter: it builds, orders or groups the rows rather than only

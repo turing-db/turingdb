@@ -146,16 +146,17 @@ void holdAnchorsToTheirScan(llvm::SmallVectorImpl<Value>& anchors,
     }
 }
 
-bool matchPushablePredicate(FilterOp filter,
+bool matchPushablePredicate(Value predicate,
+                            FilterOp filter,
                             const DBWrittenOrder& order,
                             LineageClimbs& climbs,
                             PushablePredicate& pushable) {
-    Operation* const maskDef = filter.getMask().getDefiningOp();
-    if (!maskDef || !computesFromTheRow(maskDef)) {
+    Operation* const predicateDef = predicate.getDefiningOp();
+    if (!predicateDef || !computesFromTheRow(predicateDef)) {
         return false;
     }
 
-    pushable._cone = collectMaskCone(filter.getMask());
+    pushable._cone = collectMaskCone(predicate);
     if (pushable._cone._inputs.empty()) {
         return false;
     }
@@ -173,7 +174,7 @@ bool matchPushablePredicate(FilterOp filter,
     // where it is: the climbs of the filters below it read it to hold their columns to a scan,
     // and the join and reroot passes match it there
     llvm::SmallVector<ColumnEquality, 2> columnEqualities;
-    collectColumnEqualities(filter, columnEqualities);
+    collectColumnEqualities(predicate, columnEqualities);
 
     if (anchorsEveryInput && madeByOneOp(pushable._anchors)) {
         holdAnchorsToTheirScan(pushable._anchors, anchorEqualities, crossedRowOp);
@@ -200,66 +201,219 @@ bool matchPushablePredicate(FilterOp filter,
     return !order.writesBetween(pushable._producer, filter.getOperation());
 }
 
-void pushDownPredicate(FilterOp filter, const PushablePredicate& pushable, mlir::OpBuilder& builder) {
-    const MaskCone& cone = pushable._cone;
-    const mlir::Location loc = filter.getLoc();
+// The conjuncts of @param mask a filter can test apart: an `and` raising on no row holds where
+// both its sides do. One over a type-erased cell raises on a cell holding no boolean whatever
+// the other side holds, so it stays one conjunct.
+void collectSeparableConjuncts(Value mask, llvm::SmallSetVector<Value, 4>& conjuncts) {
+    llvm::SmallVector<Value> pending {mask};
+    while (!pending.empty()) {
+        const Value conjunct = pending.pop_back_val();
 
-    Operation* const anchorProducer = pushable._producer;
+        AndOp conjunction = conjunct.getDefiningOp<AndOp>();
+        if (conjunction && AndOp::isSpeculatableOver(conjunction.getLhs(), conjunction.getRhs())) {
+            pending.push_back(conjunction.getRhs());
+            pending.push_back(conjunction.getLhs());
+        } else {
+            conjuncts.insert(conjunct);
+        }
+    }
+}
 
-    llvm::SmallVector<mlir::Value> liveColumns;
-    for (const mlir::Value result : anchorProducer->getResults()) {
-        if (!result.use_empty()) {
-            liveColumns.push_back(result);
+// Conjuncts of one filter tested together right after one op, rebuilt over the columns their
+// inputs are on that op's rows
+struct ConjunctPush {
+    Operation* _producer {nullptr};
+    mlir::IRMapping _anchors;
+    llvm::SmallVector<Value, 2> _conjuncts;
+    llvm::SmallVector<Operation*> _coneOps;
+    llvm::SmallPtrSet<Operation*, 8> _inCone;
+};
+
+void appendConeOps(llvm::ArrayRef<Operation*> coneOps, ConjunctPush& push) {
+    for (Operation* const coneOp : coneOps) {
+        if (push._inCone.insert(coneOp).second) {
+            push._coneOps.push_back(coneOp);
+        }
+    }
+}
+
+void takeAnchors(const PushablePredicate& pushable, ConjunctPush& push) {
+    push._producer = pushable._producer;
+
+    for (const auto [input, anchor] : llvm::zip_equal(pushable._cone._inputs, pushable._anchors)) {
+        push._anchors.map(input, anchor);
+    }
+}
+
+bool joinsThePush(const PushablePredicate& pushable, const ConjunctPush& push) {
+    if (pushable._producer != push._producer) {
+        return false;
+    }
+
+    for (const auto [input, anchor] : llvm::zip_equal(pushable._cone._inputs, pushable._anchors)) {
+        const Value mapped = push._anchors.lookupOrNull(input);
+        if (mapped && mapped != anchor) {
+            return false;
         }
     }
 
-    mlir::IRMapping mapping;
-    for (const auto [input, anchor] : llvm::zip_equal(cone._inputs, pushable._anchors)) {
-        mapping.map(input, anchor);
+    return true;
+}
+
+// Where the conjuncts of one filter's mask are tested. Those bound above the op the whole mask
+// would move to go right after the op binding them, each alone. The rest go where the whole
+// mask would, or stay in the filter if it cannot move.
+struct ConjunctPlacement {
+    std::deque<ConjunctPush> _earlier;
+    ConjunctPush _rest;
+    llvm::SmallVector<Value, 4> _kept;
+};
+
+void addEarlierConjunct(Value conjunct, const PushablePredicate& pushable, ConjunctPlacement& placement) {
+    std::deque<ConjunctPush>& pushes = placement._earlier;
+    const auto found = llvm::find_if(pushes, [&pushable](const ConjunctPush& push) {
+        return joinsThePush(pushable, push);
+    });
+
+    ConjunctPush& push = found != pushes.end() ? *found : pushes.emplace_back();
+    takeAnchors(pushable, push);
+    push._conjuncts.push_back(conjunct);
+    appendConeOps(pushable._cone._ops, push);
+}
+
+bool runsBefore(Operation* op, Operation* other) {
+    return op->getBlock() == other->getBlock() && op->isBeforeInBlock(other);
+}
+
+bool placeConjuncts(FilterOp filter, const DBWrittenOrder& order, LineageClimbs& climbs, ConjunctPlacement& placement) {
+    const Value mask = filter.getMask();
+
+    PushablePredicate whole;
+    const bool movesWhole = matchPushablePredicate(mask, filter, order, climbs, whole);
+
+    llvm::SmallSetVector<Value, 4> conjuncts;
+    collectSeparableConjuncts(mask, conjuncts);
+    const bool separates = conjuncts.size() > 1;
+
+    for (const Value conjunct : conjuncts) {
+        PushablePredicate pushable;
+        const bool moves = separates && matchPushablePredicate(conjunct, filter, order, climbs, pushable);
+        const bool boundAboveTheWhole = moves && (!movesWhole || runsBefore(pushable._producer, whole._producer));
+
+        if (boundAboveTheWhole) {
+            addEarlierConjunct(conjunct, pushable, placement);
+        } else {
+            placement._kept.push_back(conjunct);
+        }
     }
 
-    builder.setInsertionPointAfter(anchorProducer);
+    if (!movesWhole) {
+        return !placement._earlier.empty();
+    }
+
+    ConjunctPush& rest = placement._rest;
+    if (placement._earlier.empty()) {
+        takeAnchors(whole, rest);
+        rest._conjuncts.push_back(mask);
+        appendConeOps(whole._cone._ops, rest);
+    } else if (!placement._kept.empty()) {
+        takeAnchors(whole, rest);
+        for (const Value conjunct : placement._kept) {
+            rest._conjuncts.push_back(conjunct);
+            appendConeOps(collectMaskCone(conjunct)._ops, rest);
+        }
+    }
+
+    placement._kept.clear();
+
+    return true;
+}
+
+void pushConjuncts(ConjunctPush& push, Location loc, mlir::RewriterBase& rewriter) {
+    Operation* const producer = push._producer;
+
+    llvm::SmallVector<Value> liveColumns;
+    llvm::SmallVector<Type> liveTypes;
+    for (const Value result : producer->getResults()) {
+        if (!result.use_empty()) {
+            liveColumns.push_back(result);
+            liveTypes.push_back(result.getType());
+        }
+    }
+
+    rewriter.setInsertionPointAfter(producer);
 
     llvm::SmallPtrSet<Operation*, 8> boundaryReaders;
-    for (Operation* const coneOp : cone._ops) {
-        Operation* const cloned = builder.clone(*coneOp, mapping);
-        boundaryReaders.insert(cloned);
-        builder.setInsertionPointAfter(cloned);
+    for (Operation* const coneOp : push._coneOps) {
+        boundaryReaders.insert(rewriter.clone(*coneOp, push._anchors));
     }
 
-    const Value clonedMask = mapping.lookup(filter.getMask());
-
-    llvm::SmallVector<mlir::Type, 8> resultTypes;
-    for (const mlir::Value column : liveColumns) {
-        resultTypes.push_back(column.getType());
+    llvm::SmallVector<Value, 2> conjuncts;
+    for (const Value conjunct : push._conjuncts) {
+        conjuncts.push_back(push._anchors.lookupOrDefault(conjunct));
     }
 
-    FilterOp pushed = builder.create<FilterOp>(loc, resultTypes, clonedMask, liveColumns);
+    const Value mask = conjoin(conjuncts, loc, rewriter);
+    FilterOp pushed = rewriter.create<FilterOp>(loc, liveTypes, mask, liveColumns);
     boundaryReaders.insert(pushed.getOperation());
 
-    Block* const block = anchorProducer->getBlock();
+    Block* const block = producer->getBlock();
     const auto readPastTheBoundary = [block, &boundaryReaders](OpOperand& use) {
         return !boundaryReaders.contains(block->findAncestorOpInBlock(*use.getOwner()));
     };
 
-    // Replace live columns with filtered versions
-    for (size_t i {0}; mlir::Value liveCol : liveColumns) {
-        liveCol.replaceUsesWithIf(pushed.getResult(i++), readPastTheBoundary);
-    }
-
-    // Remove original filter
-    bypassFilter(filter);
-    filter.erase();
-
-    for (Operation* const coneOp : llvm::reverse(cone._ops)) {
-        eraseIfUnused(coneOp);
+    for (const auto [column, kept] : llvm::zip_equal(liveColumns, pushed.getFilteredColumns())) {
+        column.replaceUsesWithIf(kept, readPastTheBoundary);
     }
 }
 
+void applyPlacement(FilterOp filter, ConjunctPlacement& placement, LineageClimbs& climbs, mlir::RewriterBase& rewriter) {
+    const Location loc = filter.getLoc();
+    const MaskCone maskCone = collectMaskCone(filter.getMask());
+
+    for (ConjunctPush& push : placement._earlier) {
+        pushConjuncts(push, loc, rewriter);
+    }
+
+    if (placement._rest._producer) {
+        pushConjuncts(placement._rest, loc, rewriter);
+    }
+
+    if (placement._kept.empty()) {
+        bypassFilter(filter);
+        rewriter.eraseOp(filter);
+    } else {
+        climbs.forget(filter.getOperation());
+
+        rewriter.setInsertionPoint(filter);
+        const Value keptMask = conjoin(placement._kept, loc, rewriter);
+        rewriter.modifyOpInPlace(filter, [&filter, keptMask]() {
+            filter.getMaskMutable().assign(keptMask);
+        });
+    }
+
+    eraseUnusedRowCone(maskCone._ops, rewriter);
+}
+
+// A rewrite frees the ops it erases, and MLIR builds a new op in the memory one freed: the
+// climbs of a run drop what they hold about an op as it is erased
+class ForgetErasedClimbs : public mlir::RewriterBase::Listener {
+public:
+    ForgetErasedClimbs(LineageClimbs* climbs)
+        : _climbs(climbs)
+    {
+    }
+
+    void notifyOperationErased(Operation* op) override {
+        _climbs->forget(op);
+    }
+
+private:
+    LineageClimbs* _climbs {nullptr};
+};
+
 struct PushDownFilters : public impl::PushDownFiltersBase<PushDownFilters> {
     void runOnOperation() override {
-        mlir::OpBuilder builder(&getContext());
-
         llvm::SmallVector<FilterOp> filters;
         getOperation()->walk([&filters](FilterOp filter) {
             filters.push_back(filter);
@@ -269,18 +423,14 @@ struct PushDownFilters : public impl::PushDownFiltersBase<PushDownFilters> {
         order.build(getOperation());
 
         LineageClimbs climbs;
+        ForgetErasedClimbs listener(&climbs);
+        mlir::IRRewriter rewriter(&getContext(), &listener);
+
         for (FilterOp filter : filters) {
-            PushablePredicate pushable;
-            if (!matchPushablePredicate(filter, order, climbs, pushable)) {
-                continue;
+            ConjunctPlacement placement;
+            if (placeConjuncts(filter, order, climbs, placement)) {
+                applyPlacement(filter, placement, climbs, rewriter);
             }
-
-            climbs.forget(filter.getOperation());
-            for (Operation* const coneOp : pushable._cone._ops) {
-                climbs.forget(coneOp);
-            }
-
-            pushDownPredicate(filter, pushable, builder);
         }
     }
 };
