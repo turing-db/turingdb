@@ -17,6 +17,14 @@ DBStagePlanner::DBStagePlanner(const DBWrittenOrder* writtenOrder, const CostMod
 {
 }
 
+DBStagePlanner::DBStagePlanner(const DBWrittenOrder* writtenOrder, const RowEstimator* estimator, const WalkKnowledge* knowledge)
+    : _writtenOrder(writtenOrder),
+    _estimator(estimator),
+    _knowledge(knowledge),
+    _costModel(estimator->getCostModel())
+{
+}
+
 DBStagePlanner::~DBStagePlanner() {
 }
 
@@ -299,7 +307,11 @@ void DBStagePlanner::fillStages(FilterOp filter, FilterStages& stages) {
 }
 
 double DBStagePlanner::rowCostOf(Operation* op) {
-    return estimateRowCost(op, _costModel, _constantColumns);
+    if (!_estimator) {
+        return estimateRowCost(op, _costModel, _constantColumns);
+    }
+
+    return estimateRowCost(op, _estimator, *_knowledge, _costModel, _constantColumns);
 }
 
 llvm::ArrayRef<Operation*> DBStagePlanner::getCone(const RankedConjunct& conjunct) const {

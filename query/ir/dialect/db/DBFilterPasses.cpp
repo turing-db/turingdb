@@ -569,7 +569,7 @@ struct StageFilterConjuncts : public impl::StageFilterConjunctsBase<StageFilterC
             return estimator.getPredicateSelectivity(predicate, nodeOf, knowledge);
         };
 
-        DBStagePlanner planner(&writtenOrder, _context->_settings._costModel);
+        DBStagePlanner planner(&writtenOrder, &estimator, &knowledge);
         std::deque<DBStagePlanner::FilterStages> plans;
         for (const FilterOp filter : candidates) {
             DBStagePlanner::FilterStages& stages = plans.emplace_back();

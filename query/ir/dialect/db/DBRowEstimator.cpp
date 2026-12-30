@@ -1,6 +1,7 @@
 #include "DBRowEstimator.h"
 
 #include <math.h>
+#include <deque>
 #include <utility>
 
 #include "mlir/IR/ValueRange.h"
@@ -83,6 +84,15 @@ void collectHopTypeChecks(const SeedPattern& pattern, llvm::DenseMap<Operation*,
         }
     }
 }
+
+// A body the cost walk reaches, with what is known at the op holding it: a label its filter
+// checks holds of its own rows alone, not of a sibling body's or of the rows outside it
+struct PendingBody {
+    Region* _body {nullptr};
+    double _runsPerRow {0};
+    WalkKnowledge _knowledge;
+    bool _walked {false};
+};
 
 void handOnCarriedColumns(Region& body, WalkKnowledge& knowledge) {
     if (body.empty()) {
@@ -991,9 +1001,9 @@ double mlir::db::estimateRowCost(Operation* op,
                                  const CostModelSettings& costModel,
                                  llvm::DenseMap<Value, bool>& constantColumns) {
     double cost = 0;
-    llvm::SmallVector<std::pair<Region*, double>> bodies;
+    std::deque<PendingBody> bodies;
 
-    const auto costOp = [&](Operation* current, double runsPerRow) {
+    const auto costOp = [&](Operation* current, double runsPerRow, const WalkKnowledge& known) {
         const bool computesAColumn = current->getNumResults() != 0;
         if (computesAColumn && ::db::yieldsConstantColumn(current->getResult(0), constantColumns)) {
             return;
@@ -1007,24 +1017,25 @@ double mlir::db::estimateRowCost(Operation* op,
         ElementBodyOpInterface elementBody = dyn_cast<ElementBodyOpInterface>(current);
         const double bodyRunsPerRow = elementBody ? runsPerRow * estimateListLength(elementBody.getElementList(), costModel) : runsPerRow;
         for (Region& region : current->getRegions()) {
-            bodies.emplace_back(&region, bodyRunsPerRow);
+            bodies.push_back(PendingBody {._body = &region, ._runsPerRow = bodyRunsPerRow, ._knowledge = known});
         }
     };
 
-    costOp(op, 1.0);
-    if (bodies.empty()) {
-        return cost;
-    }
-
-    // A label a body's filter checks holds of the body's rows alone, not of the rows outside it
-    WalkKnowledge bodyKnowledge = knowledge;
+    costOp(op, 1.0, knowledge);
     while (!bodies.empty()) {
-        const auto [body, runsPerRow] = bodies.pop_back_val();
-        handOnCarriedColumns(*body, bodyKnowledge);
+        PendingBody& pending = bodies.back();
+        if (pending._walked) {
+            bodies.pop_back();
+            continue;
+        }
 
-        double rows = runsPerRow;
-        for (Operation& nested : body->getOps()) {
-            costOp(&nested, rows);
+        pending._walked = true;
+        WalkKnowledge& bodyKnowledge = pending._knowledge;
+        handOnCarriedColumns(*pending._body, bodyKnowledge);
+
+        double rows = pending._runsPerRow;
+        for (Operation& nested : pending._body->getOps()) {
+            costOp(&nested, rows, bodyKnowledge);
             rows *= estimateBodyRows(&nested, estimator, bodyKnowledge, costModel);
             bodyKnowledge.handOn(&nested);
         }

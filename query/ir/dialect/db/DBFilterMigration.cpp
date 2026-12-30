@@ -253,7 +253,7 @@ public:
     FilterMigration(const RowEstimator& estimator, const CostModelSettings& costModel)
         : _estimator(estimator),
         _costModel(costModel),
-        _planner(&_writtenOrder, costModel)
+        _planner(&_writtenOrder, &estimator, &_knowledge)
     {
     }
 
@@ -299,8 +299,8 @@ private:
     const RowEstimator& _estimator;
     const CostModelSettings& _costModel;
     const DBWrittenOrder _writtenOrder;
-    DBStagePlanner _planner;
     WalkKnowledge _knowledge;
+    DBStagePlanner _planner;
     llvm::DenseMap<Operation*, HopEstimate> _hopEstimates;
     ConeCache _cache;
     llvm::DenseMap<Value, bool> _constantColumns;
