@@ -36,6 +36,12 @@ public:
     size_t estimateOutEdgeCount(const LabelSet& labelset) const;
     size_t estimateInEdgeCount(const LabelSet& labelset) const;
 
+    // The distinct values of @p ptID on the nodes carrying every label of @p labelset
+    size_t estimateDistinctNodeValues(const LabelSet& labelset, PropertyTypeID ptID) const;
+
+    // The nodes carrying every label of @p labelset that hold a value of @p ptID
+    size_t estimateNodesWithProperty(const LabelSet& labelset, PropertyTypeID ptID) const;
+
     // Whether an override names @p labels, so a count about it may not be the graph's
     bool isOverridden(const LabelSet& labels) const;
 

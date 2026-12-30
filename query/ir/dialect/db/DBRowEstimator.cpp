@@ -373,7 +373,10 @@ double RowEstimator::scanNodesByPropertyValue(ScanNodesByPropertyValue scan, Wal
     const TypedAttr value = scan.getValueAttr();
     const Type element = value ? value.getType() : ::db::declaredColumnElement(scan.getBoundValue());
 
-    return scanned * getEqualityShare(getPropertyDistinctValues(element, scanned));
+    const ::db::LabelSet scannedLabels = knowledge._labels.lookup(scan.getResult());
+    const ComparedValues values = getPropertyValues(scan.getProperty(), scannedLabels, element, scanned);
+
+    return scanned * values._heldShare * getEqualityShare(values._distinct);
 }
 
 double RowEstimator::scanEdges(Operation* scan,
@@ -561,7 +564,7 @@ double RowEstimator::getPredicateSelectivity(Value predicate, llvm::function_ref
         } else if (isa<XorOp>(def)) {
             kept[current] = first + second - 2 * first * second;
         } else {
-            kept[current] = 1 - first;
+            kept[current] = std::max(0.0, getNonNullShare(def->getOperand(0), nodeOf, knowledge) - first);
         }
 
         pending.pop_back();
@@ -635,6 +638,30 @@ double RowEstimator::sumDegreeProducts(const ::db::LabelSet& labels,
     const auto [known, isNew] = _statistics.try_emplace(key, 0);
     if (isNew) {
         known->second = static_cast<double>(_estimation.estimateDegreeProducts(labels, first, second));
+    }
+
+    return known->second;
+}
+
+double RowEstimator::countDistinctNodeValues(const ::db::LabelSet& labels, ::db::PropertyTypeID ptID) const {
+    StatisticKey key {DISTINCT_NODE_VALUES_KEY, ptID.getValue()};
+    appendLabels(labels, key);
+
+    const auto [known, isNew] = _statistics.try_emplace(key, 0);
+    if (isNew) {
+        known->second = static_cast<double>(_estimation.estimateDistinctNodeValues(labels, ptID));
+    }
+
+    return known->second;
+}
+
+double RowEstimator::countNodesWithProperty(const ::db::LabelSet& labels, ::db::PropertyTypeID ptID) const {
+    StatisticKey key {NODES_WITH_PROPERTY_KEY, ptID.getValue()};
+    appendLabels(labels, key);
+
+    const auto [known, isNew] = _statistics.try_emplace(key, 0);
+    if (isNew) {
+        known->second = static_cast<double>(_estimation.estimateNodesWithProperty(labels, ptID));
     }
 
     return known->second;
@@ -798,26 +825,42 @@ double RowEstimator::getEqualityShare(double distinctValues) const {
     return distinctValues >= 1 ? 1 / distinctValues : 1 / _costModel._defaultDistinctValues;
 }
 
-double RowEstimator::getPropertyDistinctValues(Type element, double nodes) const {
-    const bool isBoolean = element && (isa<storage::BoolType>(element) || element.isInteger(1));
+RowEstimator::ComparedValues RowEstimator::getPropertyValues(StringRef property, const ::db::LabelSet& labels, Type element, double nodes) const {
+    const std::optional<::db::PropertyType> propertyType = _metadata.propTypes().get(std::string_view {property});
+    const bool hasStatistics = propertyType && !_estimation.isOverridden(labels);
 
-    return isBoolean ? _costModel._booleanDistinctValues : std::min(_costModel._defaultDistinctValues, nodes);
+    if (hasStatistics) {
+        const double distinctValues = countDistinctNodeValues(labels, propertyType->_id);
+        const double holdingNodes = std::min(countNodesWithProperty(labels, propertyType->_id), nodes);
+        if (distinctValues >= 1 && holdingNodes >= 1) {
+            return {._distinct = std::min(distinctValues, holdingNodes), ._heldShare = holdingNodes / nodes};
+        }
+    }
+
+    const bool isBoolean = element && (isa<storage::BoolType>(element) || element.isInteger(1));
+    const double defaultValues = isBoolean ? _costModel._booleanDistinctValues : std::min(_costModel._defaultDistinctValues, nodes);
+
+    return {._distinct = defaultValues};
 }
 
-double RowEstimator::getDistinctValues(Value side, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
+RowEstimator::ComparedValues RowEstimator::getComparedValues(Value side, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
     const Value entityColumn = comparedEntityColumn(side);
     GetNodeProperties propertyRead = nodeOf(side).getDefiningOp<GetNodeProperties>();
 
     if (entityColumn && isNodeColumn(entityColumn)) {
-        return getLabelledNodes(knowledge._labels.lookup(nodeOf(entityColumn)));
+        return {._distinct = getLabelledNodes(knowledge._labels.lookup(nodeOf(entityColumn)))};
     } else if (propertyRead) {
         const Value propertyColumn = propertyRead.getResult();
-        const double nodes = getLabelledNodes(knowledge._labels.lookup(nodeOf(propertyRead.getInputNodes())));
+        const ::db::LabelSet labels = knowledge._labels.lookup(nodeOf(propertyRead.getInputNodes()));
+        const double nodes = getLabelledNodes(labels);
 
-        return getPropertyDistinctValues(::db::declaredColumnElement(propertyColumn), nodes);
+        return getPropertyValues(propertyRead.getProperty(),
+                                 labels,
+                                 ::db::declaredColumnElement(propertyColumn),
+                                 nodes);
     }
 
-    return 0;
+    return {};
 }
 
 double RowEstimator::getEqualitySelectivity(Value lhs, Value rhs, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
@@ -835,10 +878,19 @@ double RowEstimator::getEqualitySelectivity(Value lhs, Value rhs, llvm::function
         }
     }
 
-    const double lhsValues = getDistinctValues(lhs, nodeOf, knowledge);
-    const double rhsValues = getDistinctValues(rhs, nodeOf, knowledge);
+    const ComparedValues lhsValues = getComparedValues(lhs, nodeOf, knowledge);
+    const ComparedValues rhsValues = getComparedValues(rhs, nodeOf, knowledge);
+    const double heldShare = lhsValues._heldShare * rhsValues._heldShare;
 
-    return getEqualityShare(std::max(lhsValues, rhsValues));
+    return heldShare * getEqualityShare(std::max(lhsValues._distinct, rhsValues._distinct));
+}
+
+double RowEstimator::getInequalitySelectivity(Value lhs, Value rhs, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
+    const ComparedValues lhsValues = getComparedValues(lhs, nodeOf, knowledge);
+    const ComparedValues rhsValues = getComparedValues(rhs, nodeOf, knowledge);
+    const double heldShare = lhsValues._heldShare * rhsValues._heldShare;
+
+    return std::max(0.0, heldShare - getEqualitySelectivity(lhs, rhs, nodeOf, knowledge));
 }
 
 bool RowEstimator::findSharedNeighbours(Value first, Value second, const WalkKnowledge& knowledge, double& neighbours) {
@@ -884,22 +936,40 @@ bool RowEstimator::findSharedNeighbours(Value first, Value second, const WalkKno
     return found;
 }
 
+double RowEstimator::getNonNullShare(Value predicate, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
+    Operation* const def = predicate.getDefiningOp();
+
+    if (isa_and_nonnull<EqOp, NeqOp>(def)) {
+        const double lhsShare = getComparedValues(def->getOperand(0), nodeOf, knowledge)._heldShare;
+        const double rhsShare = getComparedValues(def->getOperand(1), nodeOf, knowledge)._heldShare;
+
+        return lhsShare * rhsShare;
+    } else if (InOp membership = dyn_cast_or_null<InOp>(def)) {
+        return getComparedValues(membership.getLhs(), nodeOf, knowledge)._heldShare;
+    }
+
+    return 1;
+}
+
 double RowEstimator::getMembershipSelectivity(InOp membership, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
     MakeList list = membership.getRhs().getDefiningOp<MakeList>();
     double elements = 0;
 
     if (list) {
+        const double heldShare = getComparedValues(membership.getLhs(), nodeOf, knowledge)._heldShare;
+
         double missed = 1;
         for (const Value listed : list.getElements()) {
-            missed *= 1 - getEqualitySelectivity(membership.getLhs(), listed, nodeOf, knowledge);
+            missed *= 1 - getEqualitySelectivity(membership.getLhs(), listed, nodeOf, knowledge) / heldShare;
         }
 
-        return 1 - missed;
+        return heldShare * (1 - missed);
     } else if (!countListElements(membership.getRhs(), elements)) {
         return _costModel._membershipSelectivityCeiling;
     }
 
-    const double elementShare = getEqualityShare(getDistinctValues(membership.getLhs(), nodeOf, knowledge));
+    const ComparedValues values = getComparedValues(membership.getLhs(), nodeOf, knowledge);
+    const double elementShare = values._heldShare * getEqualityShare(values._distinct);
 
     return std::min(_costModel._membershipSelectivityCeiling, elementShare * elements);
 }
@@ -910,7 +980,7 @@ double RowEstimator::getLeafSelectivity(Value predicate, llvm::function_ref<Valu
     if (EqOp equality = dyn_cast_or_null<EqOp>(def)) {
         return getEqualitySelectivity(equality.getLhs(), equality.getRhs(), nodeOf, knowledge);
     } else if (NeqOp inequality = dyn_cast_or_null<NeqOp>(def)) {
-        return 1 - getEqualitySelectivity(inequality.getLhs(), inequality.getRhs(), nodeOf, knowledge);
+        return getInequalitySelectivity(inequality.getLhs(), inequality.getRhs(), nodeOf, knowledge);
     } else if (isa_and_nonnull<GtOp, LtOp, GteOp, LteOp>(def)) {
         return _costModel._rangeSelectivity;
     } else if (isa_and_nonnull<StartsWithOp, EndsWithOp, ContainsOp>(def)) {

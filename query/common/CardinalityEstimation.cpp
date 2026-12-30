@@ -128,3 +128,23 @@ bool CardinalityEstimation::isDegreeProductsOverridden(const LabelSet& labels,
 
     return findDegreeProductsOverride(labels, first, second, sum);
 }
+
+size_t CardinalityEstimation::estimateDistinctNodeValues(const LabelSet& labelset, PropertyTypeID ptID) const {
+    CommitStatistics& statistics = _graphView.statistics();
+
+    return statistics.estimateDistinctNodeValues(_graphView.dataparts(),
+                                                 _graphView.staleNodeProperties(),
+                                                 _graphView.staleEdgeProperties(),
+                                                 labelset.handle(),
+                                                 ptID);
+}
+
+size_t CardinalityEstimation::estimateNodesWithProperty(const LabelSet& labelset, PropertyTypeID ptID) const {
+    CommitStatistics& statistics = _graphView.statistics();
+
+    return statistics.countNodeProperties(_graphView.dataparts(),
+                                          _graphView.staleNodeProperties(),
+                                          _graphView.staleEdgeProperties(),
+                                          labelset.handle(),
+                                          ptID);
+}
