@@ -19,9 +19,9 @@ bool letsAFilterAcross(Operation* op) {
 
 }
 
-void mlir::db::collectColumnEqualities(FilterOp filter, llvm::SmallVectorImpl<ColumnEquality>& equalities) {
+void mlir::db::collectColumnEqualities(Value mask, llvm::SmallVectorImpl<ColumnEquality>& equalities) {
     llvm::SmallVector<Value, 4> conjuncts;
-    collectConjuncts(filter.getMask(), conjuncts);
+    collectConjuncts(mask, conjuncts);
 
     for (const Value conjunct : conjuncts) {
         EqOp equality = conjunct.getDefiningOp<EqOp>();
@@ -159,7 +159,7 @@ void LineageClimbs::computeClimb(Value column) {
 
         filterEqualities.clear();
         if (FilterOp filter = value.getDefiningOp<FilterOp>()) {
-            collectColumnEqualities(filter, filterEqualities);
+            collectColumnEqualities(filter.getMask(), filterEqualities);
         }
 
         bool dependenciesPending = false;
