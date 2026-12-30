@@ -153,19 +153,19 @@ TEST_F(CostModelSettingsTest, fuseHashJoinReadsTheCartesianThreshold) {
     EXPECT_TRUE(fusesHashJoin(costModel));
 }
 
-// With 1.25 distinct values of a property it holds no statistic of, an inequality keeps a
-// fifth of the rows, fewer than a range's third: it runs first, and the age is read over the
-// rows it keeps instead of the name over the rows the range keeps
+// No Interest holds a dob, so the commit has no statistic of it. With 1.25 distinct values,
+// an inequality keeps a fifth of the rows, fewer than a range's third: it runs first, and the
+// age is read over the rows it keeps instead of the dob over the rows the range keeps
 TEST_F(CostModelSettingsTest, stageFilterConjunctsReadsTheDefaultDistinctValues) {
-    const std::string_view query = "MATCH (n:Person) WHERE n.age > 30 AND n.name <> 'Remy' RETURN count(n)";
+    const std::string_view query = "MATCH (n:Interest) WHERE n.age > 30 AND n.dob <> '18/01' RETURN count(n)";
 
     CostModelSettings costModel;
-    EXPECT_TRUE(readsOverFilteredRows(query, "name", costModel));
+    EXPECT_TRUE(readsOverFilteredRows(query, "dob", costModel));
     EXPECT_FALSE(readsOverFilteredRows(query, "age", costModel));
 
     costModel._defaultDistinctValues = 1.25;
     EXPECT_TRUE(readsOverFilteredRows(query, "age", costModel));
-    EXPECT_FALSE(readsOverFilteredRows(query, "name", costModel));
+    EXPECT_FALSE(readsOverFilteredRows(query, "dob", costModel));
 }
 
 // A prefix test keeps 1 row in 200, so it runs before the range and the age is read over the

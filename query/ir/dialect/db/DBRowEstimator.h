@@ -182,6 +182,8 @@ private:
 
     static constexpr uint64_t EDGE_COUNT_KEY = 0;
     static constexpr uint64_t DEGREE_PRODUCTS_KEY = 1;
+    static constexpr uint64_t DISTINCT_NODE_VALUES_KEY = 2;
+    static constexpr uint64_t NODES_WITH_PROPERTY_KEY = 3;
 
     const ::db::GraphMetadata& _metadata;
     const ::db::CardinalityEstimation& _estimation;
@@ -208,6 +210,10 @@ private:
                              const ::db::DegreeSelection& second) const;
 
     double countHopEdges(const HopEdges& edges) const;
+
+    double countDistinctNodeValues(const ::db::LabelSet& labels, ::db::PropertyTypeID ptID) const;
+
+    double countNodesWithProperty(const ::db::LabelSet& labels, ::db::PropertyTypeID ptID) const;
 
     static ::db::DegreeSelection selectionOf(const HopEdges& edges, bool isOut);
 
@@ -249,21 +255,38 @@ private:
     // DEFAULT_EQ_SEL
     double getEqualityShare(double distinctValues) const;
 
-    double getPropertyDistinctValues(Type element, double nodes) const;
+    // The distinct values a side of a comparison holds, and the share of its rows holding a
+    // value: PostgreSQL's ndistinct and 1 - nullfrac
+    struct ComparedValues {
+        double _distinct {0};
+        double _heldShare {1};
+    };
 
-    // The distinct values a side of an equality holds: one per node in a node column, and
-    // none in a value read off no node
-    double getDistinctValues(Value side, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
+    // The commit's values of @param property on the nodes carrying @param labels, and the
+    // defaults where it has none or an override replaced the counts of those nodes
+    ComparedValues getPropertyValues(StringRef property, const ::db::LabelSet& labels, Type element, double nodes) const;
+
+    // The values a side of a comparison holds: one per node in a node column, and none in a
+    // value read off no node
+    ComparedValues getComparedValues(Value side, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
 
     // An equality keeps one row in the distinct values of the side holding more, as
     // PostgreSQL estimates one over columns it holds no statistics of. Two nodes the walk
     // reached as neighbours of one node are the same once per neighbour it has.
     double getEqualitySelectivity(Value lhs, Value rhs, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
 
+    // An inequality keeps the rows holding a value on both sides that the equality does not:
+    // PostgreSQL's neqsel, 1 - eqsel - nullfrac
+    double getInequalitySelectivity(Value lhs, Value rhs, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
+
     // @param first and @param second are neighbours of one node through edges of the same
     // types, that node at the same end of both: @param neighbours is how many it has on the
     // hop the walk leaves it by, the most over every such node
     static bool findSharedNeighbours(Value first, Value second, const WalkKnowledge& knowledge, double& neighbours);
+
+    // The share of rows on which @param predicate is not null: a comparison is null where a
+    // side holds no value, so NOT keeps the rows it holds false on, not the rest
+    double getNonNullShare(Value predicate, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
 
     // A list built per row holds a value once in any of its elements, as PostgreSQL estimates
     // = ANY over an array
