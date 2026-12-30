@@ -136,17 +136,18 @@ struct CanonicalizeIDEqualities : public impl::CanonicalizeIDEqualitiesBase<Cano
 };
 
 struct CanonicalizeCoalesce : public impl::CanonicalizeCoalesceBase<CanonicalizeCoalesce> {
-    void runOnOperation() override {
-        MLIRContext* const context = &getContext();
+    LogicalResult initialize(MLIRContext* context) override {
+        mlir::RewritePatternSet patterns(context);
+        Coalesce::getCanonicalizationPatterns(patterns, context);
+        _patterns = mlir::FrozenRewritePatternSet(std::move(patterns));
+        return success();
+    }
 
+    void runOnOperation() override {
         llvm::SmallVector<Operation*> coalesces;
         getOperation()->walk([&coalesces](Coalesce coalesce) {
             coalesces.push_back(coalesce.getOperation());
         });
-
-        mlir::RewritePatternSet patterns(context);
-        Coalesce::getCanonicalizationPatterns(patterns, context);
-        const mlir::FrozenRewritePatternSet frozenPatterns(std::move(patterns));
 
         // Kept to the coalesces: the driver's folding and region simplification would
         // otherwise rewrite the rest of the program as well, and its dead-op removal would
@@ -157,10 +158,13 @@ struct CanonicalizeCoalesce : public impl::CanonicalizeCoalesceBase<Canonicalize
         config.enableConstantCSE(false);
         config.setRegionSimplificationLevel(mlir::GreedySimplifyRegionLevel::Disabled);
 
-        if (failed(mlir::applyOpPatternsGreedily(coalesces, frozenPatterns, config))) {
+        if (failed(mlir::applyOpPatternsGreedily(coalesces, _patterns, config))) {
             signalPassFailure();
         }
     }
+
+private:
+    mlir::FrozenRewritePatternSet _patterns;
 };
 
 // Whether = compares a value of @param tested with an element of @param listed as IN does
@@ -253,9 +257,14 @@ struct ExpandNegatedMembership : public mlir::OpRewritePattern<NotOp> {
 };
 
 struct ExpandColumnMembership : public impl::ExpandColumnMembershipBase<ExpandColumnMembership> {
-    void runOnOperation() override {
-        MLIRContext* const context = &getContext();
+    LogicalResult initialize(MLIRContext* context) override {
+        mlir::RewritePatternSet patterns(context);
+        patterns.add<ExpandMembership, ExpandNegatedMembership>(context);
+        _patterns = mlir::FrozenRewritePatternSet(std::move(patterns));
+        return success();
+    }
 
+    void runOnOperation() override {
         llvm::SmallVector<Operation*> tests;
         getOperation()->walk([&tests](Operation* op) {
             if (isa<InOp, NotOp>(op)) {
@@ -263,20 +272,19 @@ struct ExpandColumnMembership : public impl::ExpandColumnMembershipBase<ExpandCo
             }
         });
 
-        mlir::RewritePatternSet patterns(context);
-        patterns.add<ExpandMembership, ExpandNegatedMembership>(context);
-        const mlir::FrozenRewritePatternSet frozenPatterns(std::move(patterns));
-
         mlir::GreedyRewriteConfig config;
         config.setStrictness(mlir::GreedyRewriteStrictness::ExistingOps);
         config.enableFolding(false);
         config.enableConstantCSE(false);
         config.setRegionSimplificationLevel(mlir::GreedySimplifyRegionLevel::Disabled);
 
-        if (failed(mlir::applyOpPatternsGreedily(tests, frozenPatterns, config))) {
+        if (failed(mlir::applyOpPatternsGreedily(tests, _patterns, config))) {
             signalPassFailure();
         }
     }
+
+private:
+    mlir::FrozenRewritePatternSet _patterns;
 };
 
 // The literal every row of @param column holds: a constant, laid out over rows and carried row
