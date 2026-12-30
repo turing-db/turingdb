@@ -44,7 +44,7 @@ using namespace db;
 namespace {
 
 template <SupportedType T>
-typename T::Primitive propertyScanLiteralAs(const NLScanByPropertyValueLoopData::Literal& literal) {
+typename T::Primitive propertyScanLiteralAs(const PropertyLiteral& literal) {
     if constexpr (std::same_as<T, types::String>) {
         return std::get<std::string>(literal);
     } else {
@@ -53,7 +53,7 @@ typename T::Primitive propertyScanLiteralAs(const NLScanByPropertyValueLoopData:
 }
 
 template <SupportedType T>
-bool readBoundValueAs(const Column* bound, NLScanByPropertyValueLoopData::Literal& given) {
+bool readBoundValueAs(const Column* bound, PropertyLiteral& given) {
     std::optional<typename T::Primitive> value;
     const bool readsAConstant = readBoundConstant(bound, value);
     bioassert(readsAConstant, "A bound value holds one value for the run");
@@ -73,7 +73,7 @@ bool readBoundValueAs(const Column* bound, NLScanByPropertyValueLoopData::Litera
 
 // The value bound to a property-value scan, read as the literal a query spells. False where
 // it holds null, which no stored value equals.
-bool readBoundPropertyValue(const Column* bound, ValueType boundType, NLScanByPropertyValueLoopData::Literal& given) {
+bool readBoundPropertyValue(const Column* bound, ValueType boundType, PropertyLiteral& given) {
     switch (boundType) {
         case ValueType::Int64:
             return readBoundValueAs<types::Int64>(bound, given);
@@ -381,7 +381,7 @@ void NLExecutor::runScanNodesByLabelLoop(NLExecutionContext* context, NLFunction
 template <SupportedType T>
 void NLExecutor::runScanNodesByPropertyValueLoopAs(NLExecutionContext* context,
                                                    NLScanByPropertyValueLoopData* loopData,
-                                                   const NLScanByPropertyValueLoopData::Literal& literal) {
+                                                   const PropertyLiteral& literal) {
     const NLStmtContainer* loopBody = loopData->getStmts();
     ColumnNodeIDs* nodeIDs = loopData->getNodeIDs();
     const NLLimitState* limit = loopData->getLimit();
@@ -412,17 +412,17 @@ void NLExecutor::runScanNodesByPropertyValueLoop(NLExecutionContext* context, NL
 
     const ValueType valueType = loopData->getValueType();
 
-    NLScanByPropertyValueLoopData::Literal boundLiteral;
+    PropertyLiteral boundLiteral;
     const Column* bound = loopData->getBoundValue();
     if (bound) {
-        NLScanByPropertyValueLoopData::Literal given;
+        PropertyLiteral given;
         const bool readsBound = readBoundPropertyValue(bound, loopData->getBoundType(), given);
-        if (!readsBound || !NLScanByPropertyValueLoopData::convertToStored(valueType, given, boundLiteral)) {
+        if (!readsBound || !convertPropertyLiteral(valueType, given, boundLiteral)) {
             return;
         }
     }
 
-    const NLScanByPropertyValueLoopData::Literal& literal = bound ? boundLiteral : loopData->getLiteral();
+    const PropertyLiteral& literal = bound ? boundLiteral : loopData->getLiteral();
 
     switch (valueType) {
         case ValueType::Int64:

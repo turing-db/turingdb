@@ -42,6 +42,9 @@ public:
     // The nodes carrying every label of @p labelset that hold a value of @p ptID
     size_t estimateNodesWithProperty(const LabelSet& labelset, PropertyTypeID ptID) const;
 
+    // The nodes carrying every label of @p labelset whose value of @p ptID hashes to @p valueHash
+    size_t estimateNodesWithPropertyValue(const LabelSet& labelset, PropertyTypeID ptID, uint64_t valueHash) const;
+
     // Whether an override names @p labels, so a count about it may not be the graph's
     bool isOverridden(const LabelSet& labels) const;
 

@@ -1088,7 +1088,7 @@ private:
     template <SupportedType T>
     static void runScanNodesByPropertyValueLoopAs(NLExecutionContext* context,
                                                   NLScanByPropertyValueLoopData* loopData,
-                                                  const NLScanByPropertyValueLoopData::Literal& literal);
+                                                  const PropertyLiteral& literal);
 };
 
 }

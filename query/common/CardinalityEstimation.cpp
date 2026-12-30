@@ -148,3 +148,14 @@ size_t CardinalityEstimation::estimateNodesWithProperty(const LabelSet& labelset
                                           labelset.handle(),
                                           ptID);
 }
+
+size_t CardinalityEstimation::estimateNodesWithPropertyValue(const LabelSet& labelset, PropertyTypeID ptID, uint64_t valueHash) const {
+    CommitStatistics& statistics = _graphView.statistics();
+
+    return statistics.estimateNodesWithValue(_graphView.dataparts(),
+                                             _graphView.staleNodeProperties(),
+                                             _graphView.staleEdgeProperties(),
+                                             labelset.handle(),
+                                             ptID,
+                                             valueHash);
+}

@@ -184,6 +184,7 @@ private:
     static constexpr uint64_t DEGREE_PRODUCTS_KEY = 1;
     static constexpr uint64_t DISTINCT_NODE_VALUES_KEY = 2;
     static constexpr uint64_t NODES_WITH_PROPERTY_KEY = 3;
+    static constexpr uint64_t NODES_WITH_VALUE_KEY = 4;
 
     const ::db::GraphMetadata& _metadata;
     const ::db::CardinalityEstimation& _estimation;
@@ -214,6 +215,8 @@ private:
     double countDistinctNodeValues(const ::db::LabelSet& labels, ::db::PropertyTypeID ptID) const;
 
     double countNodesWithProperty(const ::db::LabelSet& labels, ::db::PropertyTypeID ptID) const;
+
+    double countNodesWithValue(const ::db::LabelSet& labels, ::db::PropertyTypeID ptID, uint64_t valueHash) const;
 
     static ::db::DegreeSelection selectionOf(const HopEdges& edges, bool isOut);
 
@@ -265,6 +268,16 @@ private:
     // The commit's values of @param property on the nodes carrying @param labels, and the
     // defaults where it has none or an override replaced the counts of those nodes
     ComparedValues getPropertyValues(StringRef property, const ::db::LabelSet& labels, Type element, double nodes) const;
+
+    // The share of the @param nodes carrying @param labels whose value of @param property is
+    // @param literal, read off the commit's most common values: PostgreSQL's var_eq_const.
+    // None where the commit holds no values of the property there or the literal converts to
+    // no stored value
+    std::optional<double> getLiteralShare(StringRef property, const ::db::LabelSet& labels, TypedAttr literal, double nodes) const;
+
+    // The share getLiteralShare gives when one side of a comparison reads a node property and
+    // the other is a constant
+    std::optional<double> getConstantComparisonShare(Value lhs, Value rhs, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const;
 
     // The values a side of a comparison holds: one per node in a node column, and none in a
     // value read off no node
