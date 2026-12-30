@@ -326,6 +326,7 @@ private:
     void addHop(Operation* hop, BlockRun& run) {
         const HopEstimate estimate = _hopEstimates.lookup(hop);
         const double handedOn = static_cast<double>(hop->getNumResults());
+        const double typeTestedEdges = std::max(0.0, estimate._edgesRead - estimate._labelTestedEdges);
 
         RunItem item;
         item._isHop = true;
@@ -333,7 +334,8 @@ private:
         item._hops = ++run._hopCount;
         item._selectivity = estimate._rows;
         item._cost = _costModel._storageReadRowCost
-                   + estimate._edgesRead * _costModel._skippedEdgeCost
+                   + typeTestedEdges * _costModel._skippedEdgeCost
+                   + estimate._labelTestedEdges * _costModel._labelTestedEdgeCost
                    + estimate._rows * handedOn * _costModel._filterCopyCost;
 
         run._items.push_back(item);
