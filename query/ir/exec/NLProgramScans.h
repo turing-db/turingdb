@@ -17,6 +17,8 @@
 #include "metadata/LabelSet.h"
 #include "metadata/PropertyType.h"
 
+#include "IRPropertyLiteral.h"
+
 #include "NLFunctionData.h"
 #include "NLLimitState.h"
 #include "NLProgramRows.h"
@@ -117,12 +119,10 @@ private:
 // can equal the literal, and the loop then emits no row.
 class NLScanByPropertyValueLoopData : public NLScanLoopData {
 public:
-    using Literal = std::variant<int64_t, uint64_t, double, CustomBool, std::string>;
-
     NLScanByPropertyValueLoopData(ColumnNodeIDs* nodeIDs,
                                   PropertyTypeID propertyTypeID,
                                   ValueType valueType,
-                                  const Literal& literal,
+                                  const PropertyLiteral& literal,
                                   const LabelSet& labelset,
                                   bool byLabel,
                                   bool matchable)
@@ -138,7 +138,7 @@ public:
 
     PropertyTypeID getPropertyTypeID() const { return _propertyTypeID; }
     ValueType getValueType() const { return _valueType; }
-    const Literal& getLiteral() const { return _literal; }
+    const PropertyLiteral& getLiteral() const { return _literal; }
     bool isMatchable() const { return _matchable; }
     const LabelSet& getLabelSet() const { return _labelset; }
     bool isByLabel() const { return _byLabel; }
@@ -149,16 +149,10 @@ public:
     ValueType getBoundType() const { return _boundType; }
     void setBoundValue(const Column* boundValue, ValueType boundType);
 
-    // Converts @param given to the @param stored type of the property. A number equals a
-    // number of another type by value, so 32.0 finds an age of 32. Any other pairing - a
-    // negative integer against UInt64, 32.5 against Int64, a string against a number -
-    // converts to nothing, and the scan matches no node.
-    static bool convertToStored(ValueType stored, const Literal& given, Literal& converted);
-
 private:
     PropertyTypeID _propertyTypeID {};
     ValueType _valueType {ValueType::Invalid};
-    Literal _literal;
+    PropertyLiteral _literal;
     LabelSet _labelset;
     bool _byLabel {false};
     bool _matchable {false};

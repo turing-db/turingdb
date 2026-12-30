@@ -24,25 +24,10 @@ namespace storage = mlir::storage;
 namespace {
 
 // Resolves a property-value scan's literal to the property's stored type
-bool resolvePropertyScanLiteral(ValueType valueType,
-                                mlir::TypedAttr literal,
-                                NLScanByPropertyValueLoopData::Literal& value) {
-    const mlir::IntegerAttr integer = mlir::dyn_cast<mlir::IntegerAttr>(literal);
-    const mlir::FloatAttr floating = mlir::dyn_cast<mlir::FloatAttr>(literal);
-    const bool isBoolLiteral = integer && integer.getType().isSignlessInteger(1);
+bool resolvePropertyScanLiteral(ValueType valueType, mlir::TypedAttr literal, PropertyLiteral& value) {
+    PropertyLiteral given;
 
-    NLScanByPropertyValueLoopData::Literal given;
-    if (isBoolLiteral) {
-        given = CustomBool(integer.getInt() != 0);
-    } else if (integer) {
-        given = integer.getInt();
-    } else if (floating) {
-        given = floating.getValueAsDouble();
-    } else {
-        given = std::string(mlir::cast<mlir::StringAttr>(literal).getValue());
-    }
-
-    return NLScanByPropertyValueLoopData::convertToStored(valueType, given, value);
+    return readPropertyLiteral(literal, given) && convertPropertyLiteral(valueType, given, value);
 }
 
 }
@@ -122,7 +107,7 @@ void NLTranslator::translateScanByPropertyValueLoop(const IteratorConfig& config
 
     PropertyTypeID propertyTypeID;
     ValueType valueType = ValueType::Invalid;
-    NLScanByPropertyValueLoopData::Literal literal;
+    PropertyLiteral literal;
     bool matchable = false;
 
     const mlir::Value bound = config._boundPropertyValue;

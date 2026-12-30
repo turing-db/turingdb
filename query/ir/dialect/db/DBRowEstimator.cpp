@@ -6,6 +6,7 @@
 #include "mlir/IR/ValueRange.h"
 
 #include "IRConstantColumn.h"
+#include "IRPropertyLiteral.h"
 #include "DBPatternWalk.h"
 #include "DBRowCone.h"
 
@@ -374,6 +375,11 @@ double RowEstimator::scanNodesByPropertyValue(ScanNodesByPropertyValue scan, Wal
     const Type element = value ? value.getType() : ::db::declaredColumnElement(scan.getBoundValue());
 
     const ::db::LabelSet scannedLabels = knowledge._labels.lookup(scan.getResult());
+    const std::optional<double> literalShare = getLiteralShare(scan.getProperty(), scannedLabels, value, scanned);
+    if (literalShare) {
+        return scanned * *literalShare;
+    }
+
     const ComparedValues values = getPropertyValues(scan.getProperty(), scannedLabels, element, scanned);
 
     return scanned * values._heldShare * getEqualityShare(values._distinct);
@@ -667,6 +673,18 @@ double RowEstimator::countNodesWithProperty(const ::db::LabelSet& labels, ::db::
     return known->second;
 }
 
+double RowEstimator::countNodesWithValue(const ::db::LabelSet& labels, ::db::PropertyTypeID ptID, uint64_t valueHash) const {
+    StatisticKey key {NODES_WITH_VALUE_KEY, ptID.getValue(), valueHash};
+    appendLabels(labels, key);
+
+    const auto [known, isNew] = _statistics.try_emplace(key, 0);
+    if (isNew) {
+        known->second = static_cast<double>(_estimation.estimateNodesWithPropertyValue(labels, ptID, valueHash));
+    }
+
+    return known->second;
+}
+
 double RowEstimator::countHopEdges(const HopEdges& edges) const {
     const ::db::LabelSet& source = edges._leavesSource ? edges._near : edges._far;
     const ::db::LabelSet& target = edges._leavesSource ? edges._far : edges._near;
@@ -843,6 +861,43 @@ RowEstimator::ComparedValues RowEstimator::getPropertyValues(StringRef property,
     return {._distinct = defaultValues};
 }
 
+std::optional<double> RowEstimator::getLiteralShare(StringRef property, const ::db::LabelSet& labels, TypedAttr literal, double nodes) const {
+    const std::optional<::db::PropertyType> propertyType = _metadata.propTypes().get(std::string_view {property});
+    const bool hasStatistics = propertyType && !_estimation.isOverridden(labels) && nodes >= 1;
+
+    ::db::PropertyLiteral given;
+    ::db::PropertyLiteral stored;
+    const bool readsLiteral = literal && ::db::readPropertyLiteral(literal, given);
+    if (!hasStatistics || !readsLiteral || !::db::convertPropertyLiteral(propertyType->_valueType, given, stored)) {
+        return std::nullopt;
+    }
+
+    if (countNodesWithProperty(labels, propertyType->_id) < 1) {
+        return std::nullopt;
+    }
+
+    const double holdingLiteral = countNodesWithValue(labels, propertyType->_id, ::db::hashPropertyLiteral(stored));
+
+    return std::min(holdingLiteral, nodes) / nodes;
+}
+
+std::optional<double> RowEstimator::getConstantComparisonShare(Value lhs, Value rhs, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
+    for (const auto [read, other] : {std::pair {lhs, rhs}, std::pair {rhs, lhs}}) {
+        GetNodeProperties propertyRead = nodeOf(read).getDefiningOp<GetNodeProperties>();
+        ConstantOp constant = nodeOf(other).getDefiningOp<ConstantOp>();
+        if (!propertyRead || !constant) {
+            continue;
+        }
+
+        const ::db::LabelSet labels = knowledge._labels.lookup(nodeOf(propertyRead.getInputNodes()));
+        const TypedAttr literal = dyn_cast<TypedAttr>(constant.getValue());
+
+        return getLiteralShare(propertyRead.getProperty(), labels, literal, getLabelledNodes(labels));
+    }
+
+    return std::nullopt;
+}
+
 RowEstimator::ComparedValues RowEstimator::getComparedValues(Value side, llvm::function_ref<Value(Value)> nodeOf, const WalkKnowledge& knowledge) const {
     const Value entityColumn = comparedEntityColumn(side);
     GetNodeProperties propertyRead = nodeOf(side).getDefiningOp<GetNodeProperties>();
@@ -876,6 +931,11 @@ double RowEstimator::getEqualitySelectivity(Value lhs, Value rhs, llvm::function
         if (findSharedNeighbours(first, second, knowledge, neighbours)) {
             return 1 / std::max(1.0, neighbours);
         }
+    }
+
+    const std::optional<double> literalShare = getConstantComparisonShare(lhs, rhs, nodeOf, knowledge);
+    if (literalShare) {
+        return *literalShare;
     }
 
     const ComparedValues lhsValues = getComparedValues(lhs, nodeOf, knowledge);

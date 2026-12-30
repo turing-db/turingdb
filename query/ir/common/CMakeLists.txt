@@ -17,7 +17,8 @@ set(ir_common_sources
     IRValueTypes.cpp
     IRViewOwners.cpp
     IRViewSource.cpp
-    IRException.cpp)
+    IRException.cpp
+    IRPropertyLiteral.cpp)
 
 add_library(turing_db_ir_common_s STATIC ${ir_common_sources})
 add_dependencies(turing_db_ir_common_s IRCommonIncGen)
