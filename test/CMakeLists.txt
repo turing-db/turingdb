@@ -16,8 +16,10 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "App
     endif()
 endif()
 
+# The shared test library keeps its symbol table: valgrind names its frames with it, and
+# test/valgrind_suppressions.supp matches them by name
 if(NOT APPLE AND NOT DEBUG_BUILD AND NOT RELDEBUG AND NOT TURING_SANITIZE)
-    add_link_options(-s)
+    add_link_options($<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-s>)
 endif()
 
 add_subdirectory(testutils)
