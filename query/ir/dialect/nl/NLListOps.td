@@ -254,7 +254,7 @@ def ListSlice : NLOp<"list_slice", [MayRaise, RowAlignedThroughOperands, AttrSiz
     r's list from the lower bound up to but not including the upper one, which needs no
     copy: a list is a run of elements, and a slice of it is a shorter run of the same ones.
 
-      %run = nl.list_slice %xs from %a to %b
+      %run = nl.list_slice(%xs, from %a, to %b)
                : (!nl.chunk<!storage.nullable<!storage.list<i64>>>,
                   !nl.chunk<!storage.nullable<i64>>,
                   !nl.chunk<!storage.nullable<i64>>)
@@ -270,7 +270,7 @@ def ListSlice : NLOp<"list_slice", [MayRaise, RowAlignedThroughOperands, AttrSiz
   let results   = (outs NLChunk:$result);
 
   let assemblyFormat = [{
-    $list (`from` $from^)? (`to` $to^)? attr-dict `:` functional-type(operands, results)
+    `(` $list `` custom<SliceBounds>($from, $to) `)` attr-dict `:` functional-type(operands, results)
   }];
 }
 

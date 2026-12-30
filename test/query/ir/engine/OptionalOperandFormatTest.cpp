@@ -51,6 +51,16 @@ protected:
         EXPECT_EQ(printed, reprinted);
     }
 
+    void expectPrints(const std::string& programText, const std::string& expected) {
+        const mlir::OwningOpRef<mlir::ModuleOp> module = parse(programText);
+        ASSERT_TRUE(module);
+
+        std::string printed;
+        print(module.get(), printed);
+
+        EXPECT_NE(printed.find(expected), std::string::npos) << printed;
+    }
+
     db::IRContext _context;
 };
 
@@ -133,6 +143,52 @@ func.func @main(%list: !lists, %from: !integers, %to: !integers) {
   return
 }
 )mlir");
+}
+
+TEST_F(OptionalOperandFormatTest, writesADBListSliceBoundsInsideItsParentheses) {
+    expectPrints(DB_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %from: !integers, %to: !integers) {
+  %both = db.list_slice(%list, from %from, to %to) : (!lists, !integers, !integers) -> !slices
+  return
+}
+)mlir", "db.list_slice(%arg0, from %arg1, to %arg2)");
+
+    expectPrints(DB_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %from: !integers) {
+  %lower = db.list_slice(%list, from %from) : (!lists, !integers) -> !slices
+  return
+}
+)mlir", "db.list_slice(%arg0, from %arg1)");
+
+    expectPrints(DB_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %to: !integers) {
+  %upper = db.list_slice(%list, to %to) : (!lists, !integers) -> !slices
+  return
+}
+)mlir", "db.list_slice(%arg0, to %arg1)");
+}
+
+TEST_F(OptionalOperandFormatTest, writesAnNLListSliceBoundsInsideItsParentheses) {
+    expectPrints(NL_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %from: !integers, %to: !integers) {
+  %both = nl.list_slice(%list, from %from, to %to) : (!lists, !integers, !integers) -> !slices
+  return
+}
+)mlir", "nl.list_slice(%arg0, from %arg1, to %arg2)");
+
+    expectPrints(NL_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %from: !integers) {
+  %lower = nl.list_slice(%list, from %from) : (!lists, !integers) -> !slices
+  return
+}
+)mlir", "nl.list_slice(%arg0, from %arg1)");
+
+    expectPrints(NL_SLICE_TYPES + R"mlir(
+func.func @main(%list: !lists, %to: !integers) {
+  %upper = nl.list_slice(%list, to %to) : (!lists, !integers) -> !slices
+  return
+}
+)mlir", "nl.list_slice(%arg0, to %arg1)");
 }
 
 // UNWIND range(s, e, by) AS x

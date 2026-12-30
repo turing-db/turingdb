@@ -17,6 +17,7 @@
 #include "PropertyScanLiteral.h"
 #include "BoundEntityIDs.h"
 #include "BoundValueFormat.h"
+#include "SliceBoundsFormat.h"
 #include "NLChunkTypes.h"
 
 using namespace mlir;
