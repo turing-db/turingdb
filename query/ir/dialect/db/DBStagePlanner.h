@@ -21,6 +21,9 @@
 
 namespace mlir::db {
 
+class RowEstimator;
+struct WalkKnowledge;
+
 // Splits the conjuncts of a filter into stages, each over the rows the stages before it keep:
 // the cheap and selective conjuncts first, in the order of Hellerstein's rank, and a cut where a
 // filter between two stages saves more than it costs. One planner plans filter after filter.
@@ -46,6 +49,10 @@ public:
 
     DBStagePlanner(const DBWrittenOrder* writtenOrder, const CostModelSettings& costModel);
     DBStagePlanner(const DBWrittenOrder* writtenOrder, const CostModelSettings&& costModel) = delete;
+
+    // Costs the bodies of ops with @param estimator, from what @param knowledge knows of the
+    // columns they read
+    DBStagePlanner(const DBWrittenOrder* writtenOrder, const RowEstimator* estimator, const WalkKnowledge* knowledge);
     ~DBStagePlanner();
 
     // @param selectivityOf gives the share of the rows it tests a predicate keeps
@@ -90,6 +97,8 @@ private:
     };
 
     const DBWrittenOrder* _writtenOrder {nullptr};
+    const RowEstimator* _estimator {nullptr};
+    const WalkKnowledge* _knowledge {nullptr};
     const CostModelSettings& _costModel;
     ::db::SegmentationSolver _solver;
     llvm::DenseMap<Value, bool> _constantColumns;

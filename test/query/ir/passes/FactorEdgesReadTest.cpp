@@ -248,6 +248,7 @@ TEST_F(FactorEdgesReadTest, formsAFactorWhoseStartReadsManyEdgesToKeepThoseOfALa
 TEST_F(FactorEdgesReadTest, readsTheCostOfASkippedEdgeFromTheSettings) {
     mlir::db::CostModelSettings costModel;
     costModel._skippedEdgeCost = 0;
+    costModel._labelTestedEdgeCost = 0;
 
     EXPECT_EQ(countFactorsFormed(hubStartProgram, costModel), 0u);
     EXPECT_EQ(countFactorsFormed(hubInsideProgram, costModel), 0u);

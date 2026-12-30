@@ -513,8 +513,14 @@ void hoistLabelFilterAboveHop(LabelFilterBelowHop& below, mlir::RewriterBase& re
 }
 
 struct FuseLabelPredicates : public impl::FuseLabelPredicatesBase<FuseLabelPredicates> {
+    LogicalResult initialize(MLIRContext* context) override {
+        mlir::RewritePatternSet patterns(context);
+        patterns.add<FuseLabelDisjunctionPattern, FuseLabelConjunctionPattern>(context);
+        _patterns = mlir::FrozenRewritePatternSet(std::move(patterns));
+        return success();
+    }
+
     void runOnOperation() override {
-        MLIRContext* const context = &getContext();
         Operation* const root = getOperation();
 
         llvm::SmallVector<Operation*> predicates;
@@ -524,10 +530,6 @@ struct FuseLabelPredicates : public impl::FuseLabelPredicatesBase<FuseLabelPredi
             }
         });
 
-        mlir::RewritePatternSet patterns(context);
-        patterns.add<FuseLabelDisjunctionPattern, FuseLabelConjunctionPattern>(context);
-        const mlir::FrozenRewritePatternSet frozenPatterns(std::move(patterns));
-
         // Kept to the ANDs, the ORs and the checks fused from them: the driver's folding and
         // region simplification would otherwise rewrite the rest of the program as well.
         mlir::GreedyRewriteConfig config;
@@ -536,7 +538,7 @@ struct FuseLabelPredicates : public impl::FuseLabelPredicatesBase<FuseLabelPredi
         config.enableConstantCSE(false);
         config.setRegionSimplificationLevel(mlir::GreedySimplifyRegionLevel::Disabled);
 
-        if (failed(mlir::applyOpPatternsGreedily(predicates, frozenPatterns, config))) {
+        if (failed(mlir::applyOpPatternsGreedily(predicates, _patterns, config))) {
             signalPassFailure();
             return;
         }
@@ -544,6 +546,9 @@ struct FuseLabelPredicates : public impl::FuseLabelPredicatesBase<FuseLabelPredi
         runFilterWorklist<LabelFilterBelowHop>(root, matchLabelFilterBelowHop, hoistLabelFilterAboveHop);
         runFilterWorklist<StackedLabelFilters>(root, matchStackedLabelFilters, fuseStackedLabelFilters);
     }
+
+private:
+    mlir::FrozenRewritePatternSet _patterns;
 };
 
 // A type check over a read that already narrows by type is that read's types ANDed with the

@@ -143,6 +143,7 @@ add_turing_test(test_query_ir_hop_type_check_behind_a_filter HopTypeCheckBehindA
 add_turing_test(test_query_ir_walk_node_equality_estimate WalkNodeEqualityEstimateTest.cpp)
 add_turing_test(test_query_ir_membership_row_cost MembershipRowCostTest.cpp)
 add_turing_test(test_query_ir_filter_migration FilterMigrationTest.cpp)
+add_ir_tests(test_query_ir_filter_migration_edge_cost FilterMigrationEdgeCostTest.cpp)
 
 add_turing_test(test_query_ir_reroot_pattern_at_seed RerootPatternAtSeedTest.cpp)
 target_sources(test_query_ir_reroot_pattern_at_seed PRIVATE ${IR_TEST_DIR}/StringRowSink.cpp)
@@ -197,6 +198,9 @@ add_turing_test(test_query_ir_unwound_value_bound_by_an_equality UnwoundValueBou
 add_turing_test(test_query_ir_fuse_unwind_equality_stand_in FuseUnwindEqualityStandInTest.cpp)
 
 add_ir_tests(test_query_ir_canonicalize_coalesce CanonicalizeCoalesceTest.cpp)
+
+add_ir_tests(test_query_ir_expand_column_membership ExpandColumnMembershipTest.cpp)
+add_ir_tests(test_query_ir_expand_column_membership_query ExpandColumnMembershipQueryTest.cpp)
 
 add_ir_tests(test_query_ir_coalesce_raise_effect CoalesceRaiseEffectTest.cpp)
 
@@ -300,6 +304,9 @@ add_ir_tests(test_query_ir_factor_row_cost FactorRowCostTest.cpp)
 add_ir_tests(test_query_ir_factor_walk_knowledge FactorWalkKnowledgeTest.cpp)
 add_ir_tests(test_query_ir_factor_edges_read FactorEdgesReadTest.cpp)
 add_ir_tests(test_query_ir_factor_store_cost FactorStoreCostTest.cpp)
+add_ir_tests(test_query_ir_body_hop_row_cost BodyHopRowCostTest.cpp)
+add_ir_tests(test_query_ir_factor_label_test_cost FactorLabelTestCostTest.cpp)
+add_ir_tests(test_query_ir_body_cost_knowledge BodyCostKnowledgeTest.cpp)
 
 # Which block owns the bytes a column of views points at, on nl text.
 add_ir_tests(test_query_ir_view_owner ViewOwnerTest.cpp)

@@ -43,8 +43,13 @@ struct CostModelSettings {
     // scale: 35 ns measured, against 16 ns for a property read.
     double _keyLookupRowCost {22.0};
 
-    // An edge a hop reads and makes no row of, on that scale: 1.9 ns measured on reactome.
+    // An edge a hop reads, on that scale: 1.9 ns measured on reactome for a hop testing its type
+    // and making no row.
     double _skippedEdgeCost {1.2};
+
+    // An edge of the hop's types whose other end the hop reads to test its labels, on that scale:
+    // 4.0 times a skipped edge, measured on reactome.
+    double _labelTestedEdgeCost {4.8};
 
     // A filter on RowCostOpInterface's scale. It reads its mask on every row it tests and copies
     // each column it carries on every row it keeps. Its fixed cost per chunk, spread over the rows

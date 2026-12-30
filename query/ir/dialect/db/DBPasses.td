@@ -242,6 +242,11 @@ def CanonicalizeIDEqualities : Pass<"canonicalize_id_equalities"> {
     let dependentDialects = ["mlir::db::DB"];
 }
 
+def ExpandColumnMembership : Pass<"expand_column_membership"> {
+    let summary = "Rewrite a membership test in a list each row builds out of its own columns, x IN [a, b], into the disjunction of its equalities, x = a OR x = b, and its negation into the conjunction of the inequalities, so that no row builds the list";
+    let dependentDialects = ["mlir::db::DB"];
+}
+
 def CanonicalizeCoalesce : Pass<"canonicalize_coalesce"> {
     let summary = "Drop the arguments of a coalesce no row takes its value out of or no row reaches, and replace a coalesce left with one argument by the value of that argument";
     let dependentDialects = ["mlir::db::DB"];

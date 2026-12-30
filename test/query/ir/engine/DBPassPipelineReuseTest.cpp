@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -48,6 +49,13 @@ protected:
     }
 
     void generate(std::string_view query, const mlir::db::DBPassContext& passContext, std::string& program) {
+        generate(_passPipeline.get(), query, passContext, program);
+    }
+
+    void generate(DBPassPipeline* passPipeline,
+                  std::string_view query,
+                  const mlir::db::DBPassContext& passContext,
+                  std::string& program) {
         const FrozenCommitTx transaction = _graph->openTransaction();
         const GraphReader reader = transaction.readGraph();
         const GraphView view = reader.getView();
@@ -64,7 +72,7 @@ protected:
         mlir::ModuleOp module = owningModule.get();
 
         DBProgramGenerator generator(&module, nullptr, passContext);
-        generator.setPassPipeline(_passPipeline.get());
+        generator.setPassPipeline(passPipeline);
         generator.generate(&ast);
 
         program.clear();
@@ -105,6 +113,28 @@ TEST_F(DBPassPipelineReuseTest, dropsTheEstimationOfARunWhenItEnds) {
 
     const mlir::db::DBPassContext& retainedContext = _passPipeline->getPassContext();
     EXPECT_EQ(retainedContext._estimation, nullptr);
+}
+
+TEST_F(DBPassPipelineReuseTest, plansEachRunAsAFreshPipelineDoes) {
+    const std::array<std::string_view, 3> queries = {
+        "MATCH (a)-[:KNOWS_WELL]->(b) WHERE NOT b IN [a] RETURN b.name",
+        "MATCH (n) RETURN coalesce(null, n.age, null, n.dob, null)",
+        "MATCH (n) WHERE n:Person OR n:Interest RETURN n",
+    };
+    const mlir::db::DBPassContext passContext {};
+
+    std::array<std::string, 3> freshPrograms;
+    for (size_t index = 0; index < queries.size(); index++) {
+        generate(nullptr, queries[index], passContext, freshPrograms[index]);
+    }
+
+    std::string program;
+    for (size_t run = 0; run < 2; run++) {
+        for (size_t index = 0; index < queries.size(); index++) {
+            generate(queries[index], passContext, program);
+            EXPECT_EQ(program, freshPrograms[index]) << queries[index];
+        }
+    }
 }
 
 int main(int argc, char** argv) {

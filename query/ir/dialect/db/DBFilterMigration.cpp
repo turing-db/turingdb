@@ -253,7 +253,7 @@ public:
     FilterMigration(const RowEstimator& estimator, const CostModelSettings& costModel)
         : _estimator(estimator),
         _costModel(costModel),
-        _planner(&_writtenOrder, costModel)
+        _planner(&_writtenOrder, &estimator, &_knowledge)
     {
     }
 
@@ -299,8 +299,8 @@ private:
     const RowEstimator& _estimator;
     const CostModelSettings& _costModel;
     const DBWrittenOrder _writtenOrder;
-    DBStagePlanner _planner;
     WalkKnowledge _knowledge;
+    DBStagePlanner _planner;
     llvm::DenseMap<Operation*, HopEstimate> _hopEstimates;
     ConeCache _cache;
     llvm::DenseMap<Value, bool> _constantColumns;
@@ -326,6 +326,7 @@ private:
     void addHop(Operation* hop, BlockRun& run) {
         const HopEstimate estimate = _hopEstimates.lookup(hop);
         const double handedOn = static_cast<double>(hop->getNumResults());
+        const double typeTestedEdges = std::max(0.0, estimate._edgesRead - estimate._labelTestedEdges);
 
         RunItem item;
         item._isHop = true;
@@ -333,7 +334,8 @@ private:
         item._hops = ++run._hopCount;
         item._selectivity = estimate._rows;
         item._cost = _costModel._storageReadRowCost
-                   + estimate._edgesRead * _costModel._filterRowCost
+                   + typeTestedEdges * _costModel._skippedEdgeCost
+                   + estimate._labelTestedEdges * _costModel._labelTestedEdgeCost
                    + estimate._rows * handedOn * _costModel._filterCopyCost;
 
         run._items.push_back(item);

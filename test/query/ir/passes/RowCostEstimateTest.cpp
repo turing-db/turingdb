@@ -123,8 +123,9 @@ func.func @main() {
 }
 
 // estimateRowCost, which the stage planner and form_dependent_factors both cost an op's rows by:
-// a comparison of two scalar columns is 1, an op of RowCostOpInterface states its own cost, and
-// a body runs once per element of the list it reads, or once per row
+// a comparison of two scalar columns is 1, an op of RowCostOpInterface states its own cost, a
+// body runs once per element of the list it reads, or once per row, and an op of a body once per
+// row the hops before it make, as many as an uncountable source with no statistic of the graph
 class RowCostEstimateTest : public ::testing::Test {
 protected:
     RowCostEstimateTest() {
@@ -173,13 +174,13 @@ TEST_F(RowCostEstimateTest, multipliesTheElementsOfNestedBodies) {
     EXPECT_DOUBLE_EQ(costOfOutermost<mlir::db::ListComprehension>(nestedComprehensions, _costModel), 1.0 + 8.0 + 128.0);
 }
 
-TEST_F(RowCostEstimateTest, readsStorageForEachHopOfABody) {
-    const double expected = 1.0 + 2.0 * _costModel._storageReadRowCost;
+TEST_F(RowCostEstimateTest, readsStorageForEachHopOfABodyPerRowOfTheHopBefore) {
+    const double expected = 1.0 + (1.0 + _costModel._uncountableRows) * _costModel._storageReadRowCost;
     EXPECT_DOUBLE_EQ(costOfOutermost<mlir::db::ExistsSubquery>(existsOverTwoHops, _costModel), expected);
 }
 
-TEST_F(RowCostEstimateTest, readsStorageForEachTypedOrLabelledHopOfABody) {
-    const double expected = 1.0 + 2.0 * _costModel._storageReadRowCost;
+TEST_F(RowCostEstimateTest, readsStorageForEachTypedOrLabelledHopOfABodyPerRowOfTheHopBefore) {
+    const double expected = 1.0 + (1.0 + _costModel._uncountableRows) * _costModel._storageReadRowCost;
     EXPECT_DOUBLE_EQ(costOfOutermost<mlir::db::ExistsSubquery>(existsOverTypedHops, _costModel), expected);
 }
 
@@ -192,7 +193,7 @@ TEST_F(RowCostEstimateTest, readsTheCostsOfTheSettings) {
     mlir::db::CostModelSettings costModel;
     costModel._storageReadRowCost = 7.0;
 
-    EXPECT_DOUBLE_EQ(costOfOutermost<mlir::db::ExistsSubquery>(existsOverTwoHops, costModel), 15.0);
+    EXPECT_DOUBLE_EQ(costOfOutermost<mlir::db::ExistsSubquery>(existsOverTwoHops, costModel), 78.0);
     EXPECT_DOUBLE_EQ(costOfOutermost<mlir::db::ExistsSubquery>(existsOverAWalk, costModel), 8.0);
     EXPECT_DOUBLE_EQ(costOfOutermost<mlir::db::ListComprehension>(comprehensionOverARange, costModel), 1001.0);
 }

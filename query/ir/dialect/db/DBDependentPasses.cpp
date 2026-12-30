@@ -804,10 +804,6 @@ private:
     }
 };
 
-bool expandsRows(Operation* op) {
-    return isEdgeHop(op) || isa<ExplorePaths>(op);
-}
-
 // The rows reaching the start of a chain, where the graph's counts measure them, the rows the
 // start makes of one, and what the walk through the start knows: the same for every cut of the
 // chain
@@ -850,7 +846,7 @@ public:
 
         reaching._areCounted = counted.has_value();
         reaching._rows = counted.value_or(0);
-        reaching._start = walkExpansion(match._start, reaching._knowledge);
+        reaching._start = estimateExpansion(match._start, estimator, reaching._knowledge, _costModel);
         reaching._knowledge.handOn(match._start);
     }
 
@@ -890,6 +886,7 @@ private:
     std::unique_ptr<RowEstimator> _estimator;
 
     void measureBody(const FactorMatch& match, const ReachingRows& reaching, FactorBody& body) {
+        const RowEstimator* const estimator = getEstimator();
         WalkKnowledge knowledge = reaching._knowledge;
         llvm::DenseMap<Value, bool> constantColumns;
 
@@ -900,7 +897,7 @@ private:
 
         for (Operation* const op : llvm::drop_begin(match._insideOps)) {
             if (expandsRows(op)) {
-                const HopEstimate expansion = walkExpansion(op, knowledge);
+                const HopEstimate expansion = estimateExpansion(op, estimator, knowledge, _costModel);
                 work += rows * getSkippedEdgesWork(expansion);
                 rows *= expansion._rows;
             } else if (FilterOp filter = dyn_cast<FilterOp>(op)) {
@@ -909,7 +906,7 @@ private:
                 work += rows * (_costModel._filterRowCost + kept * carried * _costModel._filterCopyCost);
                 rows *= kept;
             } else {
-                work += rows * estimateRowCost(op, _costModel, constantColumns);
+                work += rows * estimateRowCost(op, estimator, knowledge, _costModel, constantColumns);
             }
 
             knowledge.handOn(op);
@@ -917,7 +914,7 @@ private:
 
         size_t yieldedColumns = match._hoisted.size();
         for (Operation* const hoisted : match._hoisted) {
-            work += rows * estimateRowCost(hoisted, _costModel, constantColumns);
+            work += rows * estimateRowCost(hoisted, estimator, knowledge, _costModel, constantColumns);
         }
 
         for (Operation* const op : match._insideOps) {
@@ -953,21 +950,12 @@ private:
         return _estimator.get();
     }
 
-    // The rows @param op makes per row it reads, and the edges it reads to make them: an edge per
-    // row where no count tells them apart
-    HopEstimate walkExpansion(Operation* op, WalkKnowledge& knowledge) {
-        const RowEstimator* const estimator = getEstimator();
-        if (estimator && isEdgeHop(op)) {
-            return estimateHop(op, *estimator, knowledge);
-        }
-
-        const std::optional<double> multiplier = estimator ? estimateRowMultiplier(op, *estimator, knowledge) : std::nullopt;
-        const double rows = multiplier ? *multiplier : _costModel._uncountableRows;
-        return HopEstimate {._rows = rows, ._edgesRead = rows};
-    }
-
     double getSkippedEdgesWork(const HopEstimate& expansion) const {
-        return std::max(0.0, expansion._edgesRead - expansion._rows) * _costModel._skippedEdgeCost;
+        const double typeHits = std::max(expansion._labelTestedEdges, expansion._rows);
+        const double typeMisses = std::max(0.0, expansion._edgesRead - typeHits);
+        const double labelMisses = typeHits - expansion._rows;
+
+        return typeMisses * _costModel._skippedEdgeCost + labelMisses * _costModel._labelTestedEdgeCost;
     }
 
     double getSelectivity(FilterOp filter, WalkKnowledge& knowledge) {

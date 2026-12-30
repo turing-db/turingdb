@@ -255,12 +255,6 @@ ElementRule lookupElementRule(llvm::StringRef opName) {
 
 using OperatorElementRule = mlir::Type (*)(mlir::MLIRContext* context, mlir::Type lhsElement, mlir::Type rhsElement);
 
-bool isNumberElement(mlir::Type element) {
-    const auto integerType = mlir::dyn_cast<mlir::IntegerType>(element);
-
-    return mlir::isa<mlir::Float64Type>(element) || (integerType && integerType.getWidth() == 64);
-}
-
 // Arithmetic over anything but two numbers computes a temporal or reads a tagged cell, which
 // lowering resolves
 mlir::Type arithmeticElement(mlir::MLIRContext* context, mlir::Type lhsElement, mlir::Type rhsElement) {
@@ -415,6 +409,12 @@ bool db::areCompatibleColumnTypes(mlir::TypeRange inferred, mlir::TypeRange decl
     return llvm::all_of(llvm::zip_equal(inferred, declared), [](const auto& types) {
         return refinesInferredColumn(std::get<0>(types), std::get<1>(types));
     });
+}
+
+bool db::isNumberElement(mlir::Type element) {
+    const auto integerType = mlir::dyn_cast<mlir::IntegerType>(element);
+
+    return mlir::isa<mlir::Float64Type>(element) || (integerType && integerType.getWidth() == 64);
 }
 
 mlir::Type db::promotedNumberElement(mlir::MLIRContext* context, mlir::Type lhs, mlir::Type rhs) {
