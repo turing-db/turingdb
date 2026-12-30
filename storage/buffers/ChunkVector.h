@@ -186,6 +186,16 @@ public:
         }
     }
 
+    void shrink_to_fit() {
+        if (_end == _capacityEnd) {
+            return;
+        } else if (empty()) {
+            replaceBlock(nullptr, 0, 0);
+        } else {
+            relocate(size(), size(), 0, nullptr);
+        }
+    }
+
     void resize(size_type count) {
         const size_type current = size();
 

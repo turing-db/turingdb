@@ -424,6 +424,32 @@ void NLOptionalState::reset() {
     _swept = false;
 }
 
+void NLOptionalState::release() {
+    for (Column* buffer : _buffers) {
+        buffer->clear();
+    }
+
+    _values.release();
+    _tagOrder.release();
+
+    _matched.clear();
+    _matched.shrink_to_fit();
+
+    ChunkVector<size_t>& missedRows = _missedRows.getRaw();
+    missedRows.clear();
+    missedRows.shrink_to_fit();
+    _swept = false;
+
+    _missedTags.clear();
+    _missedTags.shrink_to_fit();
+}
+
+bool NLOptionalState::holdsChunks() const {
+    const bool rowsHoldChunks = _matched.capacity() != 0 || _missedRows.getRaw().capacity() != 0 || _missedTags.capacity() != 0;
+
+    return _values.getValueCount() != 0 || _tagOrder.holdsChunks() || rowsHoldChunks;
+}
+
 const ColumnVector<size_t>& NLOptionalState::missedRows() {
     if (_swept) {
         return _missedRows;
@@ -515,6 +541,29 @@ void NLRowListsState::reset(size_t rowCount) {
     _stagedValues.clear();
 }
 
+void NLListComprehensionData::release() {
+    _stagedElements.clear();
+    _stagedElements.shrink_to_fit();
+    _stagedValues.release();
+    _stagedCounts.clear();
+    _stagedCounts.shrink_to_fit();
+}
+
+void NLRowListsState::release() {
+    reset(0);
+    _stagedValues.release();
+
+    _cells.shrink_to_fit();
+    _rows.shrink_to_fit();
+
+    _ordered.clear();
+    _ordered.shrink_to_fit();
+    _starts.clear();
+    _starts.shrink_to_fit();
+    _next.clear();
+    _next.shrink_to_fit();
+}
+
 void NLRowListsState::stage(size_t row, ListBuffer<>::ListItemVariant& value) {
     bioassert(row < _rowCount, "Row tag {} is outside the {} rows of the step", row, _rowCount);
 
@@ -569,6 +618,19 @@ void NLSortState::reset() {
     _sorted = false;
 }
 
+void NLSortState::release() {
+    reset();
+    _values.release();
+    _permutation.getRaw().shrink_to_fit();
+
+    _appendedRows.clear();
+    _appendedRows.shrink_to_fit();
+
+    ChunkVector<size_t>& keptIndices = _keptIndices.getRaw();
+    keptIndices.clear();
+    keptIndices.shrink_to_fit();
+}
+
 size_t NLRowState::getRowCount() const {
     if (_buffers.empty()) {
         return 0;
@@ -590,6 +652,12 @@ void NLRowState::reset() {
 
     _values.clear();
     _tagOrder.clear();
+}
+
+void NLRowState::release() {
+    reset();
+    _values.release();
+    _tagOrder.release();
 }
 
 NLDependentResetData::NLDependentResetData(NLDependentBuffer* buffer)
@@ -654,6 +722,16 @@ void NLHashJoinState::reset() {
 
     _values.clear();
     _index.clear();
+}
+
+void NLHashJoinState::release() {
+    reset();
+    _values.release();
+    _index.release();
+}
+
+bool NLHashJoinState::holdsChunks() const {
+    return _values.getValueCount() != 0 || _index.holdsChunks();
 }
 
 NLAggregateState::NLAggregateState() {
@@ -731,6 +809,14 @@ void NLGroupDistinctTally::assign(const Column* rowGroups, const Column* values)
 void NLGroupDistinctTally::clear() {
     _values.clear();
     _pairs.clear();
+}
+
+void NLGroupDistinctTally::release() {
+    _values.release();
+    _pairs.release();
+
+    _newRows.clear();
+    _newRows.shrink_to_fit();
 }
 
 NLGroupTable::NLGroupTable() {
@@ -829,6 +915,19 @@ void NLGroupTable::clear() {
     for (const KeyColumn& key : _keyColumns) {
         key._buffer->clear();
     }
+}
+
+void NLGroupTable::release() {
+    clear();
+    _hashTable.release();
+    _keyValues.release();
+
+    for (std::vector<size_t>& numberGroups : _numberGroups) {
+        numberGroups.shrink_to_fit();
+    }
+
+    _heldGroups.clear();
+    _heldGroups.shrink_to_fit();
 }
 
 void NLGroupAggregates::add(const Aggregate& aggregate) {
@@ -939,6 +1038,21 @@ void NLGroupAggregates::clear() {
     }
 }
 
+void NLGroupAggregates::release() {
+    clear();
+
+    _blocks.shrink_to_fit();
+    _permutedBlocks.clear();
+    _permutedBlocks.shrink_to_fit();
+    _values.release();
+
+    for (Aggregate& aggregate : _aggregates) {
+        if (aggregate._distinct) {
+            aggregate._distinct->release();
+        }
+    }
+}
+
 NLGroupStatePlaces NLGroupAggregates::getPlaces(const Aggregate& aggregate) {
     return NLGroupStatePlaces(_blocks.data() + aggregate._stateOffset, _stride);
 }
@@ -959,6 +1073,12 @@ void NLGroupAggregateState::bindInputs(std::span<const Column* const> inputs) {
 void NLGroupAggregateState::reset() {
     _groupTable.clear();
     _aggregates.clear();
+}
+
+void NLGroupAggregateState::release() {
+    _groupTable.release();
+    _aggregates.release();
+    _emissionOrder.release();
 }
 
 void NLGroupAggregateState::clearRowTags() {
@@ -1052,6 +1172,12 @@ void NLGroupEmissionOrder::clear() {
     _settled = false;
 }
 
+void NLGroupEmissionOrder::release() {
+    clear();
+    _order.shrink_to_fit();
+    _firstTags.shrink_to_fit();
+}
+
 NLCollectedGroups::NLCollectedGroups() {
 }
 
@@ -1116,6 +1242,24 @@ void NLCollectedGroups::clear() {
     _positions.clear();
     _valueCount = 0;
     _sorted = false;
+}
+
+void NLCollectedGroups::release() {
+    clear();
+    clearRowTags();
+
+    _valueGroups.shrink_to_fit();
+    _groupStarts.shrink_to_fit();
+    _positions.shrink_to_fit();
+    _stepTags.shrink_to_fit();
+    _orderedPositions.shrink_to_fit();
+
+    _tagStarts.clear();
+    _tagStarts.shrink_to_fit();
+    _reorderedGroups.clear();
+    _reorderedGroups.shrink_to_fit();
+    _reorderedPositions.clear();
+    _reorderedPositions.shrink_to_fit();
 }
 
 void NLCollectedGroups::clearRowTags() {
@@ -1277,6 +1421,29 @@ void NLCollectState::reset() {
     _collectedValues.clear();
     _aggregates.clear();
     _aggregates.grow(groupCount);
+}
+
+void NLCollectState::release() {
+    _groupTable.release();
+
+    for (ValueColumn& value : _valueColumns) {
+        if (value._buffer) {
+            value._buffer->clear();
+        }
+
+        if (value._distinct) {
+            value._distinct->release();
+        }
+
+        value._groups.release();
+    }
+
+    _collectedValues.release();
+    _aggregates.release();
+    _emissionOrder.release();
+
+    _groupPlaces.clear();
+    _groupPlaces.shrink_to_fit();
 }
 
 bool NLSortState::rowLess(size_t leftRow, size_t rightRow) const {

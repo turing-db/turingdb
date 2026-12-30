@@ -18,6 +18,7 @@
 #include "list/PathTrie.h"
 
 #include "NLFunctionData.h"
+#include "NLHolderRelease.h"
 #include "NLLimitState.h"
 #include "NLColumnFunctions.h"
 #include "NLProgramExpressions.h"
@@ -260,6 +261,10 @@ public:
     // again. Runs each time nl.sort_buffer's block runs (once at function scope).
     void reset();
 
+    // Empty the accumulator as reset() does, then free what it keeps for the next rows, the
+    // buffers aside
+    void release();
+
     // For a bounded accumulator, once the buffers have grown well past the bound,
     // drop all but the best topK rows so memory stays O(topK). A no-op when
     // unbounded or still within the bound. Then copy into the store the views of
@@ -425,6 +430,9 @@ public:
     // Drop every key, so DISTINCT starts fresh. Runs each time nl.distinct's block
     // runs (once at function scope for a top-level / mid-query DISTINCT).
     void reset();
+
+    // Drop every key, then free what the hash table keeps for the next keys, the ID set aside
+    void release();
 
 private:
     NLDistinctKeying _keying {NLDistinctKeying::HashTable};
@@ -650,6 +658,10 @@ public:
     // Clear every buffer; runs each time nl.row_buffer's block runs
     void reset();
 
+    // Clear every buffer, then free what the accumulator keeps for the next rows, the buffers
+    // aside
+    void release();
+
     // The values the buffers hold, copied in as NLSortState::values' are
     NLValueStore& values() { return _values; }
 
@@ -674,22 +686,19 @@ private:
     ColumnVector<uint64_t>* _tag {nullptr};
 };
 
-// The release after a loop the function body runs once: the stores and the step buffers of the
-// ops inside it, emptied and freed, since the loop does not run again in this run
+// The release after a loop the function body runs once: what the ops inside it hold, emptied
+// and freed, since the loop does not run again in this run
 class NLReleaseData : public NLFunctionData {
 public:
     NLReleaseData();
     ~NLReleaseData() override;
 
-    void addStore(NLValueStore* store) { _stores.push_back(store); }
-    void addStepBuffers(NLStepBuffers* stepBuffers) { _stepBuffers.push_back(stepBuffers); }
+    void addRelease(const NLHolderRelease& release) { _releases.push_back(release); }
 
-    const std::vector<NLValueStore*>& getStores() const { return _stores; }
-    const std::vector<NLStepBuffers*>& getStepBuffers() const { return _stepBuffers; }
+    const std::vector<NLHolderRelease>& getReleases() const { return _releases; }
 
 private:
-    std::vector<NLValueStore*> _stores;
-    std::vector<NLStepBuffers*> _stepBuffers;
+    std::vector<NLHolderRelease> _releases;
 };
 
 // nl.row_buffer data: resets an accumulator to empty each time its block runs

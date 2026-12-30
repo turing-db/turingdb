@@ -21,6 +21,8 @@ public:
     ~NLHashJoinIndex();
 
     void clear();
+    void release();
+    bool holdsChunks() const;
 
     // Extend the row set by count rows numbered from getRowCount(), none indexed yet. Nothing is
     // written for them: a row's entries are written when it is indexed, and only a group's first

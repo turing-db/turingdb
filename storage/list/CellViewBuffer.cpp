@@ -36,6 +36,11 @@ void CellViewBuffer<N>::clear() {
     _views.clear();
 }
 
+template <size_t N>
+void CellViewBuffer<N>::release() {
+    _views.release();
+}
+
 namespace db {
 template class CellViewBuffer<>;
 }

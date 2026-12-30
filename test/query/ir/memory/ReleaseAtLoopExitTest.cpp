@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -114,22 +115,37 @@ void twoHopsAroundASort(std::string_view factor, std::string_view firstJoin, std
     replaceAll(program, "%STRING%", STRING);
 }
 
+// The store a release names, alone or as a row buffer's
+NLValueStore* releasedStore(const NLHolderRelease& release) {
+    if (NLRowState* rows = release.getIf<NLRowState>()) {
+        return &rows->values();
+    }
+
+    return release.getIf<NLValueStore>();
+}
+
 // What the stores a release names still hold: their values and, for each, one if its handles
 // still hold a chunk
 size_t heldAfterRelease(const NLFunctionData* data) {
-    const NLReleaseData* release = static_cast<const NLReleaseData*>(data);
+    const NLReleaseData* releaseData = static_cast<const NLReleaseData*>(data);
 
     size_t held = 0;
-    for (const NLValueStore* store : release->getStores()) {
-        held += store->getValueCount();
-        held += store->getHandles().holdsChunks() ? 1 : 0;
+    for (const NLHolderRelease& release : releaseData->getReleases()) {
+        if (const NLValueStore* store = releasedStore(release)) {
+            held += store->getValueCount();
+            held += store->getHandles().holdsChunks() ? 1 : 0;
+        }
     }
 
     return held;
 }
 
 size_t releasedStoreCount(const NLFunctionData* data) {
-    return static_cast<const NLReleaseData*>(data)->getStores().size();
+    const NLReleaseData* releaseData = static_cast<const NLReleaseData*>(data);
+
+    return std::ranges::count_if(releaseData->getReleases(), [](const NLHolderRelease& release) {
+        return releasedStore(release) != nullptr;
+    });
 }
 
 size_t dependentValueCount(const NLFunctionData* data) {

@@ -36,6 +36,11 @@ void MapEntryViewBuffer<N>::clear() {
     _views.clear();
 }
 
+template <size_t N>
+void MapEntryViewBuffer<N>::release() {
+    _views.release();
+}
+
 namespace db {
 template class MapEntryViewBuffer<>;
 }

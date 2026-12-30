@@ -77,8 +77,11 @@ public:
     MapWriteCursor reserveMap(size_t numEntries, size_t valueBytes);
 
     void clear();
+    void release();
 
     size_t getByteCount() const { return _entries.getByteCount() + _views.getByteCount(); }
+
+    bool holdsChunks() const { return _entries.holdsChunks() || _views.holdsChunks(); }
 
 private:
     /// Container of raw bytes for each entry

@@ -158,10 +158,12 @@ public:
 
     void clear();
 
-    // Empty the storage as clear() does, then free its chunks
+    // Empty the storage as clear() does, then free everything it holds
     void release();
 
     bool holdsChunks() const { return _slots.holdsChunks(); }
+
+    size_t getPendingCapacity() const { return _pending.capacity(); }
 
 private:
     ListSlotLifetime _lifetime;

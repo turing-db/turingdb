@@ -533,6 +533,8 @@ public:
     NLValueStore& stagedValues() { return _stagedValues; }
     ChunkVector<size_t>& stagedCounts() { return _stagedCounts; }
 
+    void release();
+
 private:
     Column* _result {nullptr};
     NLStepBuffers* _stepBuffers {nullptr};

@@ -72,7 +72,17 @@ void NLStepBuffers::clear() {
 }
 
 void NLStepBuffers::release() {
-    clear();
+    if (_lists) {
+        _lists->release();
+    }
+
+    if (_maps) {
+        _maps->release();
+    }
+
+    if (_strings) {
+        _strings->release();
+    }
 
     if (_values) {
         _values->release();
@@ -81,4 +91,7 @@ void NLStepBuffers::release() {
     if (_listSlots) {
         _listSlots->release();
     }
+
+    _listLayoutWork.clear();
+    _listLayoutWork.shrink_to_fit();
 }

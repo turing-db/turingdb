@@ -82,6 +82,12 @@ void MapBuffer<N>::clear() {
     _views.clear();
 }
 
+template <size_t N>
+void MapBuffer<N>::release() {
+    _entries.release();
+    _views.release();
+}
+
 namespace db {
 template class MapBuffer<>;
 }

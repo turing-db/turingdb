@@ -90,6 +90,21 @@ void NLDependentBuffer::reset() {
     _pendingSlots.clear();
 }
 
+bool NLDependentBuffer::holdsChunks() const {
+    const bool conditionsHoldChunks = std::ranges::any_of(_conditionColumns, [](const ConditionColumn& column) {
+        return column._integers.capacity() != 0 || column._flags.capacity() != 0 || column._valid.capacity() != 0;
+    });
+
+    const bool rowsHoldChunks = _runs.capacity() != 0 || _rowOrder.capacity() != 0 || _held.capacity() != 0;
+    const bool batchHoldsChunks = _keyRowsToCompute.capacity() != 0
+                               || _batchSlots.capacity() != 0
+                               || _batchPositions.capacity() != 0
+                               || _pendingSlots.capacity() != 0
+                               || _slotPositions.capacity() != 0;
+
+    return _keyTable.holdsChunks() || conditionsHoldChunks || rowsHoldChunks || batchHoldsChunks;
+}
+
 void NLDependentBuffer::enter(std::span<const Column* const> keyColumns, size_t rowCount) {
     const size_t knownSlotCount = _runs.size();
 

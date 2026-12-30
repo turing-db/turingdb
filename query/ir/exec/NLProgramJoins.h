@@ -90,6 +90,13 @@ public:
     // nl.hash_join_buffer's block runs - once at function scope for a top-level join.
     void reset();
 
+    // Empty the build side as reset() does, then free what it keeps for the next rows, the
+    // buffers aside
+    void release();
+
+    // Whether the build side holds chunks a build side just made does not, the buffers aside
+    bool holdsChunks() const;
+
     // Record one build column's buffer. Kept in collect order, so the key column index
     // the nl.hash_join_buffer carries indexes this list too.
     void addColumnBuffer(Column* buffer) { _buffers.push_back(buffer); }

@@ -58,8 +58,6 @@ NLRecordTable* NLTranslator::recordTableFor(storage::RecordType recordType) {
 }
 
 void NLTranslator::setHandleDestination(NLValueStore& store, mlir::Block* block) {
-    releaseAtLoopExit(store, block);
-
     if (IRViewOwners::stepBlockOf(block) == _functionBody) {
         ownHandlesInRunTable(store);
     } else {
@@ -71,13 +69,13 @@ void NLTranslator::setHandleDestination(NLValueStore& store, mlir::Block* block)
     }
 }
 
-void NLTranslator::releaseAtLoopExit(NLValueStore& store, mlir::Block* block) {
-    _releasedStores.emplace_back(IRViewOwners::stepBlockOf(block), &store);
+void NLTranslator::addLoopExitRelease(const NLHolderRelease& release, mlir::Block* block) {
+    _loopExitReleases.emplace_back(IRViewOwners::stepBlockOf(block), release);
 }
 
 NLStepBuffers* NLTranslator::allocStepBuffers(mlir::Operation* op) {
     NLStepBuffers* const stepBuffers = _program->allocStepBuffers();
-    _releasedStepBuffers.emplace_back(IRViewOwners::stepBlockOf(op->getBlock()), stepBuffers);
+    releaseAtLoopExit(*stepBuffers, op->getBlock());
 
     return stepBuffers;
 }
@@ -89,19 +87,13 @@ void NLTranslator::translateLoopRelease(nl::For forLoop, NLStmtContainer* body) 
 
     NLReleaseData* data = _program->allocFunctionData<NLReleaseData>();
 
-    for (const auto& [stepBlock, store] : _releasedStores) {
+    for (const auto& [stepBlock, release] : _loopExitReleases) {
         if (endsWithLoop(stepBlock, forLoop)) {
-            data->addStore(store);
+            data->addRelease(release);
         }
     }
 
-    for (const auto& [stepBlock, stepBuffers] : _releasedStepBuffers) {
-        if (endsWithLoop(stepBlock, forLoop)) {
-            data->addStepBuffers(stepBuffers);
-        }
-    }
-
-    if (!data->getStores().empty() || !data->getStepBuffers().empty()) {
+    if (!data->getReleases().empty()) {
         body->emplaceStmt(&NLExecutor::runRelease, data);
     }
 }

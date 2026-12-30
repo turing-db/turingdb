@@ -91,6 +91,11 @@ void NLDistinctState::reset() {
     }
 }
 
+void NLDistinctState::release() {
+    reset();
+    _hashTable.release();
+}
+
 NLDistinctResetData::NLDistinctResetData(NLDistinctState* state)
     : _state(state)
 {

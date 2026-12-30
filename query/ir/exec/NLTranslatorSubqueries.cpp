@@ -23,7 +23,7 @@ namespace nl = mlir::nl;
 void NLTranslator::translateOptionalBuffer(nl::OptionalBuffer buffer, NLStmtContainer* body) {
     NLOptionalState* state = _program->allocOptionalState();
     _optionalStates[buffer.getState()] = state;
-    releaseAtLoopExit(state->values(), buffer->getBlock());
+    releaseAtLoopExit(*state, buffer->getBlock());
 
     // This step's own chunks: the drain rebuilds the rows the pattern missed out of them,
     // and their row count is how many matched flags the reset clears.
@@ -233,6 +233,7 @@ NLCountSubqueryState* NLTranslator::countSubqueryStateFor(mlir::Value handle) co
 void NLTranslator::translateRowListsBuffer(nl::RowListsBuffer buffer, NLStmtContainer* body) {
     NLRowListsState* state = _program->allocRowListsState();
     _rowListsStates[buffer.getState()] = state;
+    releaseAtLoopExit(*state, buffer->getBlock());
 
     const mlir::Value cardinality = buffer.getCardinality();
     const Column* const rows = cardinality ? getColumn(cardinality) : nullptr;

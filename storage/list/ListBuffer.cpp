@@ -162,6 +162,12 @@ void ListBuffer<N>::clear() {
     _views.clear();
 }
 
+template <size_t N>
+void ListBuffer<N>::release() {
+    _elements.release();
+    _views.release();
+}
+
 namespace db {
 template class ListBuffer<>;
 }

@@ -315,6 +315,7 @@ public:
     void flip();
 
     void clear();
+    void release();
 
 private:
     NLValueStore _stores[2];

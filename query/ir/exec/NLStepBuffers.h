@@ -33,7 +33,7 @@ public:
 
     void clear();
 
-    // Empty the buffers as clear() does, then free the slots and values they hold
+    // Free every buffer, the chunks clear() keeps for the next fill included
     void release();
 
 private:

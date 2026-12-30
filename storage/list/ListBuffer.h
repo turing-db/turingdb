@@ -102,8 +102,11 @@ public:
     ListView gather(std::span<const CellView> elements);
 
     void clear();
+    void release();
 
     size_t getByteCount() const { return _elements.getByteCount() + _views.getByteCount(); }
+
+    bool holdsChunks() const { return _elements.holdsChunks() || _views.holdsChunks(); }
 
 private:
     /// Container of raw bytes for each element

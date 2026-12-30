@@ -89,6 +89,10 @@ void NLTranslator::translatePropertyFetch(mlir::Value inputValue,
     fetchData->setPending(getMaskColumn(pendingValue));
     fetchData->setAllPending(allPending || isPendingValue(inputValue, isNode));
 
+    if (_program->isTranslatedWithWriteBuffer()) {
+        releaseAtLoopExit(fetchData->fetchedValues(), resultValue.getParentBlock());
+    }
+
     const NLHandlerFunction handler = selectPropertyFetchHandler(isNode, valueType);
     body->emplaceStmt(handler, fetchData);
 }

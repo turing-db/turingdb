@@ -260,3 +260,4 @@ add_turing_test(test_query_ir_collect_tag_merge CollectTagMergeTest.cpp)
 add_turing_test(test_query_ir_group_emission_order GroupEmissionOrderTest.cpp)
 
 add_ir_tests(test_query_ir_group_hash_table_find GroupHashTableFindTest.cpp)
+add_ir_tests(test_query_ir_group_hash_table_release GroupHashTableReleaseTest.cpp)

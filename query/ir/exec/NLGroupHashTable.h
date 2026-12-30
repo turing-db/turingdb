@@ -130,8 +130,10 @@ public:
 
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
+    void release();
 
     size_t getByteCount() const { return 0; }
+    bool holdsChunks() const { return false; }
 };
 
 template <size_t Words>
@@ -184,8 +186,10 @@ public:
 
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
+    void release();
 
     size_t getByteCount() const { return _groups.size() * sizeof(size_t) + _groupKeys.size() * sizeof(Key); }
+    bool holdsChunks() const { return _groups.capacity() != 0 || _groupKeys.capacity() != 0; }
 
 private:
     NLPackedKeyBatch<Key, NullAside> _batch;
@@ -211,8 +215,10 @@ public:
 
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
+    void release();
 
     size_t getByteCount() const { return _cells.size() * sizeof(Cell); }
+    bool holdsChunks() const;
 
 private:
     struct Cell {
@@ -260,8 +266,10 @@ public:
     size_t findWrittenKey() const { return find(_key.getBytes()); }
 
     void clear();
+    void release();
 
     size_t getByteCount() const { return _cells.size() * sizeof(Cell) + _keys.getByteCount(); }
+    bool holdsChunks() const;
 
 private:
     struct Cell {
@@ -296,8 +304,10 @@ public:
 
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
+    void release();
 
     size_t getByteCount() const { return _cells.getByteCount(); }
+    bool holdsChunks() const { return _cells.holdsChunks() || _createdKeys.capacity() != 0; }
 
     // Append to @param buffer the table's copy of the key of each group the last assign created
     void appendCreatedKeyValues(Column* buffer) const;
@@ -327,8 +337,10 @@ public:
 
     uint64_t getNumber(size_t row) const { return _rowNumbers[row]; }
     void clear();
+    void release();
 
     size_t getByteCount() const { return _numbers.getByteCount() + _rowNumbers.size() * sizeof(uint64_t); }
+    bool holdsChunks() const { return _numbers.holdsChunks() || _rowNumbers.capacity() != 0; }
 
 private:
     NLKeyAppendFunction _keyAppend {nullptr};
@@ -356,8 +368,10 @@ public:
 
     void assign(std::span<const Column* const> keyColumns, NLGroupAssignment& assignment);
     void clear();
+    void release();
 
     size_t getByteCount() const;
+    bool holdsChunks() const;
 
     // The numbers the last assign gave the rows' values of that key, or null for a key keyed
     // by its bytes
@@ -406,6 +420,10 @@ public:
     // The bytes the table holds: its cells and its copies of the keys
     size_t getByteCount() const;
 
+    // Whether the table holds chunks a table just made does not: the cells it grew, copies of
+    // keys, the groups of a chunk of rows
+    bool holdsChunks() const;
+
     // The numbers the last assign gave the values of that key, or null when the table keys
     // them by their bytes
     const NLNumberedKey* getNumberedKey(size_t keyIndex) const;
@@ -418,6 +436,7 @@ public:
     void appendCreatedKeyValues(Column* buffer) const;
 
     void clear();
+    void release();
 
 private:
     using Table = std::variant<NLKeylessGroupHashTable,

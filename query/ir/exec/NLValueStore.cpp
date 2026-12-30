@@ -252,3 +252,9 @@ void NLCompactingValueStore::clear() {
     _stores[0].clear();
     _stores[1].clear();
 }
+
+void NLCompactingValueStore::release() {
+    _stores[0].release();
+    _stores[1].release();
+    _active = 0;
+}

@@ -125,6 +125,9 @@ void NLKeylessGroupHashTable::assign(std::span<const Column* const> keyColumns, 
 void NLKeylessGroupHashTable::clear() {
 }
 
+void NLKeylessGroupHashTable::release() {
+}
+
 template <typename Key, bool NullAside>
 NLPackedKeyBatch<Key, NullAside>::NLPackedKeyBatch() {
 }
@@ -237,6 +240,15 @@ void NLDirectGroupHashTable<Key, NullAside>::clear() {
     _nullGroup = NLGroupAssignment::NO_GROUP;
 }
 
+template <typename Key, bool NullAside>
+void NLDirectGroupHashTable<Key, NullAside>::release() {
+    clear();
+
+    _groups.clear();
+    _groups.shrink_to_fit();
+    _groupKeys.shrink_to_fit();
+}
+
 template <size_t Words, bool NullAside>
 NLPackedGroupHashTable<Words, NullAside>::NLPackedGroupHashTable()
     : _cells(INITIAL_CELL_COUNT)
@@ -311,6 +323,17 @@ void NLPackedGroupHashTable<Words, NullAside>::clear() {
     _filledCells = 0;
     _nullGroup = NLGroupAssignment::NO_GROUP;
     _lastGroup = NLGroupAssignment::NO_GROUP;
+}
+
+template <size_t Words, bool NullAside>
+void NLPackedGroupHashTable<Words, NullAside>::release() {
+    clear();
+    _cells.shrink_to_fit();
+}
+
+template <size_t Words, bool NullAside>
+bool NLPackedGroupHashTable<Words, NullAside>::holdsChunks() const {
+    return _cells.capacity() > INITIAL_CELL_COUNT;
 }
 
 template <size_t Words, bool NullAside>
@@ -432,6 +455,16 @@ void NLByteKeyCells::clear() {
     _key.abandon();
 }
 
+void NLByteKeyCells::release() {
+    clear();
+    _cells.shrink_to_fit();
+    _keys.release();
+}
+
+bool NLByteKeyCells::holdsChunks() const {
+    return _cells.capacity() > INITIAL_CELL_COUNT || _keys.holdsChunks();
+}
+
 template <typename Element>
 NLStringGroupHashTable<Element>::NLStringGroupHashTable() {
 }
@@ -542,6 +575,15 @@ void NLStringGroupHashTable<Element>::clear() {
     _nullGroup = NLGroupAssignment::NO_GROUP;
 }
 
+template <typename Element>
+void NLStringGroupHashTable<Element>::release() {
+    clear();
+    _cells.release();
+
+    _createdKeys.clear();
+    _createdKeys.shrink_to_fit();
+}
+
 NLSerializedGroupHashTable::NLSerializedGroupHashTable() {
 }
 
@@ -608,6 +650,14 @@ uint64_t NLNumberedKey::numberOf(const Column* column, size_t row) {
 void NLNumberedKey::clear() {
     _numbers.clear();
     _numberCount = 0;
+}
+
+void NLNumberedKey::release() {
+    clear();
+    _numbers.release();
+
+    _rowNumbers.clear();
+    _rowNumbers.shrink_to_fit();
 }
 
 void NLSerializedGroupHashTable::addKey(const NLGroupHashKey& key) {
@@ -677,6 +727,22 @@ void NLSerializedGroupHashTable::clear() {
             numberedKey->clear();
         }
     }
+}
+
+void NLSerializedGroupHashTable::release() {
+    _cells.release();
+
+    for (const std::unique_ptr<NLNumberedKey>& numberedKey : _numberedKeys) {
+        if (numberedKey) {
+            numberedKey->release();
+        }
+    }
+}
+
+bool NLSerializedGroupHashTable::holdsChunks() const {
+    return _cells.holdsChunks() || std::ranges::any_of(_numberedKeys, [](const std::unique_ptr<NLNumberedKey>& numberedKey) {
+        return numberedKey && numberedKey->holdsChunks();
+    });
 }
 
 size_t NLSerializedGroupHashTable::getByteCount() const {
@@ -777,6 +843,12 @@ size_t NLGroupHashTable::getByteCount() const {
     return std::visit([](const auto& table) { return table.getByteCount(); }, _table);
 }
 
+bool NLGroupHashTable::holdsChunks() const {
+    const bool tableHoldsChunks = std::visit([](const auto& table) { return table.holdsChunks(); }, _table);
+
+    return tableHoldsChunks || _rowGroups.getRaw().capacity() != 0 || _newGroupRows.capacity() != 0;
+}
+
 NLGroupHashTableKind NLGroupHashTable::getKind() const {
     return std::visit([](const auto& table) { return table.getKind(); }, _table);
 }
@@ -816,6 +888,18 @@ void NLGroupHashTable::clear() {
     std::visit([](auto& table) { table.clear(); }, _table);
 
     _groupCount = _keys.empty() ? 1 : 0;
+}
+
+void NLGroupHashTable::release() {
+    clear();
+    std::visit([](auto& table) { table.release(); }, _table);
+
+    ChunkVector<size_t>& rowGroups = _rowGroups.getRaw();
+    rowGroups.clear();
+    rowGroups.shrink_to_fit();
+
+    _newGroupRows.clear();
+    _newGroupRows.shrink_to_fit();
 }
 
 // The values of each key start after a null bitmap of bitmapBytes, which is 0 for a table

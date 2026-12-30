@@ -204,6 +204,7 @@ public:
     bool isNew(size_t row) const { return _newRows[row] != 0; }
 
     void clear();
+    void release();
 
 private:
     NLGroupHashTable _values;
@@ -326,6 +327,7 @@ public:
 
     // Drop every group's block and every tally, so the aggregation starts fresh
     void clear();
+    void release();
 
 private:
     std::vector<Aggregate> _aggregates;
@@ -486,6 +488,9 @@ public:
 
     void clear();
 
+    // Empty the table, then free what it keeps for the next groups, the key buffers aside
+    void release();
+
 private:
     NLGroupHashTable _hashTable;
     std::vector<KeyColumn> _keyColumns;
@@ -526,6 +531,7 @@ public:
     void settle();
 
     void clear();
+    void release();
 
 private:
     ChunkVector<size_t> _order;
@@ -557,6 +563,9 @@ public:
     // aggregation starts fresh. Runs each time nl.group_aggregate_buffer's block
     // runs (once at function scope for a top-level grouped RETURN).
     void reset();
+
+    // Empty them, then free what they keep for the next groups, the key buffers aside
+    void release();
 
     // For a buffer fed by row tag: note the tags of the rows the last update assigned, end a
     // step, move the groups to the order they are emitted in before the drain, and empty the
@@ -714,6 +723,7 @@ public:
     void copyPositions(size_t group, size_t firstIndex, size_t count, size_t* output) const;
 
     void clear();
+    void release();
 
 private:
     ChunkVector<size_t> _valueGroups;
@@ -819,6 +829,9 @@ public:
     // fresh. Runs each time nl.collect_buffer's block runs. An ungrouped collect comes back
     // with its single group, which the group table holds before any row arrives.
     void reset();
+
+    // Empty them, then free what they keep for the next values, the value and key buffers aside
+    void release();
 
     // For a buffer fed by row tag: note the tags of the rows the last update assigned, order
     // the values and the groups of a step by their row tags, move the groups to the order they

@@ -55,6 +55,11 @@ void ListByteBuffer<N>::clear() {
     _bytes.clear();
 }
 
+template <size_t N>
+void ListByteBuffer<N>::release() {
+    _bytes.release();
+}
+
 namespace db {
 template class ListByteBuffer<>;
 template CellView ListByteBuffer<>::write(CellTag, const types::Int64::Primitive&);
