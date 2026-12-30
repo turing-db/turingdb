@@ -26,6 +26,7 @@ namespace mlir::db {
 
 #define GEN_PASS_DEF_CANONICALIZECOALESCE
 #define GEN_PASS_DEF_CANONICALIZEIDEQUALITIES
+#define GEN_PASS_DEF_EXPANDCOLUMNMEMBERSHIP
 #define GEN_PASS_DEF_FOLDCONSTANTMAPKEYS
 #define GEN_PASS_DEF_HOISTUNCONDITIONALREGIONS
 #include "DBPasses.h.inc"
@@ -157,6 +158,122 @@ struct CanonicalizeCoalesce : public impl::CanonicalizeCoalesceBase<Canonicalize
         config.setRegionSimplificationLevel(mlir::GreedySimplifyRegionLevel::Disabled);
 
         if (failed(mlir::applyOpPatternsGreedily(coalesces, frozenPatterns, config))) {
+            signalPassFailure();
+        }
+    }
+};
+
+// Whether = compares a value of @param tested with an element of @param listed as IN does
+bool comparesAsMembership(Type tested, Type listed) {
+    const bool numbers = ::db::isNumberElement(tested) && ::db::isNumberElement(listed);
+    const bool lists = isa<storage::ListType>(tested) && isa<storage::ListType>(listed);
+    const bool sameValues = tested == listed
+                         && (tested.isInteger(1)
+                             || isa<storage::NodeIDType, storage::EdgeIDType, storage::StringType, storage::BoolType,
+                                    storage::DateTimeType, storage::DurationType, storage::PointType, storage::MapType,
+                                    storage::AnyType>(tested));
+
+    return numbers || lists || sameValues;
+}
+
+// The list @param membership tests its value against, where each row builds it out of columns
+// = compares the value with as IN does. Null for any other list.
+MakeList expandableList(InOp membership) {
+    MakeList list = membership.getRhs().getDefiningOp<MakeList>();
+    if (!list || ::db::isRunInvariant(list.getResult())) {
+        return {};
+    }
+
+    const Type tested = ::db::declaredColumnElement(membership.getLhs());
+    const bool comparable = llvm::all_of(list.getElements(), [tested](Value element) {
+        return comparesAsMembership(tested, ::db::declaredColumnElement(element));
+    });
+
+    return comparable ? list : MakeList();
+}
+
+bool isOnlyNegated(InOp membership) {
+    return membership->hasOneUse() && isa<NotOp>(*membership->user_begin());
+}
+
+// x IN [c1, ..., cn] is x = c1 OR ... OR x = cn, and NOT x IN [c1, ..., cn] is
+// x <> c1 AND ... AND x <> cn, since De Morgan's laws hold in three-valued logic
+template <typename TestOp, typename JoinOp>
+Value expandMembership(InOp membership, MakeList list, Type boolType, mlir::PatternRewriter& rewriter) {
+    const Location loc = membership.getLoc();
+    const Value tested = membership.getLhs();
+
+    Value joined;
+    for (const Value element : list.getElements()) {
+        const Value test = rewriter.create<TestOp>(loc, boolType, tested, element).getResult();
+        joined = joined ? rewriter.create<JoinOp>(loc, boolType, joined, test).getResult() : test;
+    }
+
+    return joined;
+}
+
+struct ExpandMembership : public mlir::OpRewritePattern<InOp> {
+    using OpRewritePattern::OpRewritePattern;
+
+    LogicalResult matchAndRewrite(InOp membership, mlir::PatternRewriter& rewriter) const override {
+        MakeList list = expandableList(membership);
+        if (!list || isOnlyNegated(membership)) {
+            return failure();
+        }
+
+        const Value disjunction = expandMembership<EqOp, OrOp>(membership, list, membership.getResult().getType(), rewriter);
+        rewriter.replaceOp(membership, disjunction);
+        eraseIfUnused(list, rewriter);
+
+        return success();
+    }
+};
+
+struct ExpandNegatedMembership : public mlir::OpRewritePattern<NotOp> {
+    using OpRewritePattern::OpRewritePattern;
+
+    LogicalResult matchAndRewrite(NotOp negation, mlir::PatternRewriter& rewriter) const override {
+        InOp membership = negation.getOperand().getDefiningOp<InOp>();
+        if (!membership || !membership->hasOneUse()) {
+            return failure();
+        }
+
+        MakeList list = expandableList(membership);
+        if (!list) {
+            return failure();
+        }
+
+        const Value conjunction = expandMembership<NeqOp, AndOp>(membership, list, negation.getResult().getType(), rewriter);
+        rewriter.replaceOp(negation, conjunction);
+        rewriter.eraseOp(membership);
+        eraseIfUnused(list, rewriter);
+
+        return success();
+    }
+};
+
+struct ExpandColumnMembership : public impl::ExpandColumnMembershipBase<ExpandColumnMembership> {
+    void runOnOperation() override {
+        MLIRContext* const context = &getContext();
+
+        llvm::SmallVector<Operation*> tests;
+        getOperation()->walk([&tests](Operation* op) {
+            if (isa<InOp, NotOp>(op)) {
+                tests.push_back(op);
+            }
+        });
+
+        mlir::RewritePatternSet patterns(context);
+        patterns.add<ExpandMembership, ExpandNegatedMembership>(context);
+        const mlir::FrozenRewritePatternSet frozenPatterns(std::move(patterns));
+
+        mlir::GreedyRewriteConfig config;
+        config.setStrictness(mlir::GreedyRewriteStrictness::ExistingOps);
+        config.enableFolding(false);
+        config.enableConstantCSE(false);
+        config.setRegionSimplificationLevel(mlir::GreedySimplifyRegionLevel::Disabled);
+
+        if (failed(mlir::applyOpPatternsGreedily(tests, frozenPatterns, config))) {
             signalPassFailure();
         }
     }

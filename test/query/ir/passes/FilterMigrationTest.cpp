@@ -80,14 +80,36 @@ protected:
         return triggered;
     }
 
-    // Every op of kind @tparam Op runs after the last hop of its block
+    // The cycles a -> b -> c, a -> e -> c through events e that are none of a, b and c
+    static size_t countCyclesAroundAnotherEvent() {
+        size_t cycles = 0;
+        for (size_t a = 0; a < EVENT_COUNT; a++) {
+            for (size_t first = 1; first <= SUCCESSOR_COUNT; first++) {
+                const size_t b = successor(a, first);
+                for (size_t second = 1; second <= SUCCESSOR_COUNT; second++) {
+                    const size_t c = successor(b, second);
+                    for (size_t other = 1; other <= SUCCESSOR_COUNT; other++) {
+                        const size_t e = successor(a, other);
+                        for (size_t last = 1; last <= SUCCESSOR_COUNT; last++) {
+                            const bool closes = successor(e, last) == c;
+                            const bool distinct = e != a && e != b && e != c;
+                            cycles += closes && distinct ? 1 : 0;
+                        }
+                    }
+                }
+            }
+        }
+
+        return cycles;
+    }
+
+    // How many ops of kind @tparam Op the program of @param query holds, and how many of them
+    // run after the last hop of their block
     template <typename Op>
-    void expectAfterEveryHop(std::string_view query) {
+    void countOpsAfterEveryHop(std::string_view query, size_t& ops, size_t& opsAfterEveryHop, std::string& program) {
         mlir::OwningOpRef<mlir::ModuleOp> module;
         dbModule(query, module);
 
-        size_t ops = 0;
-        size_t opsAfterEveryHop = 0;
         module->walk([&ops, &opsAfterEveryHop](Op op) {
             ops++;
 
@@ -100,11 +122,29 @@ protected:
             }
         });
 
-        std::string program;
         render(module.get(), program);
+    }
+
+    template <typename Op>
+    void expectAfterEveryHop(std::string_view query) {
+        size_t ops = 0;
+        size_t opsAfterEveryHop = 0;
+        std::string program;
+        countOpsAfterEveryHop<Op>(query, ops, opsAfterEveryHop, program);
 
         EXPECT_GT(ops, 0u) << query << "\n" << program;
         EXPECT_EQ(opsAfterEveryHop, ops) << query << "\n" << program;
+    }
+
+    template <typename Op>
+    void expectBeforeTheLastHop(std::string_view query) {
+        size_t ops = 0;
+        size_t opsAfterEveryHop = 0;
+        std::string program;
+        countOpsAfterEveryHop<Op>(query, ops, opsAfterEveryHop, program);
+
+        EXPECT_GT(ops, 0u) << query << "\n" << program;
+        EXPECT_EQ(opsAfterEveryHop, 0u) << query << "\n" << program;
     }
 };
 
@@ -112,30 +152,23 @@ protected:
 TEST_F(FilterMigrationTest, testsAMembershipAfterTheHopClosingACycle) {
     addEvents();
 
+    const std::string_view query = "MATCH p = (a:Event)-[:PRECEDES]->(b:Event)-[:PRECEDES]->(c:Event), "
+                                   "(a)-[:PRECEDES]->(e:Event)-[:PRECEDES]->(c) "
+                                   "WHERE NOT e IN nodes(p) RETURN count(*)";
+    expectAfterEveryHop<mlir::db::InOp>(query);
+    expectCount(query, countCyclesAroundAnotherEvent());
+}
+
+// NOT e IN [a, b, c] runs as e <> a AND e <> b AND e <> c, which build no list and cost less
+// than the hop closing the cycle
+TEST_F(FilterMigrationTest, testsTheInequalitiesOfAMembershipBeforeTheHopClosingACycle) {
+    addEvents();
+
     const std::string_view query = "MATCH (a:Event)-[:PRECEDES]->(b:Event)-[:PRECEDES]->(c:Event), "
                                    "(a)-[:PRECEDES]->(e:Event)-[:PRECEDES]->(c) "
                                    "WHERE NOT e IN [a, b, c] RETURN count(*)";
-    expectAfterEveryHop<mlir::db::InOp>(query);
-
-    size_t cycles = 0;
-    for (size_t a = 0; a < EVENT_COUNT; a++) {
-        for (size_t first = 1; first <= SUCCESSOR_COUNT; first++) {
-            const size_t b = successor(a, first);
-            for (size_t second = 1; second <= SUCCESSOR_COUNT; second++) {
-                const size_t c = successor(b, second);
-                for (size_t other = 1; other <= SUCCESSOR_COUNT; other++) {
-                    const size_t e = successor(a, other);
-                    for (size_t last = 1; last <= SUCCESSOR_COUNT; last++) {
-                        const bool closes = successor(e, last) == c;
-                        const bool distinct = e != a && e != b && e != c;
-                        cycles += closes && distinct ? 1 : 0;
-                    }
-                }
-            }
-        }
-    }
-
-    expectCount(query, cycles);
+    expectBeforeTheLastHop<mlir::db::NeqOp>(query);
+    expectCount(query, countCyclesAroundAnotherEvent());
 }
 
 // One event in 4 triggers another, so both conjuncts run after the hop over TRIGGERS

@@ -33,6 +33,9 @@ mlir::Type inferColumnType(mlir::MLIRContext* context, llvm::StringRef opName, m
 // without its null
 bool areCompatibleColumnTypes(mlir::TypeRange inferred, mlir::TypeRange declared);
 
+// Whether @param element is a number: a double, or a 64-bit integer, signed or unsigned
+bool isNumberElement(mlir::Type element);
+
 // The number two numbers of elements @param lhs and @param rhs compute in: a double where
 // either is one, else the one integer type Cypher has
 mlir::Type promotedNumberElement(mlir::MLIRContext* context, mlir::Type lhs, mlir::Type rhs);
