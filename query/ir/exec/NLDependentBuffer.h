@@ -68,6 +68,9 @@ public:
     // Forget every key and row, keeping the column buffers' capacity
     void reset();
 
+    // Whether the table holds chunks a table just made does not, the column buffers aside
+    bool holdsChunks() const;
+
     // The bytes the table may hold, as getByteCount counts them
     void setMaxByteCount(size_t bytes) { _maxByteCount = bytes; }
 

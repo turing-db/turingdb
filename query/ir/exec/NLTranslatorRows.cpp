@@ -207,6 +207,10 @@ void NLTranslator::translateOutput(nl::Output output, NLStmtContainer* body) {
         }
     }
 
+    if (!outputData->pathExpansions().empty()) {
+        releaseAtLoopExit(outputData->pathListBuffer(), output->getBlock());
+    }
+
     _program->setOutputData(outputData);
 
     // The names label the result, not one emission of it, so they go on the program
@@ -416,6 +420,7 @@ void NLTranslator::translateSortBuffer(nl::SortBuffer buffer, NLStmtContainer* b
     NLSortState* state = _program->allocSortState();
     _sortStates[buffer.getState()] = state;
     setHandleDestination(state->values(), buffer->getBlock());
+    releaseAtLoopExit(*state, buffer->getBlock());
 
     // A fused ORDER BY ... LIMIT carries the bound as the top-K count, so the
     // accumulator keeps only the best k rows. Absent, it keeps every row.
@@ -574,6 +579,7 @@ void NLTranslator::translateRowBuffer(nl::RowBuffer buffer, NLStmtContainer* bod
     NLRowState* state = _program->allocRowState();
     _rowStates[buffer.getState()] = state;
     setHandleDestination(state->values(), buffer->getBlock());
+    releaseAtLoopExit(*state, buffer->getBlock());
 
     NLRowResetData* resetData = _program->allocFunctionData<NLRowResetData>(state);
     body->emplaceStmt(&NLExecutor::runRowReset, resetData);
@@ -692,6 +698,7 @@ void NLTranslator::translateDistinctState(nl::Distinct distinct, NLStmtContainer
     // names the handle finds the same set.
     NLDistinctState* state = _program->allocDistinctState();
     _distinctStates[distinct.getState()] = state;
+    releaseAtLoopExit(*state, distinct->getBlock());
 
     // The reset empties the set each time the block holding this nl.distinct runs:
     // once at function scope for a top-level / mid-query DISTINCT.

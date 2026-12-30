@@ -49,9 +49,7 @@ void NLTranslator::translateCollectBuffer(nl::CollectBuffer buffer, NLStmtContai
     // knows their types - the collect sibling of translateGroupAggregateBuffer.
     NLCollectState* state = _program->allocCollectState();
     _collectStates[buffer.getState()] = state;
-    releaseAtLoopExit(state->groupTable().keyValues(), buffer->getBlock());
-    releaseAtLoopExit(state->collectedValues(), buffer->getBlock());
-    releaseAtLoopExit(state->aggregates().getValueStores(), buffer->getBlock());
+    releaseAtLoopExit(*state, buffer->getBlock());
 
     // The reset empties the group table and per-group lists each time the block
     // holding this nl.collect_buffer runs: once at function scope for a top-level

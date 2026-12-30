@@ -25,6 +25,23 @@ void NLHashJoinIndex::clear() {
     _groupCount = 0;
 }
 
+void NLHashJoinIndex::release() {
+    clear();
+    _hashes.shrink_to_fit();
+    _nextGroups.shrink_to_fit();
+    _nextInGroup.shrink_to_fit();
+    _groupTails.shrink_to_fit();
+    _buckets.shrink_to_fit();
+}
+
+bool NLHashJoinIndex::holdsChunks() const {
+    return _hashes.capacity() != 0
+        || _nextGroups.capacity() != 0
+        || _nextInGroup.capacity() != 0
+        || _groupTails.capacity() != 0
+        || _buckets.capacity() != 0;
+}
+
 void NLHashJoinIndex::addRows(size_t count) {
     const size_t rowCount = _hashes.size() + count;
 

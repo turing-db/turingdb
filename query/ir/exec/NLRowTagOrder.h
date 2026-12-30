@@ -27,6 +27,8 @@ public:
     std::span<const size_t> rowsByTag();
 
     void clear();
+    void release();
+    bool holdsChunks() const;
 
 private:
     std::vector<uint64_t> _tags;

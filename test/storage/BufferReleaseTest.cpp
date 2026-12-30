@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "buffers/ChunkVector.h"
 #include "buffers/RawBuffer.h"
 #include "buffers/StringBuffer.h"
 #include "list/ListBuffer.h"
@@ -101,4 +102,26 @@ TEST_F(BufferReleaseTest, aListSlotStorageFreesTheStackItCopiedAJoinWith) {
     kept.release();
     EXPECT_FALSE(kept.holdsChunks());
     EXPECT_EQ(kept.getPendingCapacity(), 0u);
+}
+
+TEST_F(BufferReleaseTest, aChunkVectorFreesTheRoomItKeptAndFillsAgain) {
+    ChunkVector<int64_t> values(5000, int64_t {7});
+    values.clear();
+    EXPECT_EQ(values.capacity(), 5000u);
+
+    values.shrink_to_fit();
+    EXPECT_EQ(values.capacity(), 0u);
+    EXPECT_EQ(values.data(), nullptr);
+
+    values.assign(3, int64_t {9});
+    values.reserve(100);
+    values.shrink_to_fit();
+    EXPECT_EQ(values.capacity(), 3u);
+    EXPECT_EQ(values, (ChunkVector<int64_t> {9, 9, 9}));
+
+    values.shrink_to_fit();
+    EXPECT_EQ(values.capacity(), 3u);
+
+    values.push_back(4);
+    EXPECT_EQ(values, (ChunkVector<int64_t> {9, 9, 9, 4}));
 }

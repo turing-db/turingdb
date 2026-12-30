@@ -50,6 +50,13 @@ public:
     // alone. Runs each time nl.optional_buffer's block runs.
     void reset();
 
+    // Empty the buffers, then free what the accumulator keeps for the next steps, the buffers
+    // aside
+    void release();
+
+    // Whether the accumulator holds chunks an accumulator just made does not, the buffers aside
+    bool holdsChunks() const;
+
     void markMatched(size_t row) {
         bioassert(row < _matched.size(), "Row tag {} is outside the {} rows of the step", row, _matched.size());
         _matched[row] = true;
@@ -159,6 +166,8 @@ public:
     void buildLists(ListBuffer<>& listBuffer, ChunkVector<ListView>& lists);
 
     NLValueStore& stagedValues() { return _stagedValues; }
+
+    void release();
 
 private:
     size_t _rowCount {0};

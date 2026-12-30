@@ -53,3 +53,17 @@ void NLRowTagOrder::clear() {
     _collectedInTagOrder = true;
     _rowsByTagBuilt = false;
 }
+
+void NLRowTagOrder::release() {
+    clear();
+    _tags.shrink_to_fit();
+
+    _rowsByTag.clear();
+    _rowsByTag.shrink_to_fit();
+    _tagStarts.clear();
+    _tagStarts.shrink_to_fit();
+}
+
+bool NLRowTagOrder::holdsChunks() const {
+    return _tags.capacity() != 0 || _rowsByTag.capacity() != 0 || _tagStarts.capacity() != 0;
+}

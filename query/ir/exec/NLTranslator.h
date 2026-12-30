@@ -15,6 +15,7 @@
 #include "ProcedureTypeVector.h"
 #include "metadata/PropertyType.h"
 
+#include "NLHolderRelease.h"
 #include "NLOps.h"
 
 #include "NLProgram.h"
@@ -33,7 +34,6 @@ class NLSystemTranslator;
 class IRViewOwners;
 class ListSlotLifetime;
 class NLValueStore;
-class NLCompactingValueStore;
 class Procedure;
 class ParameterMap;
 class ParameterValue;
@@ -275,10 +275,9 @@ private:
     std::unique_ptr<IRViewOwners> _viewOwners;
     mlir::Block* _functionBody {nullptr};
 
-    // The stores and step buffers ops own, by the step block that owns their values, freed after
-    // the loop holding that block when the function body runs the loop
-    std::vector<std::pair<mlir::Block*, NLValueStore*>> _releasedStores;
-    std::vector<std::pair<mlir::Block*, NLStepBuffers*>> _releasedStepBuffers;
+    // What ops hold, by the step block that empties it, freed after the loop holding that block
+    // when the function body runs the loop
+    std::vector<std::pair<mlir::Block*, NLHolderRelease>> _loopExitReleases;
 
     llvm::DenseMap<mlir::Value, IteratorConfig> _iteratorConfigs;
 
@@ -1274,8 +1273,16 @@ private:
 
     // Where a store emptied at each step of @param block owns the list handles it keeps
     void setHandleDestination(NLValueStore& store, mlir::Block* block);
-    void releaseAtLoopExit(NLValueStore& store, mlir::Block* block);
-    void releaseAtLoopExit(NLCompactingValueStore& stores, mlir::Block* block);
+
+    // Free @param holder, emptied at each step of @param block, after the loop holding that
+    // block, when the function body runs the loop
+    template <typename Holder>
+    void releaseAtLoopExit(Holder& holder, mlir::Block* block) {
+        addLoopExitRelease(NLHolderRelease(&holder), block);
+    }
+
+    void addLoopExitRelease(const NLHolderRelease& release, mlir::Block* block);
+
     NLStepBuffers* allocStepBuffers(mlir::Operation* op);
     void translateLoopRelease(mlir::nl::For forLoop, NLStmtContainer* body);
     void ownHandlesInRunTable(NLValueStore& store);

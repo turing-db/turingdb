@@ -25,26 +25,29 @@ constexpr std::string_view BUILDS_IN_THE_LOOP = "MATCH (n:Person) "
 // Joined by handle, the two lists take a slot each step and are laid out for the output
 constexpr std::string_view JOINS_IN_THE_LOOP = "MATCH (n:Person) RETURN [n.name] + [n.dob] AS joined";
 
+// The step buffers a release names that @param holds says hold something
+template <typename Holds>
+size_t countStepBuffers(const NLFunctionData* data, Holds holds) {
+    const NLReleaseData* releaseData = static_cast<const NLReleaseData*>(data);
+
+    return std::ranges::count_if(releaseData->getReleases(), [&holds](const NLHolderRelease& release) {
+        NLStepBuffers* stepBuffers = release.getIf<NLStepBuffers>();
+        return stepBuffers && holds(stepBuffers);
+    });
+}
+
 size_t releasedStepBufferCount(const NLFunctionData* data) {
-    return static_cast<const NLReleaseData*>(data)->getStepBuffers().size();
+    return countStepBuffers(data, [](NLStepBuffers* stepBuffers) { return true; });
 }
 
 // The steps a release names whose buffer @param Buffer still holds a chunk
 template <auto Buffer>
 size_t holdingChunks(const NLFunctionData* data) {
-    const NLReleaseData* release = static_cast<const NLReleaseData*>(data);
-
-    return std::ranges::count_if(release->getStepBuffers(), [](NLStepBuffers* stepBuffers) {
-        return (stepBuffers->*Buffer)().holdsChunks();
-    });
+    return countStepBuffers(data, [](NLStepBuffers* stepBuffers) { return (stepBuffers->*Buffer)().holdsChunks(); });
 }
 
 size_t holdingLayoutWork(const NLFunctionData* data) {
-    const NLReleaseData* release = static_cast<const NLReleaseData*>(data);
-
-    return std::ranges::count_if(release->getStepBuffers(), [](NLStepBuffers* stepBuffers) {
-        return stepBuffers->listLayoutWork().capacity() != 0;
-    });
+    return countStepBuffers(data, [](NLStepBuffers* stepBuffers) { return stepBuffers->listLayoutWork().capacity() != 0; });
 }
 
 }

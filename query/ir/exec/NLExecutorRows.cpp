@@ -401,14 +401,10 @@ void NLExecutor::runRowReset(NLExecutionContext* context, NLFunctionData* data) 
 }
 
 void NLExecutor::runRelease(NLExecutionContext* context, NLFunctionData* data) {
-    const NLReleaseData* release = static_cast<NLReleaseData*>(data);
+    const NLReleaseData* releaseData = static_cast<NLReleaseData*>(data);
 
-    for (NLValueStore* store : release->getStores()) {
-        store->release();
-    }
-
-    for (NLStepBuffers* stepBuffers : release->getStepBuffers()) {
-        stepBuffers->release();
+    for (const NLHolderRelease& release : releaseData->getReleases()) {
+        release.run();
     }
 }
 
