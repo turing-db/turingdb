@@ -67,6 +67,12 @@ public:
                                const PropertyCounts& staleEdgeProperties,
                                PropertyTypeID ptID);
 
+    size_t countNodeProperties(DataPartSpan parts,
+                               const PropertyCounts& staleNodeProperties,
+                               const PropertyCounts& staleEdgeProperties,
+                               const LabelSetHandle& labels,
+                               PropertyTypeID ptID);
+
     size_t countEdgeProperties(DataPartSpan parts,
                                const PropertyCounts& staleNodeProperties,
                                const PropertyCounts& staleEdgeProperties,
@@ -108,6 +114,26 @@ public:
                                  const PropertyCounts& staleEdgeProperties,
                                  PropertyTypeID ptID,
                                  MostCommonValues& values);
+
+    size_t estimateNodesWithValue(DataPartSpan parts,
+                                  const PropertyCounts& staleNodeProperties,
+                                  const PropertyCounts& staleEdgeProperties,
+                                  const LabelSetHandle& labels,
+                                  PropertyTypeID ptID,
+                                  uint64_t valueHash);
+
+    size_t estimateEdgesWithValue(DataPartSpan parts,
+                                  const PropertyCounts& staleNodeProperties,
+                                  const PropertyCounts& staleEdgeProperties,
+                                  EdgeTypeID edgeType,
+                                  PropertyTypeID ptID,
+                                  uint64_t valueHash);
+
+    size_t estimateEdgesWithValue(DataPartSpan parts,
+                                  const PropertyCounts& staleNodeProperties,
+                                  const PropertyCounts& staleEdgeProperties,
+                                  PropertyTypeID ptID,
+                                  uint64_t valueHash);
 
     void getCounts(DataPartSpan parts, const Tombstones& tombstones, CommitStatisticsCounts& counts);
 

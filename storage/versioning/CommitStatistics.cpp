@@ -127,6 +127,17 @@ size_t CommitStatistics::countNodeProperties(DataPartSpan parts,
     return _propertyStatistics.countNodeValues(ptID);
 }
 
+size_t CommitStatistics::countNodeProperties(DataPartSpan parts,
+                                             const PropertyCounts& staleNodeProperties,
+                                             const PropertyCounts& staleEdgeProperties,
+                                             const LabelSetHandle& labels,
+                                             PropertyTypeID ptID) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    return _propertyStatistics.countNodeValues(labels, ptID);
+}
+
 size_t CommitStatistics::countEdgeProperties(DataPartSpan parts,
                                              const PropertyCounts& staleNodeProperties,
                                              const PropertyCounts& staleEdgeProperties,
@@ -202,6 +213,41 @@ void CommitStatistics::getMostCommonEdgeValues(DataPartSpan parts,
     sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
 
     _propertyStatistics.getMostCommonEdgeValues(ptID, values);
+}
+
+size_t CommitStatistics::estimateNodesWithValue(DataPartSpan parts,
+                                                const PropertyCounts& staleNodeProperties,
+                                                const PropertyCounts& staleEdgeProperties,
+                                                const LabelSetHandle& labels,
+                                                PropertyTypeID ptID,
+                                                uint64_t valueHash) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    return _propertyStatistics.estimateNodesWithValue(labels, ptID, valueHash);
+}
+
+size_t CommitStatistics::estimateEdgesWithValue(DataPartSpan parts,
+                                                const PropertyCounts& staleNodeProperties,
+                                                const PropertyCounts& staleEdgeProperties,
+                                                EdgeTypeID edgeType,
+                                                PropertyTypeID ptID,
+                                                uint64_t valueHash) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    return _propertyStatistics.estimateEdgesWithValue(edgeType, ptID, valueHash);
+}
+
+size_t CommitStatistics::estimateEdgesWithValue(DataPartSpan parts,
+                                                const PropertyCounts& staleNodeProperties,
+                                                const PropertyCounts& staleEdgeProperties,
+                                                PropertyTypeID ptID,
+                                                uint64_t valueHash) {
+    std::scoped_lock lock(_mutex);
+    sumPropertyStatisticsIfStale(parts, staleNodeProperties, staleEdgeProperties);
+
+    return _propertyStatistics.estimateEdgesWithValue(ptID, valueHash);
 }
 
 void CommitStatistics::getCounts(DataPartSpan parts, const Tombstones& tombstones, CommitStatisticsCounts& counts) {

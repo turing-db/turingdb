@@ -87,6 +87,21 @@ void PropertyStatistics::sum(DataPartSpan parts,
     _edgeValues.subtract(staleEdgeProperties);
 }
 
+size_t PropertyStatistics::countNodeValues(const LabelSetHandle& labels, PropertyTypeID ptID) const {
+    const auto propertyIt = _nodeSketches.find(ptID);
+    if (propertyIt == _nodeSketches.end()) {
+        return 0;
+    }
+
+    size_t values = 0;
+    const LabelSetSketches& labelSetSketches = propertyIt->second;
+    for (auto labelSetIt = labelSetSketches.matchIterate(labels); labelSetIt.isValid(); labelSetIt.next()) {
+        values += labelSetIt.getValue()._mostCommonValues.getTotal();
+    }
+
+    return std::min(values, _nodeValues.getCount(ptID));
+}
+
 size_t PropertyStatistics::estimateDistinctNodeValues(const LabelSetHandle& labels, PropertyTypeID ptID) const {
     const auto propertyIt = _nodeSketches.find(ptID);
     if (propertyIt == _nodeSketches.end()) {
@@ -179,4 +194,52 @@ void PropertyStatistics::getMostCommonEdgeValues(PropertyTypeID ptID, MostCommon
     }
 
     values.keepMostCommon(MostCommonValues::KEPT_COUNT, 1);
+}
+
+size_t PropertyStatistics::estimateNodesWithValue(const LabelSetHandle& labels,
+                                                  PropertyTypeID ptID,
+                                                  uint64_t valueHash) const {
+    const auto propertyIt = _nodeSketches.find(ptID);
+    if (propertyIt == _nodeSketches.end()) {
+        return 0;
+    }
+
+    PropertySketch sketch;
+    const LabelSetSketches& labelSetSketches = propertyIt->second;
+    for (auto labelSetIt = labelSetSketches.matchIterate(labels); labelSetIt.isValid(); labelSetIt.next()) {
+        mergeSketch(labelSetIt.getValue(), sketch);
+    }
+
+    return std::min(sketch.estimateCount(valueHash), _nodeValues.getCount(ptID));
+}
+
+size_t PropertyStatistics::estimateEdgesWithValue(EdgeTypeID edgeType,
+                                                  PropertyTypeID ptID,
+                                                  uint64_t valueHash) const {
+    const auto propertyIt = _edgeSketches.find(ptID);
+    if (propertyIt == _edgeSketches.end()) {
+        return 0;
+    }
+
+    const EdgeTypeSketches& edgeTypeSketches = propertyIt->second;
+    const auto edgeTypeIt = edgeTypeSketches.find(edgeType);
+    if (edgeTypeIt == edgeTypeSketches.end()) {
+        return 0;
+    }
+
+    return std::min(edgeTypeIt->second.estimateCount(valueHash), _edgeValues.getCount(ptID));
+}
+
+size_t PropertyStatistics::estimateEdgesWithValue(PropertyTypeID ptID, uint64_t valueHash) const {
+    const auto propertyIt = _edgeSketches.find(ptID);
+    if (propertyIt == _edgeSketches.end()) {
+        return 0;
+    }
+
+    PropertySketch sketch;
+    for (const auto& [edgeType, edgeTypeSketch] : propertyIt->second) {
+        mergeSketch(edgeTypeSketch, sketch);
+    }
+
+    return std::min(sketch.estimateCount(valueHash), _edgeValues.getCount(ptID));
 }

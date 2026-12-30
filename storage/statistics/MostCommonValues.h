@@ -22,6 +22,7 @@ public:
     bool operator==(const MostCommonValues& other) const;
 
     size_t getCount(uint64_t hash) const;
+    size_t estimateCount(uint64_t hash, size_t distinctCount) const;
     size_t getKeptCount() const { return _counts.size(); }
     size_t getTotal() const { return _total; }
     size_t getThreshold() const { return _threshold; }
